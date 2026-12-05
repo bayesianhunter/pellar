@@ -2,7 +2,7 @@ name: Apple upstream compatibility
 
 on:
   schedule:
-    - cron: '17 */4 * * *'
+    - cron: '17 0 * * *'
   workflow_dispatch:
   pull_request:
     paths:
