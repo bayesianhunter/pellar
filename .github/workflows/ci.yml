@@ -40,4 +40,4 @@ jobs:
           else
             echo "::warning::The pinned Apple schema could not be downloaded or verified. Running the offline tests that do not require it."
           fi
-          swift test --disable-automatic-resolution
+          swift test --disable-automatic-resolution --no-parallel
