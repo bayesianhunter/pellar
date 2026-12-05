@@ -1,0 +1,43 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  swift:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Resolve locked Swift dependencies
+        run: |
+          swift package resolve
+          git diff --exit-code -- Package.resolved
+      - name: Check layout and public API catalog
+        run: |
+          swift run --disable-automatic-resolution pellar-dev check
+          swift run --disable-automatic-resolution pellar-dev catalog --check
+      - name: Run Swift tests
+        shell: bash
+        run: |
+          unset PELLAR_OPENAPI_SPEC_PATH
+          if curl --fail --silent --show-error --location --retry 2 --max-time 60 --max-filesize 33554432 \
+              --proto '=https' --proto-redir '=https' \
+              https://developer.apple.com/sample-code/app-store-connect/app-store-connect-openapi-specification.zip \
+              --output "$RUNNER_TEMP/apple-openapi.zip" &&
+              swift run --disable-automatic-resolution pellar-dev pinned-schema \
+                --spec-path "$RUNNER_TEMP/apple-openapi.zip" --spec-output "$RUNNER_TEMP/apple-openapi.json"; then
+            export PELLAR_OPENAPI_SPEC_PATH="$RUNNER_TEMP/apple-openapi.json"
+            swift run --disable-automatic-resolution pellar-dev catalog --check --spec-path "$PELLAR_OPENAPI_SPEC_PATH"
+          else
+            echo "::warning::The pinned Apple schema could not be downloaded or verified. Running the offline tests that do not require it."
+          fi
+          swift test --disable-automatic-resolution

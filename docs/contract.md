@@ -1,0 +1,3409 @@
+# Pellar Agent Contract
+
+This is Pellar's machine contract (`contractVersion` **0.66.0**). Code and tests
+conform to it; a machine-behavior change lands here first (see
+[Versioning](#22-versioning-capabilities-and-verification)). Engine semantics
+(`observe`/`apply` results, precondition ownership, authorization hierarchy,
+error classification) are normative in [`engine.md`](engine.md); **where the
+two conflict, `engine.md` wins** and the text here is the defect.
+
+## Contents
+
+1. [Scope and conventions](#1-scope-and-conventions)
+2. [Command index](#2-command-index)
+3. [Output contract](#3-output-contract)
+4. [Configuration, credentials and identities](#4-configuration-credentials-and-identities)
+5. [Projects, registry and high-level release](#5-projects-registry-and-high-level-release)
+6. [Release plans](#6-release-plans)
+7. [Release journals and execution](#7-release-journals-and-execution)
+8. [Build, export and upload](#8-build-export-and-upload)
+9. [Release authorization](#9-release-authorization)
+10. [TestFlight](#10-testflight)
+11. [App Store submission and release](#11-app-store-submission-and-release)
+12. [Store metadata and screenshots](#12-store-metadata-and-screenshots)
+13. [Asset Library](#13-asset-library)
+14. [Custom product pages and experiments](#14-custom-product-pages-and-experiments)
+15. [Beta groups and beta descriptions](#15-beta-groups-and-beta-descriptions)
+16. [Official API catalog, reads and mutations](#16-official-api-catalog-reads-and-mutations)
+17. [Phased releases](#17-phased-releases)
+18. [Reports and read-only App Store Connect data](#18-reports-and-read-only-app-store-connect-data)
+19. [Milestones (agentTasks) and release tags](#19-milestones-agenttasks-and-release-tags)
+20. [Observed App Store Connect semantics](#20-observed-app-store-connect-semantics)
+21. [Known limitations](#21-known-limitations)
+22. [Versioning, capabilities and verification](#22-versioning-capabilities-and-verification)
+
+## 1. Scope and conventions
+
+- One command, `pellar` (modules `PellarCore`, `PellarASC`, `PellarExecution`,
+  `PellarCLI`); no other entry point, alias, configuration fallback or
+  migration bridge.
+- Agents MUST use `--json` and SHOULD use `--non-interactive`; human-mode output
+  has no stability guarantee.
+- Related (non-contract): [`engine.md`](engine.md),
+  [`dependencies.md`](dependencies.md), [`tag-policy.md`](tag-policy.md) and the
+  skill [`Skills/pellar/SKILL.md`](../Skills/pellar/SKILL.md) and its
+  references.
+
+Invariants (later sections do not restate them):
+
+1. Sealed artifacts (plans, grants, journals, state, evidence, manifests) use
+   `pellar/…` schema strings. Any other schema is rejected, including in
+   promotion predecessors; nothing sealed is rewritten, migrated or replayed.
+2. Nothing authorizes a write implicitly: no `--yes`, prompt, TTY state,
+   credential, environment value or mere presence of a plan. Every remote write
+   needs an exact grant bound to text the user directly confirmed (see each
+   lane's authorization rules).
+3. An unknown write is observed and reconciled, never replayed or re-POSTed
+   without the recovery proof of engine.md A-3; a lost create is never adopted
+   by name, list position or creation time (engine.md A-2).
+4. Selecting a plan, run, artifact, build, report or remote resource never
+   defaults to the latest or to whichever candidate is still readable; remote
+   identities are never guessed from names, lists or timestamps.
+5. A 2xx, a completed local effect, a submitted review or a lifecycle state does
+   not prove a downstream outcome (approval, release, customer visibility,
+   uplift); each is observed and reported separately.
+6. Private files Pellar creates (plans, journals, grants, evidence, prepared
+   inputs, downloads) are `0600`, in `0700` directories. An explicit output
+   file is created exclusively and never overwrites an existing file, unless a
+   section says otherwise.
+7. Preparation, plans, templates, returned commands, stored files and
+   successful reads grant no Apple write authority.
+8. CLI envelopes, plans, journals and configuration exclude secret values.
+   An explicitly requested raw Apple response is saved verbatim at the selected
+   private path. Its contents can include temporary upload credentials.
+
+## 2. Command index
+
+`pellar commands --json` is authoritative for flags, defaults and values. ASC
+requests time out after 30 seconds (`transport_error`).
+
+- `version` / `--version`: version and capabilities (22).
+- `help [subcommand]`: help for the target, root help with none or an unknown
+  name; exit 0 (3.1).
+- `skill`: absolute path of the installed skill (`data.path`);
+  `configuration_error` if absent.
+- `commands`, `guide`: offline discovery (3.8).
+- `artifacts list` / `show`: managed plan/run discovery (3.9).
+- `init` (4.4), `profiles …` (4.5), `doctor` (4.7).
+- `projects …`, `release` (5); `release-records …` (5.1.1).
+- `plan scaffold` / `create` / `show` / `validate` (6);
+  `plan setup-review-logins` (9.5).
+- `run start` / `status` / `reconcile` (7); `run resume`,
+  `run authorization-template` / `authorization-validate` (9);
+  `run recover-export` (8.5); `run recover-beta-copy` (10.5).
+- `beta-groups list` / `show` (10.1); `beta-review …` (10.6);
+  `builds health` (10.7).
+- `settings …` (11.1); `app-store-versions review-submissions` (11.2).
+- `assets screenshots prepare` (12.4); `asset-library …` (13).
+- `custom-product-pages …`, `experiments …` (14.1); `product-pages …` (14.2);
+  `product-review …` (14.5); `ppo-promotions …` (14.6).
+- `beta-groups` setup/prepare/plan/run (15.1); `beta-descriptions …` (15.2).
+- `api …` (16.1–16.3); `phased-releases prepare` (17).
+- `reports …` (18.1); `apps performance` / `availability` /
+  `availability-preflight`, `territories list` (18.2); `subscriptions inspect`
+  (18.3); `apps …`, `app-store-versions list` / `screenshots`, `builds list` /
+  `show` / `status` (a poll target), `sandbox-testers list` (18.4);
+  `feedback …` (18.5).
+- `tags plan` (19.3); `completion plan` (19.4); `versions plan`
+  (19.5).
+- `retention-messages …` ("Retention message workflow", after 22.3).
+- `projects check-build-paths`: [dependencies.md](dependencies.md#xcode-build-paths).
+
+Plan create/show/validate, run start/status and authorization
+template/validate are local-only; `run reconcile` is observe-only.
+
+## 3. Output contract
+
+### 3.1 Global flags
+
+Accepted on every command, **before or after** the subcommand name:
+
+| Flag | Meaning |
+| --- | --- |
+| `--json` | Machine mode (3.3). |
+| `--non-interactive` | Never prompt (3.6). |
+| `--help`, `-h` | Help for the **resolved target subcommand**, exit 0 (`--help version` equals `version --help`); stdout in human mode, `data.help` of an `ok:true` envelope attributed to the target in `--json` mode. |
+| `--version` | Same as `version`, at any position; `--help` wins over it. |
+
+The mode comes from scanning raw argv for exactly `--json`,
+`--non-interactive`, `--version`, `--help`, `-h`, stopping at `--` and
+**skipping value slots** (3.2): position never matters, and a value spelling a
+global flag toggles nothing. `--version` (without `--help`) **outside a value
+slot** short-circuits **before parsing**: other arguments are not validated
+(`frobnicate --version` exits 0). `--version`/`--help` placed before a
+value-taking option still short-circuit.
+
+### 3.2 Value-taking options
+
+Value-taking options are long-form only and accept `--flag value` and
+`--flag=value`. Their frozen registry is `KnownValueOptions` in
+[`Sources/PellarCLI/KnownValueOptions.swift`](../Sources/PellarCLI/KnownValueOptions.swift);
+a test enforces that it covers every catalog option. Pre-parse scans (global
+flags, subcommand attribution) skip the token after a registry option, so
+(regression-tested):
+
+- `doctor --key-id --version` is a **usage error** (missing value), not a
+  `version` success; likewise `--help` in a value slot.
+- `doctor --cursor --json` runs in human mode (`--json` is the cursor). Agents
+  SHOULD use `--flag=value`.
+
+Maintenance rule: a new `@Option` joins the registry and its test in the same
+commit.
+
+### 3.3 stdout / stderr
+
+- **stdout**: in `--json` mode exactly one single-line envelope per invocation,
+  on success **and** failure (help included); in human mode a concise result on success, **nothing** on
+  failure.
+- **stderr**: diagnostics, progress, warnings, error text (in `--json` mode
+  possibly an error mirror). Never parse it.
+- Exit code is non-zero iff `"ok": false`.
+- Streaming never changes `--json`; it would be a new opt-in surface.
+
+### 3.4 JSON envelope
+
+```json
+{
+  "ok": true,
+  "command": "pellar version",
+  "data": { "tool": "pellar", "version": "0.66.0", "capabilities": { "apiCatalog": "implemented", "apiMutations": "implemented", "apiProtectedPreparation": "implemented", "apiRead": "implemented", "apiValidation": "implemented", "testflight": "implemented", "appStore": "implemented", "assetLibrary": "implemented", "betaDescriptions": "implemented", "betaGroupManagement": "implemented", "customProductPages": "implemented", "productPageExperiments": "implemented", "productReview": "implemented", "retentionMessaging": "implemented", "performance": "implemented", "phasedReleases": "implemented", "availability": "implemented", "subscriptionMarkets": "implemented", "reports": "implemented", "subscriptionReportDiscovery": "implemented" } },
+  "error": null,
+  "contractVersion": "0.66.0"
+}
+```
+
+```json
+{
+  "ok": false,
+  "command": "pellar builds list",
+  "data": null,
+  "error": { "code": "rate_limited", "message": "App Store Connect rate limit hit (HTTP 429). Retry after 30s.", "details": { "httpStatus": 429, "retryAfterSeconds": 30, "path": "/v1/builds" } },
+  "contractVersion": "0.66.0"
+}
+```
+
+Rules:
+
+- All five top-level keys are always present. `data` is an object or `null`
+  (always `null` on failure); `error` is `{ "code": string, "message": string }`
+  or `null`; `ok` is `true` iff `error` is `null`.
+- `error.details` is optional, **omitted** when empty. Fields, each only when
+  applicable: `httpStatus` (int), `path` (string), `ascDiagnostics` (array),
+  `retryAfterSeconds` (int, RFC 9110 §10.2.3; 3.5), `missing` (credential
+  identifiers), `privateKeyPath` (string), `setup` (4.4), `checks`
+  (reports doctor), `reason` (decode), `urlErrorCode` (int), `nextLink` /
+  `repeatedCursor` / `pageRequests` / `itemsFetched` (3.7), `issues` (local
+  integrity). Command-specific details (e.g. `references`, `betaGroupSetup`)
+  are documented with their command. Fields may be added; published ones keep
+  name and type.
+- `ascDiagnostics` hold only validated codes and statuses, allowlisted resource
+  types and pointers `/data/attributes/<identifier>` or
+  `/data/relationships/<identifier>` (identifier: ≤128 ASCII letters, digits or
+  underscores, not starting with a digit), also in nested
+  `meta.associatedErrors`. Raw ASC titles, descriptions, submitted values and
+  malformed `Retry-After` headers are omitted. App Store and TestFlight write
+  adapters persist `httpStatus` and diagnostics under a stricter allowlist,
+  with durable messages from local category, status and safe codes.
+  Diagnostics never change failure, deferral or replay semantics.
+- `command` is `<executable> <subcommand path>` (e.g. `pellar doctor`;
+  `--version` reports `pellar version`). On parse failures it is the **deepest
+  subcommand chain resolved recursively** from positional tokens, else the bare
+  executable; the runner attributes every failure this way.
+- Serialization (frozen bytes): single line, UTF-8, keys sorted at every level,
+  forward slashes unescaped. Canonical JSON (envelopes, hashes, authorization
+  bindings) keeps booleans as `true`/`false`, never bridged `NSNumber` `1`/`0`.
+- Evolution is **additive only** (minor bump): keys and `data` fields may be
+  added, never renamed, removed or re-typed.
+
+### 3.5 Error codes and exit codes
+
+| `error.code` | Exit code | Meaning |
+| --- | --- | --- |
+| — (success) | 0 | Command completed. |
+| `usage_error` | 64 | Unknown/missing/conflicting option, unknown or missing subcommand, invalid argument value. |
+| `interaction_required` | 66 | Command needs interactive input but `--non-interactive` is set. |
+| `not_implemented` | 69 | Command scaffold exists but the functionality is not available. Never fakes success. |
+| `internal_error` | 70 | Unexpected failure inside the tool. |
+| `transport_error` | 75 | Network/connection failure, timeout, ASC 5xx, or an undecodable ASC response. Generally safe to retry. |
+| `authentication_error` | 76 | ASC rejected the credentials (HTTP 401): key revoked, wrong issuer/key ID, bad signature. |
+| `authorization_error` | 77 | Credentials are valid but lack permission (HTTP 403). |
+| `configuration_error` | 78 | Local configuration or a required local input is missing or incompatible (credentials not found, unreadable/invalid key file, absent input path, or a well-formed plan/draft from an unsupported schema). Diagnosed before any network call. |
+| `rate_limited` | 79 | ASC rate limit (HTTP 429). `error.details.retryAfterSeconds` carries the server's `Retry-After` normalized to non-negative seconds (both delay-seconds and HTTP-date forms); the field is omitted if the header is missing or invalid. Read-only commands are safe to rerun. |
+| `remote_state_error` | 80 | ASC refused the request against current remote state (404 not found, and other 4xx). Release preflight also reports it for a run whose failed step recorded such a refusal or failed on observed remote state, never for a failed local build step. |
+| `integrity_error` | 81 | A current-schema immutable plan, fingerprint, checksum, journal, or other persisted artifact is malformed, invalid, or changed. The operation fails before any remote write. |
+
+Codes and numbers are append-only: never renamed, renumbered or reused.
+`interaction_required` also reports a pending user decision (e.g. TestFlight
+`prepare` with unresolved group setup, 15.1) or a run changed under recovery
+(10.5). Missing local inputs and a well-formed plan or draft from an
+unsupported schema are `configuration_error`; a release journal event or
+release authorization with another schemaVersion, and malformed or changed
+current-schema evidence, are `integrity_error` (engine.md E-1, E-2). On 429
+Pellar fails fast with `rate_limited` and retry evidence, never sleeping and
+retrying; identical read-only reruns are safe. A 429 on a
+release-run write follows 7.3.
+
+### 3.6 `--non-interactive`
+
+A path that would prompt fails with `interaction_required` (exit 66, envelope
+in `--json` mode) **before** reading input; blocking on stdin is a contract
+violation.
+
+### 3.7 List pagination
+
+`--limit N` (default 50, **range 1–1000**) counts items **across pages**; Pellar
+follows ASC cursors, sizing requests to what is missing, so the cursor resumes
+exactly after the returned items. Out of range (including page-budget overflow)
+is `usage_error` (exit 64); no `--limit` value escapes the envelope. `--cursor`
+resumes; walk cursors past 1000. List `data`:
+
+```json
+{
+  "items": [ { "...": "..." } ],
+  "pagination": { "count": 3, "hasMore": true, "nextCursor": "opaque-token-or-null" }
+}
+```
+
+Call again with the opaque `nextCursor` while `hasMore`. Frozen invariants:
+
+- `hasMore` is `true` **iff** `nextCursor` is non-null.
+- Empty pages with an advancing cursor are followed; sparse pages never
+  truncate.
+- A next page with a missing or unparseable cursor, a **revisited cursor**
+  (including the caller's; A→A and A→B→A), or more than `limit` + 16 page
+  requests fails with `remote_state_error` carrying `nextLink` /
+  `repeatedCursor` / `pageRequests` + `itemsFetched`.
+
+### 3.8 Discovery: `commands` and `guide`
+
+`commands` is offline and credential-free; `--path`, `--search` and `--all` are
+mutually exclusive. No selector and `--path` return
+`data.{schemaVersion,tool,path,description,discussion,parameters,commands}`;
+parameters have `kind`, `names`, nullable `valueName`/`defaultValue`,
+`required`, `repeating`, `allowedValues`, `description`. `--all` and
+`--search` return `{schemaVersion,tool,commands}`, rows `path`, `description`,
+`hasSubcommands`. Schema `1.0.0`. Unknown path or empty search is
+`usage_error`. Metadata comes from registered commands via an isolated, pinned
+ArgumentParser adapter; upstream help JSON is not public API.
+
+`guide --topic` is offline; `pellar guide` lists topics; an unknown topic is
+`usage_error`. `overview` returns its keys plus `topics` and `nextCommand`;
+other topics return `topic`, `purpose`, `topics`, `reads` (key/text rows,
+optional `arguments` = ready-to-run argv), `steps`, `boundaries`,
+`nextCommand`. Neither command authorizes or executes writes. ASO guidance:
+[`aso.md`](../Skills/pellar/references/aso.md),
+[`aso-data.md`](../Skills/pellar/references/aso-data.md).
+
+### 3.9 Managed artifacts and continuations
+
+Managed artifacts live under `ReleaseRecordArchive.root`
+(`PELLAR_RECORDS_DIRECTORY`, else the per-user release-records root). Release
+outputs/runs/backups keep their typed storage; the `api`, `product-pages` and
+`asset-library` lanes use `artifacts/<lane>/<full-planHash>/plan.json` plus one
+default `journal.json`, read by the lane's journal store. Managed defaults are
+idempotent only for identical canonical plan bytes; a repeated start of the
+same pair returns its original journal/run. The directory name is a plan hash,
+never authority or a substitute for journal validation.
+
+`--plan-hash` (before start) or `--run-id` (existing run) select managed
+artifacts, exclusive with explicit paths. `artifacts list` returns readable
+candidates (and release records); `artifacts show` validates the lane's typed
+evidence; missing or corrupt originals stay visible blockers. Release
+`--run-id` verifies plan, app/project, channel and journal identity; restore
+creates a new private location via the verified backup protocol, without
+grants.
+
+Preparation and run output has one `artifacts` object
+(`lane,planHash,planPath,journalPath`, plus `runID,outputPath` when applicable)
+and one `nextAction`; a runnable continuation is
+`{kind:"run",command:[argv...]}`, and read-only `continuations` may name other
+safe queries. An unknown dispatch never leads to an implicit apply, new journal or
+retained-grant search. An in-memory
+`artifacts.context` may carry explicit non-secret account/project arguments
+for later argv; it is not persisted.
+
+`artifacts show` takes explicit non-secret credential, project and registry
+context, kept in continuations; it loads no PEM and contacts no Apple
+service. API inspection needs a verified local specification; without one, an
+unfiltered `artifacts list` still returns other lanes plus a `laneErrors` entry
+(`lane`, `code`, `message`; plus `planHash` for a single unreadable API
+record, the rest still listed), and an explicit API lane query returns the
+schema error. Without explicit context, discovery resolves the exact configured
+identity or reports the missing context before execution.
+
+`--input -` uses the same bounded typed reader. External grants are never
+backed up or restored with release records. Asset references, baselines and
+prepared inputs are saved by content hash and referenced by exact paths/argv;
+a filtered discovery is not a complete baseline. Ordinary reads are not
+automatically persisted. API apply saves the raw body only at an explicit new private `--output` path.
+Report download defaults key on canonical credential identity and exact
+request/report/instance, with manifest/checksum and resume checks.
+
+## 4. Configuration, credentials and identities
+
+### 4.1 Layers and machine identities
+
+Organization project policy lives in a user-supplied **project registry**,
+machine locations and identifiers in the **machine-local configuration** (4.3). Pellar-specific environment variables, paths and file
+names: [`dependencies.md`](dependencies.md); Keychain services: 4.6.
+
+Upstream names (`ASC_*`, Apple key paths and filenames, Apple API names and
+fields) are service interfaces, not fallback routes. No profile or product name
+is special-cased. Pellar never reads a Markdown
+`.appstoreconnect/README.md` credential index (environment flag or not) and
+never migrates or borrows secrets.
+
+### 4.2 Credential resolution
+
+Keys are loaded per invocation. Per identifier: **flag > environment > explicitly selected
+`ASC_CONFIG_PATH` profile > machine-local profile**, then the standard key path:
+
+| Item | Flag | Environment | Discovery |
+| --- | --- | --- | --- |
+| Key kind | `--key-kind` | `ASC_KEY_KIND` | `team` or `individual`; see below |
+| Issuer ID (team only) | `--issuer-id` | `ASC_ISSUER_ID` | — |
+| Key ID | `--key-id` | `ASC_KEY_ID` | — |
+| Private key (.p8) path | `--private-key` | `ASC_PRIVATE_KEY_PATH` | `~/.appstoreconnect/private_keys/AuthKey_<keyID>.p8` (team), `ApiKey_<keyID>.p8` (individual) |
+
+A non-empty `ASC_CONFIG_PATH` excludes the machine-local profile. With it, or
+with a complete typed identity and key path from flags/environment, unused
+profile files are not opened, but an existing machine-local configuration is
+still validated (permissions, owner, structure).
+
+Machine-local profile order: `--profile`, project capability route, global
+capability route, project profile, default profile; there is no active profile
+or `PELLAR_PROFILE`. A denial never triggers a retry with another credential.
+Read probes measure only the scoped read; unknown write permissions stay
+visible. `api list --app` and `guide --app` use recorded denials for the same
+app, operation and signing identity without opening a key; a later success
+for that scope supersedes them. Doctor's `credentials` check reports the
+source: `flag`, `env`, `config` (`ASC_CONFIG_PATH`), `local_config` or
+discovery.
+
+`ASC_CONFIG_PATH` names an absolute normalized, regular non-symlink JSON file
+≤64 KiB with exactly:
+
+```json
+{"schemaVersion":"1.0.0","identity":{"kind":"team","issuerID":"your-issuer-id","keyID":"your-key-id"},"privateKeyPath":"/absolute/path/AuthKey_KEY.p8"}
+```
+
+Unknown/missing keys, other schemas, wrong types, empty/padded strings or a
+noncanonical key path are `configuration_error`, even if flags could resolve
+credentials. No repository profile is searched. `identity` is exactly
+`{kind:"team",issuerID,keyID}` or `{kind:"individual",keyID}`: unknown or
+missing kind, an individual issuer (even null), extra fields and flat shapes
+are rejected. Inline machine profiles use the same `identity` plus
+`privateKeyPath`.
+
+Kind comes from flag, environment, then the selected profile. Otherwise an
+issuer (`--issuer-id` or `ASC_ISSUER_ID`) means team, unless the key file is
+`ApiKey_`, which is rejected naming the fix (drop the issuer or pass
+`--key-kind`). Otherwise the filename decides: an explicit
+`--private-key`/`ASC_PRIVATE_KEY_PATH` named `AuthKey_<keyID>.p8` (team) or
+`ApiKey_<keyID>.p8` (individual), else the only one of those present in
+`~/.appstoreconnect/private_keys` (checked by name and type, not opened). Both,
+neither or another name require an explicit kind; a missing issuer never
+implies individual. Individual kind rejects an explicit issuer flag, and
+`ASC_KEY_KIND=individual` with `ASC_ISSUER_ID` is rejected; individual kind from
+`--key-kind` or a profile ignores ambient `ASC_ISSUER_ID`. A kind switch never
+reuses a different-kind profile's key/path.
+
+Team JWTs use `iss`; individual JWTs use `sub:"user"`, no `iss`. Canonical
+identity, kind included, enters API plan hashes, signer comparisons and
+permission hints. Individual keys follow their user's permissions minus
+Provisioning, Sales/Finance and notaryTool. Release grants keep their scope;
+typed signer evidence adds no credential pinning.
+
+- Missing/unreadable credentials are `configuration_error` (78) before any
+  network traffic; Apple rejections are `authentication_error`/
+  `authorization_error`. A missing key ID, or a team key without issuer, points
+  to `pellar init` with `details.missing`; key-file errors carry
+  `details.privateKeyPath`.
+- Registered secrets are redacted (`[REDACTED]`) from stdout and stderr,
+  envelopes included.
+- Tokens: ES256 JWT, aud `appstoreconnect-v1`, 15-minute lifetime, cached in
+  process, refreshed under 60 seconds remaining; nothing persists across
+  invocations.
+- Key paths are absolute and normalized; the file is opened `O_NOFOLLOW` and
+  must be regular, current-user owned, `0600` or stricter and ≤64 KiB, checked
+  on that descriptor. Anything else, or invalid UTF-8, is `configuration_error`
+  before parsing.
+
+### 4.3 Machine-local configuration file
+
+`PELLAR_CONFIG` (absolute) or `$HOME/.config/pellar/config.json`, never in a
+repository: a regular, non-symlink file owned by the current user with no
+group/other permissions, else `configuration_error`; missing means none. Schema
+`pellar/1.0.0`, strict keys
+`{schemaVersion, profiles?, defaultProfile?, capabilityProfiles?, projects?, registryDirectories?}`:
+
+- `profiles.<name>`: `{ascConfigPath}` (an `ASC_CONFIG_PATH`-format file) or
+  `{identity, privateKeyPath, issuerStatus?}`; `issuerStatus` (team keys only)
+  is `verified` or `rejected`, absent meaning unverified (4.4).
+- `defaultProfile`: the default for every command.
+- `capabilityProfiles`: `analytics_reports` or an exact locked operation ID →
+  profile. Probes may suggest an analytics route; operation routes are explicit.
+- `defaultProfiles` is rejected by every command, `init` included.
+- `projects.<id>`: `{checkout?, profile?, capabilityProfiles?, keychainLocators?: [{purpose: review_demo_account|crash_symbols, service, account}]}`.
+- `registryDirectories`: absolute directories.
+- Paths are absolute and canonical; PEM- or JWT-shaped values are rejected.
+- Profile names match `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`, case-sensitive;
+  `none` and keyID-shaped names (`^[A-Z0-9]{10}$`) are forbidden; a dot is not
+  a path separator. Project ID validation is separate.
+
+### 4.4 `pellar init`
+
+Configures credentials and the goal through the `projects configure` service;
+no Apple write. Goals:
+
+- `configure` (default): credentials and project identity; no
+  crash-symbol/completion decision, hold removal or clean-source gate.
+- `testflight` / `app-store`: plus crash-symbol/completion choices and release
+  policy; a saved hold stays, and enabling release is a separate policy choice.
+- `reports`: exact app/profile and Analytics read access, without an Xcode
+  registry or synthesized descriptor (a registered project's app/routes may be
+  reused). `--checkout` is unused for reports.
+
+Use `--app` with `--project` to verify an exact App Store Connect app during
+project setup, or on its own for the reports goal. App IDs (`--app`, `app`
+answer, registered target) must be nonempty ASCII digits before probing. A
+conflict with the registered app stops setup.
+
+#### Shared setup projection
+
+`init`, `projects configure` and `doctor --goal` expose one `setup` (in `data`,
+or `error.details` on a classified failure). A successful envelope may still
+need an answer, action or observation.
+
+| Field | Meaning |
+| --- | --- |
+| `goal` | `configure`, `testflight`, `app-store` or `reports` |
+| `stage` | `credentials`, `project`, `crash_symbols`, `completion`, `verification` or `complete` |
+| `status` | `needs_answer`, `needs_action`, `ready`, `blocked`, `unknown` or `complete` |
+| `nextAction` | One tagged action below, or null on completion |
+| `identity` | Facts keyed by name; each has `value`, `provenance` (`configured`, `discovered`, `observed`) and `source` |
+| `checks` | Applicable checks with unique `id`, `status` (`pass`, `blocked`, `unknown`), `summary` and `evidence` object |
+| `notValidated` | Explicit unverified scopes, including applicable upload/submission/release/signing or report-request creation permissions |
+
+Exclusive actions:
+
+- `answer`: `{kind:"answer", questions:[{id,prompt,options|null}], command:[argv…]}`;
+  append non-secret `--answer id=value` entries.
+- `act`: `{kind:"act", actions:[{kind,…}], command:[argv…]}`; the owner acts
+  before reentry.
+- `run`: `{kind:"run", command:[argv…]}`; a local/read continuation.
+- `blocked`: `{kind:"blocked", reason:string, command:[argv…]|null}`; the
+  command is for after the condition changes.
+
+`needs_answer`/`needs_action`/`ready` pair with answer/act/run; `blocked` and
+`unknown` with blocked. `complete` needs agreeing stage/status, nonempty
+applicable passing checks and null `nextAction`. Verification aggregates
+blocked > unknown > complete; no checks is unknown. Callers supply the goal's
+checks. Configured expectations never become observed identities; read access
+and Keychain presence do not prove write permission. Rerunning unchanged input
+is not progress. `ready`/`complete` never authorize upload, submission,
+release or a policy change.
+
+#### Credential and project phases
+
+- **Discovery.** The task profile and configured identities are reused first;
+  `--key` or a `key_path` answer limits import to those paths; otherwise the
+  locations in [`dependencies.md`](dependencies.md) are scanned. Both
+  `AuthKey_` and `ApiKey_` files are configured.
+- **Selection and reads.** Existing choices are reused; several unresolved
+  identities require a choice, and readability does not make a key preferred.
+  When registering a project, configure/release goals verify the selected
+  local profile with the project app lookup itself. With `--app` the lookup
+  checks that exact app's Bundle ID. Otherwise it filters by the Bundle ID
+  discovered in Xcode and requires a unique match. Setup of credentials
+  without a project can use a basic app list to verify access.
+  Only reports probes the app's Analytics requests (operation route or
+  Analytics fallback); no route is created automatically. `route_<capability>`
+  and `project_route_<capability>` answers select profiles, `none` clears;
+  global Analytics routes require the reports goal.
+- **Kind, issuer, imports.** Individual keys get no issuer question; team keys reuse known pairings or ask
+  `issuer_<KEYID>`. A downloaded key asks `key_<KEYID>` move/keep/ignore (chmod
+  replaces keep when exposed); exposed standard files ask chmod/ignore.
+  Move/chmod touches only that file; moves use the standard filename and refuse
+  occupied destinations. With no key, init asks `key_path`. Continuations
+  re-emit every non-ignored key as `--key` at its current path; afterwards a
+  key in a standard directory carries no `key_<KEYID>` answer, one outside
+  carries `keep`, and its `key_path` answer is dropped.
+- **Issuer pairing.** An inline team profile's `issuerStatus` records Apple's
+  answer to the app read for that issuer and key: unverified (never read, or
+  `--no-probe`), `verified` (200/403) or `rejected` (401). Timeouts and other
+  failures change nothing. Verified is final for that pair, so a later 401
+  means the key itself is revoked or wrong. Only a new issuer resets the status
+  to unverified: an `issuer_<KEYID>` answer replaces an unverified or rejected
+  issuer of the configured profile with that key (the task profile when
+  several share it; otherwise ambiguity is `usage_error`), and
+  `profiles update` (4.5) replaces any. An answer differing from a verified
+  issuer, naming no configured or discovered team key, an ignored key or an
+  individual key is `usage_error`; for an `ascConfigPath` profile it is
+  `configuration_error`. Answers are never ignored.
+- **401 recovery.** When init's read of the task profile gets 401, an
+  unverified or rejected inline team pairing is marked `rejected` and
+  `issuer_<KEYID>` is asked again; the prompt names the rejected issuer and that
+  a revoked key needs a new key via `--key`, and the returned command drops the
+  old answer. An individual key or a verified pairing is `blocked` with a null
+  command: the reason gives `pellar init --key <path> --answer
+  default_profile=<NEW_KEY_ID>` and any projects bound to the old profile.
+  A new key awaiting placement does not yet have a profile. The next action
+  keeps the key path and requested default while asking how to place it. An
+  `ascConfigPath` profile is `blocked`, naming its file. For first project
+  verification, recovery refreshes the offline review with the corrected
+  credential before another lookup. Doctor (4.7) returns the same action and
+  writes nothing.
+- **Names.** New profiles take suggestions or `name_<KEYID>=<name>`; existing
+  names stay. Suggestions: `default` for the default key, `analytics` for a
+  routed Analytics key, else file hint or key ID; they gain a numeric suffix on
+  collision, explicit names fail. Selection matches a name, then an exact
+  10-character uppercase alphanumeric key ID; ambiguous IDs need a name.
+  Unknown/ignored targets, implicit renames and conflicting answers are
+  rejected; tokens/passwords/DSNs are never answers.
+- **Prompts.** Machine mode returns questions in `setup.nextAction`; a terminal
+  asks them. Machine configuration is not saved while credential questions
+  remain, except corrections to existing profiles (an issuer answer and Apple's
+  verdict on it); reentry uses current file facts, since an approved move/chmod
+  may have happened.
+- **Saving.** Credentials are saved before project selection. Machine-config
+  writes are atomic under one per-target lock (shared by parent-directory
+  aliases, not redirectable by ambient selection) covering secure reread,
+  baseline comparison, no-op detection and publication; invalid or changed
+  baselines are refused and no-ops do not rewrite. The registry save is
+  separate.
+- **Projects.** `projects configure` (5.1) creates/edits the project entry.
+  Discovery verifies shared archive-enabled schemes and configurations with
+  Xcode build settings, supports normalized nested containers and excludes
+  ambiguous definitions; rejected candidates carry a safe probe reason, and
+  with no verified candidate the error message leads with the first reason and
+  counts the others (a missing `DEVELOPMENT_TEAM` names Xcode's Signing &
+  Capabilities). Candidates excluded only by explicit selections are reported
+  as unmatched. A
+  probe timeout or SwiftPM resolution failure stops discovery; for SwiftPM,
+  `error.details.xcodePackageRecovery` gives `command` (resolution argv,
+  honoring `Package.resolved`), `workingDirectory` and home/toolchain
+  `environment`. A timeout without package evidence is an Xcode timeout. Raw
+  build settings and tool output are omitted. Machine configuration binds
+  checkout/profile/routes and the registry directory only after the registry
+  save; if that fails, reentry reuses the saved registry. Configure/reports
+  neither query nor change Keychain locators.
+- **Offline.** `--no-probe` disables ASC/Sentry probes; Git/Xcode discovery
+  still runs. The machine can have a saved credential profile while a new
+  project is waiting for identity verification. Its blocked action carries
+  an init command for use **after the owner allows online reads**. That command
+  retains the checkout, project, registry and selected profile, plus an
+  `app_lookup_credential` answer that binds the reviewed profile's key
+  identifiers and path to the reviewed Git origin, Xcode target, bundle ID, team
+  and selected ASC app. It omits `--no-probe` to perform the lookup. Project
+  verification uses that local profile directly. Changes to the reviewed
+  credential or project identity require a fresh offline review before sending an Apple request.
+  Offline doctor continuations retain `--no-probe` (4.7).
+
+Other output: `configPath`, `credentialStorage`, `profiles`, `keys`,
+`defaultProfile`, `capabilityProfiles`, `profileNames` (naming provenance:
+`nameSource`, `suggestionReason`, collision and pending-name facts),
+`configurationWritten` (machine), `projectConfigurationWritten`,
+`registryDirectories`, `notes`, `keyFilesMoved`, `secretsWritten:false`, and
+optionally `projectConfiguration` (project/path/change/save facts, no second
+setup). `keyFilesMoved` lists `{keyID,from,to}` for each key file this
+invocation moved (also in `error.details` on failure); a move writes no secret,
+so `secretsWritten` stays false. Placement answers are validated before any
+file moves.
+Profile metadata includes key kind and `issuerStatus`. Save flags report
+writes, not readiness.
+
+`pellar uninstall` inventories the default Pellar data directories. It checks
+file ownership individually using known filenames and, for structured data
+and downloads, the corresponding schema, record or checksum. It lists unknown
+entries in `unrecognized`, including symlinks, linked files, and files that
+contain or are referenced as a private key. Unknown fields anywhere in a
+project descriptor make the entire file unrecognized. `--purge` stops before cleanup if
+`unrecognized` or `openRuns` is nonempty. It unlinks only the verified files,
+removes directories only when empty, and removes demo logins marked as created
+by Pellar. The response includes `purged`, `managedPaths`, `verifiedFiles`,
+`unrecognized`, `openRuns`, `externalOverrides`, `retainedBuildArtifacts` and
+`xcodeDerivedData`. Each open run has `lane`, `path`, `status` and
+`nextAction`. The next action can identify an exact local cancellation,
+status check or recovery command, or explain why manual inspection is needed.
+Generated drafts and export options must match the sealed plan and its
+`export.generatedOptionsSHA256` when present. Verified archives and IPAs are
+kept. With a verified IPA in the run's `export/` directory, Xcode's
+`DistributionSummary.plist`, `ExportOptions.plist` and `Packaging.log` are also
+kept when present as regular files with a single directory link. The preview
+reports these products in `retainedBuildArtifacts`. If cleanup is interrupted
+during a rename, the retained item keeps its original filename in a private
+`.pellar-uninstall-*` directory beside its original location.
+Custom locations and Xcode DerivedData are left for the owner.
+See [complete uninstall](../INSTALL.md#uninstall-completely).
+
+### 4.5 `profiles list | rename | update | delete`
+
+Offline; no `.p8` or Keychain read, no signing.
+
+- **`profiles list`** reads the configuration and credential-JSON identity
+  metadata only; no configuration gives an empty list (no file created);
+  unreadable metadata gives `keyID=null`, `metadataStatus=unavailable`; an
+  invalid root configuration is `configuration_error`. `data`:
+  `{configPath,defaultProfile,capabilityProfiles,profiles}`, profiles sorted by
+  name as `{name,keyID,kind,default,routes,projects,metadataStatus}`
+  (`projects`: explicit bindings) plus `issuerStatus` (4.4; null for individual
+  keys and `ascConfigPath` profiles). `available` does not prove the key works.
+- **`profiles rename OLD --new-name NEW`** atomically renames the profile and
+  its references in `defaultProfile`, `capabilityProfiles`, project routes and
+  `projects.*.profile`; nothing else changes, no alias remains. OLD missing or
+  NEW taken: `configuration_error`; invalid NEW: `usage_error`; OLD==NEW: no-op
+  without write; case-only change: a rename. `data`:
+  `{configPath,oldName,newName,changed,updatedReferences,defaultProfile,capabilityProfiles,secretsWritten:false}`
+  (`updatedReferences`: sorted JSON Pointers actually changed).
+- **`profiles update NAME --issuer-id UUID`** replaces an inline team
+  profile's issuer and resets `issuerStatus` to unverified, so the next online
+  read verifies it; the same issuer is a no-op without write. Malformed UUID or
+  an individual key: `usage_error`; unknown profile or `ascConfigPath` profile
+  (its file holds the issuer): `configuration_error`. A key is never read and
+  no reference changes. `data`:
+  `{configPath,name,keyID,previousIssuerID,issuerID,issuerStatus,changed,secretsWritten:false}`.
+- **`profiles delete NAME`** deletes only an unreferenced label; a referenced
+  one (default, route, project) is `configuration_error` with sorted JSON
+  Pointers in `error.details.references` and no write; unknown is
+  `configuration_error`. No force, cascade or reselection; keys, credential
+  JSON and Apple keys are untouched; deleting the last entry is allowed. `data`:
+  `{configPath,name,changed:true,removedReferences:[],secretsWritten:false}`.
+
+### Credential inventory and permission evidence
+
+`credentialStorage` (init) states that configuration holds identifiers, paths
+and routes only, runtime imports use
+`~/.appstoreconnect/private_keys/AuthKey_<KEYID>.p8`, and archives are
+owner-managed. Imports need the explicit move/reference decision and refuse
+occupied destinations atomically; configured paths stay valid.
+
+`profiles list` adds `issuerID`, `privateKeyPath`, `storageKind`,
+`projectRoutes`, `roleStatus=unverified`, `permissionStatus=not_probed`,
+`configuredUsesArePermissions=false`. `init` profile metadata omits `issuerID`
+but keeps `issuerStatus`; only a rejected-issuer question names the issuer.
+
+`doctor --goal reports` puts app/Analytics read evidence in `setup.checks` and
+report-request creation in `setup.notValidated`. `reports doctor` keeps
+`permissionScope`: `reportRequestRead` (exact GET/status),
+`reportRequestCreation` (exact POST, `requiredRole=Admin`,
+`status=unverified`), `roleStatus=unverified`, `writeProbePerformed=false`.
+Only a definitive authorization error proves denial; rate limits, server
+errors and unavailable observations stay unverified. No creation probe is
+sent.
+
+### 4.6 Keychain usage
+
+Generic passwords, account `pellar`:
+
+- Review demo login: service `com.pellar.review.<bundle-id>`; strict JSON with
+  exactly `name` and `password`, ≤16 KiB (9.5).
+- Crash-symbol token: service `com.pellar.<provider>.<organization>` (8.7).
+
+Presence checks (doctor, init) read no data or attributes and show no UI.
+Runtime secrets come only from Keychain, never environment variables.
+
+### 4.7 `doctor`
+
+Projects one setup (4.4) with the task's credential resolution, without
+enumerating profiles or operations. Release goals require an exact project.
+With `--project`, `--registry-directory` selects the descriptor directory for
+verification and subsequent project checks. Init carries its selection to
+doctor and refuses a machine binding if an earlier registry would resolve
+the same ID to a different project.
+
+- `configure`: credentials, optional project/checkout identity and an exact-app
+  read when a target is known; clean source, release enablement, Sentry and
+  completion policy are not required.
+- `testflight` / `app-store`: also release hold, crash-symbol and completion
+  choices, clean checkout/root/origin and required Keychain presence. Invalid
+  configured locators are blocked and never override the queried locators. A
+  declared Sentry gate needs its token; configured review logins are checked.
+- `reports`: explicit or registered app plus the report-read identity; no Xcode
+  registry read without a project, no release/Xcode gates with one. A missing
+  app blocks before requests; explicit and configured app IDs cannot conflict.
+- `--no-probe`: no private keys, JWTs, Apple contact, Keychain queries or
+  checkout commands; local configuration/registry and identifier metadata only.
+  Unperformed observations are unknown; reentry commands keep the flag.
+- With no key, or a team key without issuer, `nextAction` is the matching
+  `pellar init`; an absolute `--private-key` to an Apple-named file becomes
+  `--key`. A 401 for a configured profile returns the 4.4 recovery action
+  (stage `credentials`) with the `authentication_error`.
+
+Online, doctor resolves credentials, signs and verifies ES256 locally, then
+reads `GET /v1/apps/<id>` (checking returned ID/bundle and the project bundle
+when known) or `GET /v1/apps` without a target; the app ID is validated (4.4)
+before key loading. Only reports also reads the app's
+`analyticsReportRequests`. The observed app is reused in `setup.identity`.
+
+Independent project checks keep their evidence after an ASC failure; dependent
+reads stay unknown. `setup.checks` uses only pass/blocked/unknown, no derived
+counts. Credential, identity, JWT, auth-rejection and unavailable-observation
+failures keep their own error code, with context in `error.details.setup`.
+Without a classified error, an offline unknown result may exit 0; it is not
+complete. Diagnostics never change policy.
+
+`pellar reports doctor` is a separate report-domain diagnostic: `data` keeps
+status/checks/unverified and `permissionScope` (above); failures carry checks in
+`error.details`. Without an app, `analytics_access` is skipped, never pass;
+with one it reads exact app then Analytics. Setup uses `doctor --goal reports`.
+
+## 5. Projects, registry and high-level release
+
+### 5.1 Registry lookup and descriptors
+
+The first registry directory containing a project ID wins: only
+`--registry-directory` when given, else machine-local `registryDirectories`,
+then `PELLAR_REGISTRY_DIR`
+([dependencies.md](dependencies.md#environment-configuration-and-secrets)).
+`projects list/show` need no Apple credentials. With no directory selected,
+`projects list` returns `items: []`, an empty `tagSchemes` object and a setup
+`hint`. Every reader (list, show, project lookup, release-hold and
+product-review checks) returns `configuration_error` for a selected directory
+that is missing, not a directory or unreadable, naming it, so a missing
+registry never hides a project or hold. Only `init` and `projects configure`
+accept a missing explicit `--registry-directory`, which they create on save; a
+new project without one goes to `projects/` beside the machine
+configuration. A project in no selected directory is `configuration_error`
+listing the directories searched.
+
+Descriptor schema is `pellar/1.0.0`. Keys this contract uses:
+
+- `repository` — canonical `{host,path,endpoint?}`: explicit lowercase host;
+  path keeps namespace/repository case and may nest GitLab groups;
+  `endpoint` `{transport:"ssh"|"https",port}` only for ports other than SSH 22
+  and HTTPS 443. Persisted objects must be canonical. Parsing normalizes
+  HTTPS/SSH/scp-like origins, stripping one trailing `/` then one `.git`.
+  - An HTTPS username without password is dropped; one that looks like a token
+    (prefix `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`, `glpat-`,
+    `gloas-`, `gldt-`, or 40+ characters unless equal to the first path
+    segment, as for Azure DevOps) is rejected with a `git remote set-url` fix.
+  - Passwords or other userinfo, local paths, file URLs, ambiguous paths and
+    unsupported forms are rejected without echoing the URL.
+  - A Bitbucket Server `~user` namespace stays the first segment (after a
+    leading `scm` in HTTPS). The `scm/` prefix and SSH port are part of the
+    identity, so HTTPS and SSH remotes differ; bind and run with the same form.
+  - Multiple origin URLs must name the same canonical repository. A checkout
+    without the remote is `configuration_error` naming
+    `git remote add <remote> <url>`; init repeats it as the blocked reason.
+  - An SSH host with one label or a hyphenated final label (other than
+    `xn--`) is rejected as an alias (no SSH-config/DNS inference), with the
+    `git remote set-url` fix. A descriptor or sealed plan bound to one decodes
+    but matches no SSH remote, and checkout verification, `projects
+    configure`, completion and archive name it. After the fix, set
+    `repository.host` in the descriptor; seal plans again.
+- `releaseEnabled` — `false` is a release hold: `release --stage resume`,
+  `run resume` and `run recover-beta-copy`
+  refuse with `configuration_error` (`run` commands match the plan's bundle ID
+  against the configured registry; no registry, no hold). Invalid or missing
+  registry paths, invalid descriptor filenames and unreadable registries fail
+  with `configuration_error` before checkout or credential access.
+  Phased-release and protected API actions also require it enabled (16.4,
+  17). Only an explicit release-section choice changes it; init and identity
+  setup never enable release.
+- `ascAppID` — `prepare` validates this ID instead of searching by bundle.
+- `testFlight.defaultGroups` — group IDs TestFlight `prepare` uses without
+  `--group`.
+- `followUp` — per-milestone follow-up permissions (19.1), including
+  `followUp.rulesSection` and `followUp.releasedOutsidePellar`.
+- `sourcePolicy` — repository-relative rules file for `agentTasks.rules`.
+- `tags` — release tag policy (19.2); invalid templates are
+  `configuration_error` at registry load.
+- `crashSymbols` — plan-field shape (8.7), kept canonical by `projects show`.
+  JSON null is a durable "none"; omission is unanswered.
+- `crashSymbolsSetup` — pending Sentry onboarding with only `organization?`,
+  `project?`, `regionURL?`, `sdkIntegrated?`, `symbolUploadIntegrated?`;
+  never alongside active `crashSymbols`. Unknown nested fields and invalid
+  non-null coordinates are rejected.
+
+Optional keys may be absent. Release prepare/resume require a crash-symbol
+choice and no pending setup. Crash-symbol and completion recovery commands
+use the current doctor goal or release channel. Policy files inside app
+repositories are not read.
+
+#### `projects configure`
+
+Only `--write` saves. `--online` allows ASC/Sentry reads only; local
+discovery may run Git/Xcode and update tool caches regardless. Engineering
+selectors belong to identity, `--release-enabled` and `--asset` to their
+sections; answers apply to the selected section.
+
+- **Identity.** A new or changed selection verifies checkout root/GitHub
+  origin, shared application scheme/archive configuration, build bundle/team
+  and exact ASC app; existing expected identity and build overrides stay
+  binding. Several verified candidates return `xcode_candidate`. New projects
+  save `releaseEnabled=false`. Without online ASC evidence, a new or changed
+  identity stays an unsaved proposal.
+- **Crash-symbols** (release goal). `crash_symbols=none` records null without
+  Sentry reads; `sentry` starts pending setup via `sentry_organization`,
+  `sentry_project`, `sentry_region`, `sentry_sdk`, `sentry_symbol_upload`.
+  Integration values are `done` (declared, locally validated) or `pending`;
+  `none` alone stops pending setup. Saved choices are reused; rebinding an
+  active provider and conflicting answers are rejected.
+- **Completion** (release goal). `github_release`, `permission`, optional
+  `github_prerelease`/`outside_pellar`/`notes_file`, repeatable `--asset`;
+  without `tags`, also `tag_scheme` once (19.2). Nothing is inferred from the
+  setup goal.
+- **Tags** (any goal). Previews effective scheme and detected convention;
+  `tag_scheme`, `tag_prefix`, `tag_counter_separator`, `release_branches`
+  change it (19.2).
+- **Release.** Only `--release-enabled true|false` or `release_enabled`
+  changes the policy. Enabling checks checkout origin, observed Xcode identity
+  and online ASC identity; `false` needs none of them.
+
+An existing project's registry directory is used, else the explicit or
+standard one. Invalid, unreadable or symlink entries are errors, never
+shadowed. Only that record is written; preview creates no registry or lock.
+Saves use a private per-path lock, bounded 64 KiB regular-file reads, owner
+checks, compare-before-replace and atomic no-overwrite creation. Configure
+continuations carry the selected registry, explicit credential selectors
+(including the key path), and the effective JSON and noninteractive flags. No-ops are
+not rewritten. Unsupported fields are rejected, never migrated.
+
+Output: `projectID`, canonical `project`, `registryPath`, `changes`
+(path/before/after, a preview), `configurationWritten`, `remoteWrites:false`,
+the setup projection.
+`projects show` adds `tagScheme`, `projects list` adds `tagSchemes` keyed by
+project ID, each `{scheme, source, milestones}` (19.2).
+
+Sentry tokens live only in the named Keychain item. With integrations done
+and a token present, `--online` GETs the exact provider debug-file list; only
+a valid response activates pending Sentry configuration, and failures never
+switch the choice to none. It proves neither SDK behavior nor upload
+permission (8.7).
+
+Checkout: `--checkout` > machine-local `projects.<id>.checkout` >
+`PELLAR_CHECKOUTS_ROOT`. Registry `xcode.path` is a normalized
+checkout-relative container path (nesting allowed; absolute, empty, `.` and
+`..` segments rejected) that must resolve beneath the real checkout root by
+components; the container must be a directory, not a symlink.
+
+### 5.1.1 Durable release records
+
+`release-records list` reads the private run index offline, ignoring dotfiles.
+A run directory with a missing or unreadable index is listed (without hiding
+others) as `status: incomplete_record` with `reason`, `runDirectory`,
+`hasBackup` and `nextAction` `blocked`, since a backup manifest's journal path
+cannot prove no other journal is active: resume the original journal or
+repair the index manually.
+
+`release-records restore` verifies plan hashes, journal hash chains, checkpoint
+checksums and prefix consistency and restores the newest exact plan/journal
+bytes. It refuses an existing original, an occupied destination, a second
+active journal, and (before creating anything) a run ID lacking a durable
+record and a backup. It restores no authority; reconcile first. An incomplete
+or corrupt checkpoint stops; it never rolls history back. Restore shares the
+run record lock and requires the active-path index. The indexed sequence, event
+head and journal digest must agree with retained history before restore writes
+its output. A primary whose history is
+behind or diverges from the durable head is refused.
+
+CLI journal starts/appends also persist plan/journal under the per-user record
+root (dependencies.md, "Durable release records"); listing waits on first
+publication's lock. An unusable root stops before the primary journal write; a
+later backup error stops processing, and the committed append must be read
+back, never replayed. Temporary outputs get durable records too. These are
+local backups only.
+
+### 5.2 `pellar release`
+
+`pellar release --project <id>` selects an exact registered repository.
+`inspect` (default) is read-only; `status` is local; `reconcile` reads current
+truth; `resume` writes only with an exact run-bound authorization (9). Output
+carries `agentTasks` (7.5).
+
+`prepare` observes ASC and creates the plan and journal. `reviewLogins`
+lists each review demo login a step will send (`service`, `account`,
+`demoAccountName`, `present` from an existence-only Keychain check), plus,
+when missing, a `create_keychain_item` `action` with `valueShape` and a
+`setupCommand` argv array that `nextAction` names first. TestFlight
+review-access rules also apply to the App Store review detail; two demo
+account names in one Keychain item are refused.
+
+`release --stage preflight` returns `status`, `checks` (`id`, `status`,
+`summary`, `nextAction`, `evidence`), `counts`, `plannedStepKinds`. Statuses:
+`pass`, `blocked`, `unknown`; overall precedence blocked > unknown > pass.
+Independent checks continue after a blocker; missing prerequisites skip
+dependent probes. Blocked: failure envelope, classified nonzero exit, report in
+`error.details`. Otherwise exit 0, report in `data`.
+
+- Local mode checks registry hold, crash-symbol setup, clean Git source,
+  Xcode paths and pinned xcconfig, without API credentials; `--online` reads
+  the exact app via the prepare Bundle ID lookup.
+- Unperformed probes, transport/rate-limit failures and incomplete lookups
+  are `unknown`; explicit HTTP read rejections are `blocked`. Sentry access
+  and review-login secrets are always `unknown`. Error prose, argv and
+  environment are not copied.
+- With `--output-directory`, plan and binding are validated and the
+  journal's projection read without appending; screenshot sources use the
+  upload validator. Unknown, waiting and cancelled runs are `unknown`. A
+  terminal `step_failed` is `blocked` with its `error_code`, else its HTTP
+  status's code (4xx: `remote_state_error`), else `configuration_error` for
+  local build steps (archive, export, artifact validation, predecessor
+  adoption) and `remote_state_error` otherwise. Explicit ASC build selection
+  skips local Xcode prerequisites and invents no provenance. The sealed plan's
+  Sentry requirement beats later registry changes.
+- `createsRun`, `remoteWrites`, `authorizationGranted`, `readsKeychainSecrets`
+  are false; `notValidated` lists signing, archive/export,
+  upload/processing/review, mutation permissions and submission readiness.
+  Preflight advances no plan, journal or checkpoint.
+
+TestFlight `prepare` first runs the beta-group setup assessment (15.1);
+unresolved setup returns `interaction_required` with `betaGroupSetup`. Valid
+explicit or `defaultGroups` IDs, production submission and sealed runs skip
+it.
+
+App Store `prepare`:
+
+- `--predecessor-plan/--predecessor-journal` adopt the predecessor's sealed
+  build into a promotion plan (`adopt-predecessor-build`, no
+  archive/export/upload; 10.4). Same app and marketing version, predecessor
+  source commit equal to the checkout, build listed in the ASC train.
+  `reconcile`/`resume` need the same two options.
+- Without a predecessor, a new build at max+1 is refused when the train
+  already has builds.
+- `--copy-forward-from <version>` reads description, keywords,
+  promotionalText, supportURL, marketingURL and whatsNew of every locale into
+  `appStore.localizations` (`--whats-new` overrides per locale) and seals the
+  screenshot/preview sets as `appStore.copyForward` (6.4), previewed in
+  storefront manifest shape. Readiness and `final_storefront_preview` stay
+  authoritative; no `copy-forward.json` is written.
+
+`run start` validates a promotion plan's predecessor before creating the
+journal. Only one predecessor option, or either on a non-promotion plan, is
+`usage_error`.
+
+## 6. Release plans
+
+### 6.1 `plan scaffold`
+
+Writes a `plan create` draft and `ExportOptions.plist` from observed truth: the
+next build number **in the resolved marketing-version train**; eligible group
+IDs per the `beta-groups list` rule (10.1); review contact/notes/demo account
+identity from the current review detail. Scaffold and release preparation create
+a private output directory or use an existing current-user-owned private directory.
+An occupied draft path stops preparation. The draft is published last; a retry
+can reuse a private export-options file with identical bytes. Existing files
+and directory permissions are preserved.
+
+Omitted Xcode identifiers (product name, team ID, marketing version, bundle
+identifier) come from `xcodebuild -showBuildSettings` for the archived scheme,
+configuration and container; stated values win
+(`data.resolved.xcodeIdentitySource`: `stated`, `probed`, `mixed`). The probe
+runs after option and git checks (a dirty tree stops before package
+resolution) and refuses zero or several application targets. Without
+`MARKETING_VERSION`, versions come from each Info.plist
+`CFBundleShortVersionString`; one `$(SETTING)` reference is resolved, any
+other is refused quoting the value. Every probe failure, from any
+command, names the target's build settings/xcconfig as the fix and these four
+flags as `plan scaffold`'s only override.
+
+Container selection (scaffold, identity probe, archive): exactly one explicit
+`--project-path` or `--workspace`, else an unambiguous top-level `.xcodeproj`
+/ `.xcworkspace`.
+
+Besides catalog option constraints, scaffold refuses a dirty tree, review
+notes containing the demo password, and an omitted `--group` when the resolved
+candidates include external targets (a preparation-time check; sealed plans
+are unaffected). `--export-compliance` is refused
+with authoring disabled and never inferred. Release notes are capped at
+4,000 characters per locale. A review detail requiring a demo account adds
+the `review_demo_credentials_configured` gate. Scaffold creates no remote
+state.
+
+### 6.2 `plan create | show | validate`
+
+- `plan create` adds canonical steps and plan hash to a valid draft and
+  atomically creates the plan. Exact replay is a no-op; other content at
+  the path is `integrity_error`. Predecessor options must come together
+  (`usage_error`) and make a promotion plan (10.4), adding `isPromotion` and
+  the derived `predecessor` to `data`.
+- `plan show` returns `data.plan` only once valid.
+- `plan validate` returns `{valid,planHash,schemaVersion}` after schema,
+  expected identity, taxonomy and hash checks.
+
+All three are local, need no IPA and perform no remote or build action.
+Drafts and plans are read only as regular, non-symlink files of at most 4 MiB.
+
+### 6.3 Plan contents
+
+Draft: `schemaVersion`, `createdAt`, `app` (`id`, `bundleIdentifier`),
+`release` (`marketingVersion`, `build`), `scheme`/`configuration`, absolute
+archive/export/artifact paths, source commit and dirty policy, expected
+artifact identity, typed TestFlight groups, Beta App Review
+intent/notes/contact/What-to-Test/runtime-access locator, App Store intent and
+optional keys (6.4); never an artifact SHA-256.
+
+The plan adds:
+
+- `planHash`: lowercase SHA-256 of sorted-key, slash-preserving canonical JSON
+  of every field except `planHash` (including `schemaVersion`).
+- `steps`: the canonical taxonomy. `requiredEvidence` is enforced at seal
+  time (changing it is a schema change); `irreversible` gates the pre-write
+  re-hash (7.3); `advisoryPreconditions`/`advisoryPostcondition` are not gates
+  (engine.md P-1).
+
+Step IDs are hyphenated kinds (`validate_artifact` → `validate-artifact`;
+internal/external `distribute_testflight` → `distribute-internal-testflight` /
+`distribute-testflight`). Kinds:
+
+- build: `archive`, `export`, `validate_artifact`, `upload`,
+  `wait_for_build_processing`; a promotion plan has only
+  `adopt_predecessor_build` (10.4).
+- TestFlight, each optional: internal `distribute_testflight`,
+  `sync_beta_review_metadata`, `submit_beta_review`, external
+  `distribute_testflight`.
+- metadata authoring, only with `appStore.metadataAuthoring=enabled`, always
+  **before** readiness: `create_app_store_version`, `bind_app_store_build`,
+  `set_app_store_release_schedule`, `sync_app_store_localizations` (with
+  `appStore.localizations`), `sync_app_store_listing`,
+  `sync_app_store_screenshots` (with `appStore.screenshots`),
+  `sync_app_store_review_detail`, `set_export_compliance`,
+  `configure_phased_release` (with `phasedRelease: require_configured`).
+- App Store: `check_app_store_readiness`, `cancel_blocking_review_submission`,
+  `create_app_store_review_submission`, `add_app_store_review_submission_item`,
+  `submit_app_store_review`, `monitor_app_store_review`,
+  `request_app_store_release` (manual release), `monitor_app_store_release`.
+
+Step outcomes: `succeeded`, `failed`, `unknown` (fail-closed). Replay is fixed:
+repeat = reconcile then resume; remote already done = record evidence, no
+write; a missing journal or changed journal-bound artifact fails closed.
+
+### 6.4 Schema and validation rules
+
+- Plan schema `pellar/1.0.0` is the only one executed or read as a
+  predecessor. Identifiable unsupported versions fail with
+  `configuration_error` before shape validation, with observed/current schema
+  and document kind in `error.details`.
+- Absent/empty optional keys are omitted, so unused features leave steps and
+  bytes unchanged: `appStore.localizations`, `appStore.listing`,
+  `appStore.metadataAuthoring` (`disabled` | `enabled`; default and omitted
+  when `disabled`), `appStore.reviewDetail`, `appStore.usesNonExemptEncryption`,
+  `appStore.screenshots` (12.3), `appStore.copyForward`, `crashSymbols` (8.7),
+  `predecessor` (10.4).
+- `source.repository` is a required canonical `RepositoryIdentity` (5.1),
+  hashed with the source fingerprint; registry, origin, predecessor and
+  execution checks compare full host/path/endpoint. Missing or string
+  identities are rejected, never defaulted to github.com. Archive provenance
+  binds the plan hash; no repository sidecar.
+- Source commit: full 40/64-character lowercase hex object ID, equal to the
+  expected artifact source commit; `dirty` false under `require_clean`.
+  Expected bundle ID, marketing version and build match the plan.
+- Archive, export-options and artifact paths are absolute; export options must
+  not be the artifact directory's generated `ExportOptions.plist`. Before
+  dispatching Xcode, local export checks the options' destination and any
+  sealed options digest, then supplies Xcode a private copy of those bytes.
+  Upload is a separate authorized step.
+- TestFlight targets: exact-trimmed, non-empty, unique, ascending group IDs,
+  each with `internal|external` audience and `automatic|manual` distribution.
+  Internal groups are automatic and visibility-only (no build-relationship
+  POST; Apple rejects it). External groups are manual and require
+  `betaReviewIntent=submit`; waiting on a missing Beta Review step fails
+  validation. An empty list is allowed unless App Store submission is enabled,
+  which needs an internal-group terminal step or Beta App Review.
+- Beta Review `submit`: notes (max 4,000 characters), all contact fields,
+  sorted localized What-to-Test, explicit demo-account intent. Read-back must
+  match the planned locale set and text exactly; an extra remote locale is a
+  mismatch, apply stops before any PATCH, and it is never deleted (remove it
+  or plan its exact copy).
+- Demo logins: a required account uses only an explicit typed runtime locator
+  (no default) to Keychain service `com.pellar.review.<bundle-id>`, account
+  `pellar`; the non-secret `testFlight.reviewAccess.demoAccountName` is
+  compared on read-back.
+- App Store intent: `none|submit`, explicit platform, one existing marketing
+  version, `releasePolicy` `manual|automatic_after_approval`, orthogonal
+  `phasedRelease` `disabled|require_configured`, required locales/media,
+  review-detail expectations, canonical manual gates. Scheduled release is
+  unsupported; phased release is not a release type. A submission whose
+  review detail needs a demo account requires the
+  `review_demo_credentials_configured` gate.
+- Secret-bearing keys/values (including JWT-like values) are rejected before
+  decoding and again at the factory, validate and write boundaries; other
+  unknown keys are rejected as ambiguous.
+- Archive/export require `execution_path` `clean_build` or
+  `prebuilt_adoption`; both converge at `validate_artifact`, whose binding
+  (7.1) upload requires.
+
+`appStore.copyForward` (5.2):
+`{sourceVersion, sourceVersionID, screenshotSets, previewSets}`, each set
+`{locale, displayType, assets: [{id, fileName?}]}` in Apple's order. A sealed
+observation, not write intent: no step, no effect on readiness or
+authorization. `final_storefront_preview` shows it in
+`finalStorefrontPreview.copyForward`.
+
+## 7. Release journals and execution
+
+### 7.1 Journal format
+
+A canonical JSON Lines journal binds one lowercase UUID `runID` and one
+`planHash`; event schema `pellar/1.0.0`. Each event has a contiguous
+one-based `sequence`, canonical timestamp, kind, optional step/attempt,
+evidence, previous event hash and its own SHA-256; a final newline is
+required. Unknown keys, secrets, malformed/truncated lines, gaps, binding or
+chain changes are `integrity_error`; nothing is repaired or truncated.
+Appends atomically rewrite the validated prefix plus one canonical event;
+events are never edited or removed. A journal is read only as a regular,
+non-symlink file of at most 64 MiB, the bound of its durable record copy.
+
+- `run_started` is first.
+- `step_failed` is terminal for its step: no later event names it and no
+  `run_completed` follows (engine.md A-1).
+- Repeated `step_succeeded` evidence must equal the first (except a readiness
+  re-seal, engine.md R-1); `apply_started` after success is invalid.
+- `run_completed` requires every step's latest event to be trusted
+  `step_succeeded`; a regression must be resealed.
+- Archive/export success records one `execution_path`. `validate_artifact`
+  success becomes the typed fingerprint (path, SHA-256, source commit, bundle
+  ID, marketing version, build, `planHash`), validated against the plan;
+  upload and later steps cannot precede it. It is re-hashed before writes
+  (7.3) but proves nothing about remote bytes (8.3).
+
+### 7.2 `run start | status | cancel-prepared`
+
+- `run start` (local) validates the plan and atomically creates its journal,
+  never touching the expected IPA or adopting an existing journal. Exact
+  replay is a no-op; another run or plan at the path is `integrity_error`.
+- `run cancel-prepared --plan <path> --journal <path> --run-id <uuid>` closes a
+  local release whose exact run ID matches and whose journal contains only its
+  original start. It uses the resume
+  lock, appends a terminal `preparation_cancelled` event, and reports
+  `cancelled`. Repeating the command is safe. A run with subsequent journal
+  activity must use its normal status or reconciliation workflow.
+- `run status` (local) validates plan, journal chain and binding and returns
+  stable `data.state`; a terminal step failure decides the status even if a
+  later observation of another step is ambiguous.
+
+Neither invokes adapters.
+
+### 7.3 Execution engine
+
+Observe/apply semantics are normative in [engine.md](engine.md).
+`run reconcile`/`run resume` compose every production adapter (promotion runs
+fewer, 10.4).
+
+- `run reconcile` observes and may append observation events, never calls
+  `apply`, accepts no write authorization, and is safe to repeat.
+  `--reseal-readiness`: engine.md R-1.
+- `run resume` reconciles first, then applies only the first unsatisfied step.
+  Without authorization it returns `state.nextAction=require_user_action`. A
+  zero `--max-wait-seconds` (default) never sleeps or retries.
+- With `--authorization`, a `clean_build` non-promotion run about to dispatch
+  a fresh archive (not sealed or failed, no unresolved archive attempt, grant
+  allows it) first requires `--project-directory` to have the plan's origin,
+  exact commit and empty `git status --untracked-files=normal`, else
+  `configuration_error` before any journal event. Reconciling an unresolved
+  archive attempt skips this; the adapter's source gate still applies.
+
+Observations map to events per engine.md section 1 and O-1. A 429 is
+`deferred` (engine.md A-3: at most three dispatches per step per resume, then
+`waiting`). A local attempt ID is
+not an Apple idempotency key; a throttle during readback or after partial
+progress does not prove zero side effects. `aborted_before_write` and
+`failed_locally`: 7.4.
+
+`apply_started` is durable before the adapter call. Cancellation is journaled
+and resumable. Adapter errors, partial responses, ambiguous timeouts,
+regression after success and consistency expiry fail closed with recovery
+guidance; unknown remote enum values never approve.
+
+Reconcile hashes a satisfied `validate_artifact` locally before journaling its
+fingerprint, which adapters receive on observe/apply and upload and later steps
+require. Immediately before an `irreversible` step applies (upload, TestFlight
+distribution, Beta Review metadata sync and submission, the three App Store
+submission writes, manual release request), the engine reloads the binding and
+re-hashes local bytes; missing or changed bytes fail before durable intent. A
+promotion taxonomy has no `validate_artifact`, so nothing there requires the
+binding.
+
+`SealedEvidence` gives adapters `own` (this step's seal) and `nearest`,
+`nearestTuple`, `from` (earlier steps, plan order), never "the most recently
+succeeded predecessor". `nearestTuple` takes all keys from one step.
+
+### 7.4 Failure classification
+
+Classes follow engine.md O-1, A-1 (locally repairable is never `failed`) and
+A-4.4 (ASC 4xx).
+
+`aborted_before_write` (engine.md A-4, A-4.3) covers e.g. Beta Review metadata
+sync before the review-detail PATCH, missing or mismatched TestFlight grants,
+and App Store submission/release preflights; after repair a normal `resume`
+proceeds, without `run recover-beta-copy`.
+
+A definitely failed archive can retry in the same run (engine.md A-5, A-5.1)
+via `run resume` or `release --stage resume` with `--reviewed-archive-attempt`
+set to the latest failure's attempt ID (stale or unrelated: `usage_error`),
+under a current exact grant for this run and plan, normally the same one. Before
+Xcode starts the adapter checks planned origin, commit and clean worktree;
+drift closes the attempt as `aborted_before_write` without using an attempt,
+except that a plan sealed to an SSH alias host whose origin differs is
+`failed` (only a new plan rebinds it). After the third definite failure
+(`step_failed`), dispatch needs a new run and grant; the sealed plan is
+reusable if its inputs still match.
+
+Export failures: engine.md A-5.2 and 8.5.
+
+### 7.5 Machine state
+
+Stable machine state is `{schemaVersion,runID,planHash,status,currentStepID,
+nextAction,journalEventCount,evidence,latestEvidence,retryAfterSeconds,
+recoverySuggestion}` with schema `pellar/2.0.0`. `evidence` holds only trusted
+`step_succeeded` evidence; `latestEvidence` is the separate latest
+observation/attempt domain, never overwrites it, and is cleared for a step by a
+successful reseal.
+
+Status values: `ready`, `waiting`, `failed`, `unknown`, `cancelled`,
+`completed`. Next actions: `apply`, `wait`, `reconcile`, `require_user_action`,
+`none`. Human summaries are not machine-stable.
+
+`run start|status|reconcile|resume` and `release --stage status|reconcile|resume`
+also return `agentTasks` (19.1).
+
+## 8. Build, export and upload
+
+### 8.1 Controlled process boundary
+
+Core owns `CommandSpec`, `CommandRunning`, `CommandResult`; no
+`swift-subprocess` type appears in Core, plans, evidence or journals, and only
+`PellarExecution` imports it (pin: dependencies.md). The runner:
+
+- never invokes a shell or `env`; production adapters use absolute
+  executables; PATH is fixed to `/usr/bin:/bin`;
+- takes an explicit environment-key allowlist and an absolute normalized
+  working directory;
+- drains stdout/stderr concurrently: bounded in-memory capture for short
+  commands; archive/export stream redacted output to current-user-only
+  per-attempt files, log size never failing the process. Evidence keeps each
+  log's path, SHA-256, byte count and bounded tail;
+- runs an isolated process group; timeout/cancellation requests graceful
+  shutdown before forced termination;
+- persists only executable basename, argv count and environment key names,
+  never raw argv/environment, upload descriptors or signed URLs.
+
+### 8.2 Archive, export, artifact validation
+
+Archive and export pass `-allowProvisioningUpdates` (automatic signing may
+create or update profiles, App IDs and certificates; manual signing may
+download profiles), disclosed as `provisioningUpdates` in their entries and
+TestFlight delivery previews.
+
+`clean_build` checks planned origin, commit and clean tree before Xcode (7.4),
+then archives, exports and validates. `prebuilt_adoption` is observe-only and
+never spawns archive/export. Both produce evidence for xcarchive, IPA when
+required, dSYMs, export-options plist, source commit, bundle/version/build and
+`planHash`. If a local read cannot verify adoption or validation, the run is
+`unknown`; restore the exact inputs (matching earlier seals) and reconcile.
+
+- A clean archive gets a hash-bound `.pellar-provenance.json` (schema
+  `pellar/1.0.0`) only after source verification and `xcodebuild` success;
+  prebuilt adoption requires it (failed publication: engine.md A-5.1). Archive
+  observation ignores any unverified IPA from a later export.
+- Export options must not enable `manageAppVersionAndBuildNumber`; the IPA's
+  unique root `Payload/*.app/Info.plist` must match archive and plan identity.
+  Export options and each `Info.plist` are read up to 1 MiB.
+- Enumeration errors fail closed. Symlinks must resolve inside the artifact
+  root, and their root-relative target enters the tree hash; dangling or
+  escaping links fail.
+- An archive retry (7.4) reruns build phases and signing updates; the
+  crash-symbol gate (8.7) checks the final archive's debug IDs.
+- No adapter edits project files. Clean archive passes
+  `CURRENT_PROJECT_VERSION` = plan build on the `xcodebuild` command line and
+  keeps package plugin validation; an untrusted plugin with no partial
+  artifact yields a local failure naming the plugin and the repair (retry:
+  7.4). Prebuilt adoption changes no build settings.
+
+### 8.3 Build Upload API
+
+Upload uses the ASC Build Upload API, only under authorization bound to
+`planHash` and the journal-bound IPA SHA-256.
+
+1. `POST /v1/buildUploads` for the exact app, marketing version, build and
+   IOS platform;
+2. `POST /v1/buildUploadFiles` reserves the IPA and returns operations;
+3. each operation uses exactly the descriptor's HTTPS URL, method, headers,
+   offset and length; operations must be unique, contiguous, positive and
+   cover the whole IPA;
+4. `PATCH /v1/buildUploadFiles/{id}` with only `uploaded=true`; the SHA-256
+   stays in local evidence (`checksum_sha256`);
+5. reconcile `buildUploads` state and its real build relationship.
+
+The pre-signed transport gets no JWT token provider; signed URLs and header
+values never enter evidence. Control requests use the 30-second default
+timeout; data-plane operations a per-request timeout (default 30 minutes)
+that must be finite and positive. Evidence records the real Build Upload and
+file IDs, checksum, operation count/status, attempt ID and seam status; a
+local attempt UUID is never used as an upload ID.
+
+ASC exposes no remote binary SHA, so the postcondition
+`build_upload_correlated_to_authorized_attempt` proves correlation, not byte
+equality. It requires `build_upload_id` (a real resource ID),
+`remote_identity_kind = "build_upload"` and `correlation_strength`
+`exact_build_upload_id` or `explicit_authorized_adoption`.
+
+The exact ID from the seam, kept in attempt evidence, is required. After an
+ambiguous write with no ID, any same app+marketingVersion+build resource stays
+`unknown` however late it appears. With no candidate visible, reconcile waits
+only until the fixed deadline `apply_started + 5 minutes`, then is `unknown`
+until the exact ID or exact-ID adoption. Duplicates, missing marketing
+version/build/platform, identity/linkage disagreement and unknown states are
+`unknown` with `require_user_action`.
+
+Explicit adoption of an exact pre-existing Build Upload ID (grant bound to
+plan hash and IPA SHA-256) reuses that identity without proving bytes, and
+only with no unresolved attempt; an existing `apply_started` stays `unknown`
+until reviewed recovery restores the exact ID. With recorded upload ID, file
+ID, IPA digest and original grant, resume can finish the same file once ASC
+returns that app-scoped reservation and matching `AWAITING_UPLOAD` file after
+the consistency window (fresh PUT descriptors or commit of uploaded parts),
+never reserving again.
+
+Refusals follow engine.md A-4.4 (create; file reservation records
+`reserve_definitively_rejected`). A 409 on create names the repair from
+Apple's code: `ENTITY_ERROR.RELATIONSHIP…` refuses the plan's app (fix key
+access or make a new plan); any other 409: list the app's Build Uploads for
+that version/build, then adopt this release's exact ID and resume, or make a
+new plan with a higher build. A repeated reservation refusal names a new plan
+(higher build if Apple keeps the Build Upload).
+
+Trusted upload evidence feeds later observations and processing, so reconcile
+refetches the same Build Upload ID rather than treating it as a pre-existing
+build. `PROCESSING` is eventually consistent. `COMPLETE` needs a real related
+Build with known processing state: `VALID` succeeds, `FAILED`/`INVALID` fails,
+missing or new states are unknown.
+
+The replaceable fallback `/usr/bin/xcrun altool` (absolute, no shell) is
+`live_verification_pending`; spawn/configuration/validation failures are
+explicit `unknown` configuration evidence and never mark it operational.
+
+### 8.4 Xcode export reservations
+
+Xcode 26 may create an empty `AWAITING_UPLOAD` Build Upload even with
+`destination=export`. The export adapter takes the ID from
+`ContentDelivery.log` into a protected sidecar (schema `pellar/3.0.0`) bound
+to the plan, export attempt UUID and IPA SHA-256, all carried through
+artifact-validation evidence.
+
+- The sidecar is named by plan hash. Before Xcode starts, each export
+  atomically replaces it with a pending marker for the attempt; success
+  atomically replaces that with an outcome bound to the IPA SHA-256 and the
+  exact reservation ID or explicit no-reservation, so no attempt inherits an
+  old reservation or IPA.
+- Reads use one `O_NOFOLLOW` descriptor, checking file type, owner, private
+  mode and size first.
+- The upload template exposes the ID as `binding.adoptExistingBuildUploadID`
+  for exact approval, but the sidecar is authoritative: `upload` re-reads it
+  in the apply-authorizer and seals ID, export attempt and IPA SHA into
+  `apply_started`. A missing, unreadable or mismatched binding stays
+  recoverable with no intent recorded; later drift cannot reinterpret a
+  durable attempt. Without a sidecar, adoption is the 8.3 path.
+- Before reserving, the uploader refetches the ID and requires the same
+  marketing version, build, `IOS` platform, `AWAITING_UPLOAD`, no linked
+  build and (when reported) the same app, with no second
+  `POST /v1/buildUploads`; any other reservation stays `unknown`.
+
+`ContentDelivery.log`, if present, must hold exactly one distinct complete
+`Received buildUploads ID:` value. Timestamp/level prefixes are allowed; the
+trimmed value after the colon must be 1–128 ASCII letters/digits/hyphens.
+Records must be complete, colon-delimited and LF/CRLF-terminated; repeated
+identical IDs are fine. Empty/unrelated logs, malformed or unterminated
+records and conflicting IDs are unknown; a valid prefix of a malformed token
+is never an ID.
+
+Xcode 27 local-only export may omit the log; absence alone seals nothing.
+Explicit no-reservation requires: exit success, `EXPORT SUCCEEDED`, one
+`destination=export` / `method=app-store-connect` options record with
+`generateAppStoreInformation=false`, an ordered successful IPA pipeline with
+the App Store information step explicitly skipped, empty software-service and
+critical logs, and no reservation/upload indicators in the complete bounded
+log set. Unreadable, missing, truncated, remote or conflicting evidence is
+unknown.
+
+### 8.5 `run recover-export`
+
+`run recover-export` repairs only the outcome sidecar of the unresolved
+successful export attempt; it calls neither ASC nor Xcode and writes no plan
+or journal.
+
+For a nonzero exit, normal `resume` can close an unresolved export when the
+verified original stdout/stderr show Xcode rejected the exact planned archive
+or export-options file as missing before distribution. It requires the
+matching pending sidecar, an IPA proven absent at failure and at recovery, and
+unchanged sealed archive, dSYM and export options; an empty ASC listing does
+not prove no reservation. The fresh export reuses the sealed archive.
+
+- After export succeeds, the adapter hashes the IPA and snapshots the
+  distribution bundle; accepted and unknown results keep
+  `xcode_export_artifact_sha256`, `xcode_export_distribution_manifest` and
+  `xcode_export_distribution_sha256` when bytes read safely. The manifest
+  (schemaVersion `pellar/1.0.0`) has planHash, exportAttemptID, the
+  normalized directory, contentDeliveryPresent and sorted files with
+  name/bytes/sha256; its digest is SHA-256 of the canonical manifest. It
+  includes every top-level regular file, empty logs too, up to 64 files, 8 MiB
+  each, 64 MiB total, all owned by the current user; symlinks, nested
+  directories and unstable reads are rejected. Log contents are not
+  journaled.
+- Recovery needs an unresolved attempt with its pending marker, and validates
+  the journal chain, recorded stdout/stderr hashes and lengths, export
+  destination and sealed archive/dSYM/export-input hashes.
+- The current manifest and digest must equal the original completion evidence
+  first. The bundle path comes only from the verified stderr snapshot and the
+  outcome from those bytes, so changed files, ContentDelivery or bundle cannot
+  reinterpret the attempt. A completed sidecar must match the snapshot's
+  reservation ID or absence; capture must match the original IPA bytes.
+- Pending recovery requires the original IPA digest and rejects replaced
+  bytes even with matching identity. Missing original distribution evidence
+  rejects recovery (current logs cannot substitute). With a manifest but no
+  IPA digest, only an existing completed sidecar proves unchanged output.
+  Completed sidecars never override a journaled digest. A crash before
+  completion evidence returns leaves nothing recoverable.
+- Recovery never reruns export or picks a remote ID. It returns
+  planHash/runID/exportAttemptID/artifactSHA256/buildUploadID and
+  `nextAction=reconcile_with_original_tool`.
+
+### 8.6 Capability status of the build path
+
+Build-path capabilities report `implemented`, not `production_verified` (22.2).
+
+### 8.7 Crash-symbol gate
+
+Optional top-level plan field `crashSymbols`:
+
+```json
+"crashSymbols": {
+  "provider": "sentry",
+  "organization": "example-org",
+  "project": "sample-ios",
+  "regionURL": "https://us.sentry.io"
+}
+```
+
+- Sealed by `release --stage prepare` from the registry descriptor; a
+  `plan create` draft may carry it directly.
+- Without `crashSymbols` there is no Sentry lookup. With it, receipt at the
+  exact organization/project/region is required (Apple symbol delivery does
+  not count), and archive passes `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_URL`
+  build settings. No token is put in build arguments or logs.
+- `organization` / `project` are lowercase slugs
+  (`[a-z0-9][a-z0-9_-]{0,63}`); `regionURL` is the origin
+  `https://sentry.io` or `https://*.sentry.io` (no path, query or userinfo).
+  `PlanSchemaShape` rejects unknown nested keys. Not allowed with a promotion
+  predecessor.
+- At `validate_artifact`, after artifact validation, each archive
+  `dSYMs/*.dSYM` goes through `xcrun dwarfdump --uuid`; every slice's
+  lowercase debug UUID must be at the provider:
+  `GET {regionURL}/api/0/projects/{org}/{project}/files/dsyms/?debug_id=`
+  with an `org:ci` token.
+- Token: Keychain generic password, service
+  `com.pellar.<provider>.<organization>`, account `pellar`, registered with
+  the secret vault before the request is built.
+- Gated `validate_artifact` `requiredEvidence` adds `crash_symbols_provider`,
+  `crash_symbols_project`, `crash_symbols_debug_ids`.
+- Outcomes (only satisfied reaches `upload`):
+  - all present → `satisfied`, recording provider, `org/project` and every
+    UUID;
+  - some missing → `waiting` (`eventually_consistent`,
+    `retryAfterSeconds: 300`), naming the UUIDs and a
+    `sentry-cli debug-files upload` command;
+  - no dSYM, unreadable UUID, missing token, 401/403, other HTTP status,
+    non-array response or network error → `unknown`, with recovery text by
+    cause (`transport_error`: retry `reconcile`; `configuration_error`:
+    restore the token; `authentication_error`/`authorization_error`: replace
+    a token invalid or lacking `org:ci`; `remote_state_error`: provider
+    problem; unreadable UUID: restore the archive). Non-200 errors carry
+    `details.httpStatus`. These codes never become envelope error codes.
+- Each `reconcile` rechecks IPA bytes and Sentry. For a step sealed
+  `satisfied` (provider, `org/project`, UUIDs), any "cannot check" result
+  returns the byte-identical sealed `satisfied` and appends nothing; only a
+  definitive missing UUID (`waiting`) makes the engine record `step_unknown`
+  ("previously satisfied … no longer definitive"). UUIDs are queried one by
+  one; the first failed query stops the loop, but an earlier confirmed
+  missing UUID wins. Cancellation (`CancellationError`,
+  `URLError.cancelled`) bypasses the fallback as `CancellationError`
+  (`run_cancelled`). IPA byte changes are still caught by checksum.
+- Pellar never uploads symbols.
+
+## 9. Release authorization
+
+### 9.1 Authorization artifact
+
+`--authorization` names one canonical JSON artifact, schema `pellar/3.1.0`
+(the only accepted schema).
+
+- Top-level keys exactly `schemaVersion`, `planHash`, `runID` (canonical
+  lowercase UUID), `authorizations`. Validation requires `--journal`: its first
+  event is `run_started` and every event matches the artifact's run ID and plan
+  hash; apply rechecks this.
+- Entry keys exactly `authorizationID`, `action`, `stepIDs`,
+  `confirmationText`, `authorizedAt`, `expiresAt`, `binding`.
+- Actions: `archive`, `export`, `upload`, `assign_beta_groups`,
+  `sync_beta_review_metadata`, `submit_beta_review`,
+  `submit_app_store_review_flow`, `request_app_store_release`,
+  `cancel_blocking_review_submission`, the store metadata authoring set
+  `create_app_store_version`, `bind_app_store_build`,
+  `set_app_store_release_schedule`, `sync_app_store_localizations`,
+  `sync_app_store_listing`, `sync_app_store_review_detail`,
+  `set_export_compliance`, `sync_app_store_screenshots`, and
+  `configure_phased_release`.
+- Entries follow plan order; authorization IDs and step IDs are unique; times
+  are valid and current; each action binds its exact canonical step set. Each
+  internal/external assignment has its own single-step grant. The App Store
+  submission action binds exactly create submission, add item and submit
+  (11.2).
+- `confirmationText`: the exact nonempty prompt displayed immediately before
+  confirmation, at most 16 KiB. Its digest, recorded with durable apply intent,
+  binds the intent to that text, not proof the prompt was shown or truthful.
+- Binding keys are action-specific; any other key is `integrity_error`:
+  - upload: exact journal IPA SHA-256 (plus `adoptExistingBuildUploadID` for
+    reservation/adoption, 8.3–8.4);
+  - TestFlight (assignment, Beta Review): exact plan hash, Build Upload ID,
+    build ID and canonical target IDs;
+  - Beta metadata sync: additionally
+    `metadataSHA256 = SHA256(canonical testFlight intent)`;
+  - App Store submission: exact readiness snapshot, policy hash, manual gates,
+    pre-create baseline submission IDs/adoption choice, first-production
+    acknowledgement when required (11.1), the journal-sealed terminal
+    TestFlight step/build/evidence-hash reference embedded in the snapshot, and
+    optional `readinessSealSHA256` (11.2);
+  - manual release: exact version/upload/build/submission IDs, policy hash, and
+    side-effect/no-automated-rollback acknowledgement;
+  - `cancel_blocking_review_submission`: the exact submission ID;
+  - store authoring: the narrowest set identifying the write. A localization
+    grant may not name a locale absent from the sealed plan, and its
+    `metadataSHA256` must equal the digest of the plan's own copy (binding the
+    covered fields). `set_export_compliance` carries the plan's declaration.
+- Store-authoring grants naming an App Store version or build are rechecked at
+  apply against the IDs sealed by preceding journal steps (full and promotion
+  runs); artifact consistency alone is not authority.
+- Lifetimes (engine.md G-2): ASC write grants have a seven-day original-window
+  ceiling (`archive`/`export` excepted). Submission and manual-release grants
+  have a positive lifetime ending at most 24 hours after `authorizedAt`.
+- `integrity_error`: unknown schema/action/field, irrelevant nonnull binding
+  fields, duplicate or noncanonical values, a changed artifact, future/expired
+  authorization, secret material, JWT-like values, query-bearing HTTPS URLs.
+  The file must be absolute/normalized, is opened with `O_NOFOLLOW`, and must be
+  a regular current-user file, `0600` or stricter, at most 1 MiB. Programmatic
+  construction passes the same checks; malformed JSON cannot process-trap.
+
+### 9.2 Apply gate
+
+The gate rechecks the exact binding immediately before apply. Expiry is
+enforced through the first `apply_started`; after a multi-step App Store
+submission flow durably consumes a grant, later steps may finish after expiry
+only with the same authorization ID, entry digest, schema, action and step set.
+`apply_started` records `authorization_id`, schema, action, step set, canonical
+entry digest and confirmation-text digest. A dangling attempt is reusable only
+with identical authorization identity/binding and persisted replay safety;
+changed or missing authorization returns `require_user_action`. The public CLI
+always installs the strict artifact gate and never invents an authorization ID
+(library composition: engine.md G-1). A same-run local retry (7.4) passes the
+gate for its new attempt.
+
+### 9.3 `run authorization-template | authorization-validate`
+
+- `run authorization-template`: local, deterministic, no ASC call or journal
+  write, `acceptedAsAuthorization=false`, schema `pellar/3.1.0`. Reports exact
+  step sets, values taken only from each action's predecessor evidence,
+  `requiredReviewFields` (fields needing direct user confirmation), all planned
+  `authorizations`, and from the journal projection `currentStepID` (nullable),
+  `status`, `nextAction`, plus `testFlightDelivery` (9.4).
+- `run authorization-validate`: the full strict file and semantic checks used by
+  resume, no remote or apply call. Returns
+  `{valid,schemaVersion,planHash,authorizationCount,actions,authorizations[]}`,
+  each summary `{authorizationID,action,stepIDs,confirmationSHA256}`, never raw
+  confirmation text.
+
+Prefill: `set_export_compliance` templates carry the plan's
+`usesNonExemptEncryption` (`null` when undeclared). `app_store_submission`
+templates carry `finalStorefrontPreview` (11.1) and `readinessSealSHA256`
+(11.2).
+
+### 9.4 TestFlight delivery conversation scope
+
+`testFlightDelivery` never permits `apply`. TestFlight-only plans with exact
+target groups and only supported delivery actions return `available=true`,
+`confirmationMode=one_confirmation_for_this_testflight_run`, `scope`,
+`scopeSHA256`, `endCondition=planned_testflight_groups_available` and
+instructions. The scope holds planHash, runID, app, release, sourceCommit, the
+full non-secret TestFlight intent (including localized What to Test) and
+ordered action names. Mixed App Store plans, absent targets or unsupported
+actions return `available=false` with a reason.
+
+One confirmation of that scope (stated expiry, default seven days) may back the
+run's distinct exact step grants; no future build, App Store write or customer
+release is in scope. A `require_user_action` caused only by a missing step grant
+may be resolved from valid retained delivery consent; missing evidence cannot.
+Per-step validation, evidence and replay protection are unchanged. A consent
+record is never passed as `--authorization`. Procedure:
+[consent reference](../Skills/pellar/references/consent.md) §3.
+
+### 9.4.1 Exact existing-build selection
+
+`release --project <id> --channel app-store --stage prepare --existing-build
+<ASC-build-id>` reads that build, `/builds/{id}/app` and its
+`preReleaseVersion`; owning App and Bundle ID, version, platform, build number,
+upload date, explicit unexpired state, VALID processing and APP_STORE_ELIGIBLE
+audience must agree. The identity is sealed in plan-only `remoteBuild`, which
+cannot coexist with a predecessor or local crash-symbol validation claim.
+Workspace `source`/`artifact` are not provenance: evidence records
+source/artifact provenance `not_observed` and TestFlight provenance
+`not_claimed`; no upload ID or IPA hash is invented. Plans require the
+`remote_build_provenance_accepted` manual gate.
+
+The read-only first step `adopt-remote-build` (`adopt_remote_build`)
+revalidates the immutable ASC identity; only adoption and App Store steps exist.
+Readiness and dispatch re-read the build by ID. In this mode only,
+`testFlightTerminalEvidence` is a selection reference:
+`sourceStepID=adopt-remote-build`, `buildID` the selected ID, `buildUploadID`
+absent, `sealedEvidenceHash` binding the selection; it asserts no TF approval.
+
+### 9.5 Runtime review credentials
+
+`pellar plan setup-review-logins` validates the plan, displays App, plan hash,
+account name and Keychain locator, asks for `save`, then reads one password
+from a TTY with echo disabled (mechanism: `docs/dependencies.md`). No password
+option, stdin or file input. It never changes the plan. Existing items are
+skipped unread; `--replace` preserves access permissions. A new item trusts only
+`/usr/bin/security`, disclosed before confirmation. Oversized values are refused
+before storage; cancellation or failure keeps earlier saved items. Under
+`--json`/`--non-interactive`, required input returns `interaction_required`
+without writing that item. Success data: `planHash`, `stored` and `skipped`
+service arrays, `complete:true`; it does not prove credential validity,
+sign-in or release authorization.
+
+Locators are Keychain-only typed services `com.pellar.review.<bundle-id>`,
+account `pellar`. The value is strict JSON with exactly `name` and `password`,
+at most 16 KiB; `name` must equal the plan-bound `demoAccountName`, so a swapped
+item fails before any write. Values are registered with `SecretVault` before
+adapter or network use. Runtime reads use `/usr/bin/security`
+(`docs/dependencies.md`) through a private bounded pipe; remembering access
+trusts `/usr/bin/security`, so any process of the user can then read the item
+without a prompt. A lookup result (including denial) is reused only within one
+CLI process; runtime reads change no Keychain item, permission or value.
+
+Credentials are redacted at any length; short ones are never rejected as a
+configuration fault. Values under eight characters are redacted only at token
+boundaries, never inside a longer identifier, hash or key. A value containing
+`[REDACTED]` is unparseable.
+
+`submit-beta-review` resolves the locator during observation, after the grant
+check and before durable intent; an unavailable or malformed locator returns
+`unknown` with a resumable recovery path.
+
+## 10. TestFlight
+
+### 10.1 Beta-group discovery
+
+`beta-groups list` uses the app-scoped endpoint, authoritative even when items
+omit app relationships (any returned must agree). `beta-groups show` fails
+unless the official relationship is exactly the expected app. Both are GET-only.
+Each group:
+
+```json
+{
+  "id": "group-id",
+  "appId": "app-id",
+  "appScopeEvidence": "request_path",
+  "name": "Sample Internal",
+  "isInternalGroup": true,
+  "hasAccessToAllBuilds": true,
+  "audience": "internal",
+  "distribution": "automatic",
+  "planEligibility": "eligible",
+  "planBlocker": null
+}
+```
+
+Reads also return `configuration` and `publicLink` (15.1).
+
+- `appScopeEvidence`: `request_path` for list, `response_relationship` for show
+  (relationship validated); they are not equivalent.
+- `isInternalGroup`, `hasAccessToAllBuilds`: raw optional fields. `audience`
+  is `internal|external` only when `isInternalGroup` is known; `distribution` is
+  `automatic` only for an internal group with access to all builds, `manual`
+  only when `hasAccessToAllBuilds` is explicitly false; otherwise `null`.
+- `planEligibility` is frozen to `eligible|unsupported|unknown`. `planBlocker`:
+  `null` when eligible, `unsupported_internal_manual_assignment` for internal
+  with `hasAccessToAllBuilds=false`, `ambiguous_official_group_attributes` when
+  no single safe representation exists. Only eligible groups enter plans.
+
+### 10.2 Distribution and Beta App Review semantics
+
+- Observation starts from the journal's `build_upload_id` and
+  `remote_build_id`, refetches that Build Upload, requires its build
+  relationship to match and revalidates plan version/build. Expired/invalid
+  builds fail; external groups and Beta Review also require
+  `buildAudienceType=APP_STORE_ELIGIBLE`.
+- Each planned group binds app, audience and distribution mode; reads validate
+  `isInternalGroup`, `hasAccessToAllBuilds`, app relationship and unique build
+  linkages. Internal automatic distribution has no write: completion is
+  official visibility of the build. Manual external groups use
+  `POST /v1/betaGroups/{id}/relationships/builds`, skipping present linkages.
+  ASC may omit `hasAccessToAllBuilds` for external groups: false or omitted
+  maps to the manual path, true is unsupported. Internal manual groups are
+  rejected (the write returns 422).
+- After partial results, a bound proof permits finishing missing
+  relationships; an uncorrelated Beta submission stays unresolved.
+- Beta review states: `WAITING_FOR_REVIEW`/`IN_REVIEW` wait, `APPROVED`
+  succeeds, `REJECTED`/expired fail, duplicate or new states are unknown.
+  Approval gates external assignment at plan validation and in terminal
+  evidence rules.
+- ASC returns `submittedDate: null` on real submissions, including approved
+  ones; `submitted_at` holds the reported date or the frozen marker
+  `not_reported_by_asc` (not a date).
+- Resources: contact, notes and demo account in `betaAppReviewDetails`;
+  What-to-Test in `betaBuildLocalizations`; `POST /v1/betaAppReviewSubmissions`
+  carries only the build relationship. Every existing `betaAppLocalization`
+  needs a non-empty description before submit.
+- Demo access: readable `demoAccountName` must equal
+  `testFlight.reviewAccess.demoAccountName`; observation resolves no credential;
+  the password is write-only, never compared or persisted. Demo access false:
+  both login fields are PATCHed to JSON null and read back cleared. True: the
+  plan holds only the locator (9.5).
+
+### 10.3 Beta Review metadata and submission steps
+
+Two independently authorized steps:
+
+1. `sync-beta-review-metadata` / `sync_beta_review_metadata` writes contact,
+   notes, demo-login fields and localized What-to-Test, reads every non-secret
+   field back and seals `review_metadata_observation=nonsecret_fields_matched`.
+2. `submit-beta-review` / `submit_beta_review` creates or observes the build's
+   review submission; it never edits metadata.
+
+Changing copy, plan or build invalidates the metadata grant (`metadataSHA256`,
+9.1). Immediately before the POST, submission re-reads all planned non-secret
+fields and the complete What-to-Test locale/text set; subset equality fails and
+drift is terminal. If a build beta detail omits or nulls its build linkage, the
+client reads the detail's official build relationship; only a matching `builds`
+linkage establishes identity, and a present included linkage is never replaced.
+
+An already `APPROVED` submission seals without grant, credential lookup or
+POST; it does not imply group assignment. Metadata may still converge after
+approval under its own grant. During `WAITING_FOR_REVIEW`/`IN_REVIEW`,
+mismatched metadata waits and no PATCH is sent.
+
+### 10.4 Promotion plans (post-upload)
+
+A **promotion plan** is an immutable plan with one extra immutable field,
+`predecessor`, and this taxonomy:
+
+```
+adopt-predecessor-build → [distribute-internal-testflight] → [sync-beta-review-metadata] → [submit-beta-review] → [distribute-testflight] → [App Store tail]
+```
+
+- `predecessor` is derived, never authored: `plan create` sets it only from a
+  sealed predecessor plan + journal (`--predecessor-plan`/
+  `--predecessor-journal`); a draft containing it fails as an unknown key; it is
+  absent from other plans' canonical JSON.
+- Binding `{planHash, runID, stepID, evidenceSHA256, buildUploadID, buildID,
+  artifactSHA256}` plus optional `testFlightTerminal`: the predecessor's plan
+  hash, run ID, the sealed step that proved the remote build, the SHA-256 of
+  that step's `step_succeeded` evidence, and remote/local identities.
+  `predecessor.planHash` must differ from the plan's own hash.
+  The predecessor plan must be `pellar/1.0.0`, gets the strict shape/key/secret
+  checks, and is read, never executed.
+- `predecessor.testFlightTerminal` (optional) is the predecessor's sealed
+  TestFlight terminal step, located from its journal at plan creation; App
+  Store readiness reads it instead.
+- A promotion must promote at least one TestFlight or App Store action. The App
+  Store tail is the full-run composition (same step IDs, evidence, grants).
+  Only adoption, TestFlight, Beta Review and App Store adapters are registered;
+  no archive, export, validate-artifact, upload or build-processing step or
+  adapter is reachable.
+
+`adopt-predecessor-build` is observe-only. Postcondition
+`predecessor_build_identity_verified` requires, in order: the sealed
+predecessor documents reproduce the plan-bound identity and agree on
+app/marketing version/build; the Build Upload still resolves to the build with
+matching platform/version, `processingState = VALID`, not expired. Sealed
+evidence (IDs, digests and frozen constants only): `predecessor_plan_hash`,
+`predecessor_run_id`, `predecessor_step_id`, `predecessor_evidence_sha256`,
+`build_upload_id`, `remote_build_id`, `artifact_sha256`,
+`correlation_strength` (frozen `sealed_predecessor_build_upload_id`),
+`remote_binary_equality` (frozen `not_provable_by_asc`; `artifact_sha256` is
+never a verified remote checksum), `testflight_terminal_step_id`,
+`testflight_terminal_evidence_sha256` (sentinel `none_sealed_by_predecessor`
+without a terminal; a chained promotion refuses it as a step ID). This evidence
+feeds the TestFlight tail as `wait-for-build-processing` does in a full run.
+
+Failures: missing or wrong predecessor inputs, a non-reproducing digest or an
+ASC identity mismatch are `unknown` + `require_user_action` (resumable); an
+expired or `FAILED`/`INVALID` build is a terminal step failure. At the command
+surface, absent or unreadable predecessor input is `configuration_error` (78);
+an unsealed or unusable predecessor ledger is `integrity_error` (81).
+
+### 10.5 `run recover-beta-copy`
+
+Explicit reviewed recovery of an unresolved `sync-beta-review-metadata` intent
+in the original run, using existing locale PATCHes only. Normal resume does the
+same when the compound step and original grant are provable.
+
+- Accepts only the same unexpired grant ID, action, binding digest,
+  confirmation digest, schema and step set recorded by the attempt.
+  `authorization_binding_sha256` covers the whole entry, including
+  `authorizedAt`/`expiresAt`. The attempt must still be unresolved; earlier
+  success or a deferred attempt cannot reopen it.
+- Before each PATCH and before appending, the journal is reloaded and the same
+  intent, grant and expiry rechecked; the append binds to that journal head
+  (filesystem compare-and-swap). Nothing migrates to another run.
+- Preconditions: build VALID and eligible with no active/rejected/unknown or
+  duplicate review; app-level non-secret fields already match; any unobservable
+  password write has definite acceptance evidence; Beta descriptions complete;
+  each intended locale has exactly one existing non-empty ID (otherwise no
+  writes).
+- PATCHes only differing What to Test on those IDs; never creates
+  localizations, updates review detail, reads Keychain, sends a password,
+  submits or assigns. Full readback must converge.
+- Appends `apply_accepted` on success or `step_unknown` otherwise.
+- If the run was cancelled, resolved or deferred meanwhile, returns
+  `interaction_required` with `recovery_state`, `recovery_evidence` (including
+  `copy_patch_count`) and `recovery_message`, preserving the newer journal.
+  Corruption, missing files or persistence failures keep their own error class
+  with the same evidence.
+
+### 10.6 `beta-review show | status`
+
+- `beta-review show`: current app-level contact, notes and demo identity, each
+  beta app localization's description presence, and with `--build` that build's
+  What to Test. Only `demoAccountPasswordPresent` is reported.
+- `beta-review status <buildId>` reads `betaAppReviewSubmissions` directly,
+  independent of plan or metadata. `data`:
+  `{ "buildId": string, "submissionId": string|null, "reviewState": string|null, "submittedDate": string|null, "isSubmitted": bool, "isTerminal": bool|null, "isApproved": bool|null }`.
+  Empty readback: `reviewState` `NOT_SUBMITTED`, the three booleans `false`,
+  submission fields null. This describes the current read and cannot settle an
+  ambiguous submission in a journal. `WAITING_FOR_REVIEW`/`IN_REVIEW`: non-terminal, not
+  approved; `REJECTED`: terminal, not approved; `APPROVED`: terminal, approved.
+  Unknown/missing state keeps the raw value with null derived fields. A
+  submission lacking a `builds` relationship to this build, a mismatch, or
+  multiple submissions is `remote_state_error`.
+
+### 10.7 `builds health`
+
+Verifies the build's app, then GETs
+`/v1/builds/{id}/metrics/betaBuildUsages` and the app's crash and screenshot
+feedback with `filter[build]` (sparse fields exclude email/comment; only counts
+and pagination are output).
+
+- Output: `observedAt`, app/build identity, usage points and pagination,
+  `usage.summary`, separate `testerSubmittedFeedback`, limitations,
+  `releaseDecision: "not_assessed"`.
+- Usage is requested without query parameters (the API rejects `limit` without
+  grouping/filtering); unexpected usage pagination fails closed; `--limit`
+  bounds feedback only; Apple's returned window is kept.
+- A summary needs exactly one complete point with valid dates and nonnegative
+  integer counters; missing values stay null, never zero; points are not summed.
+  Crash events per 100 sessions requires complete counters and a positive
+  denominator and is not a crash-free percentage.
+- Feedback counts are build-wide and independent of usage; incomplete lists are
+  lower bounds; an inaccessible endpoint is an error, not zero.
+
+## 11. App Store submission and release
+
+### 11.1 Readiness
+
+`check-app-store-readiness` resolves exactly one AppStoreVersion by app,
+marketing version and platform, then revalidates the Build Upload/build
+relationship, APP_STORE_ELIGIBLE/VALID, release type, metadata, localized
+screenshot/preview assets, `whatsNew`, review contact, export compliance and
+phased release. `appVersionState` wins; `appStoreState` is used only when it is
+absent.
+
+For a proven parent version, an explicit `data: null` or HTTP 404 from the
+phased-release related resource proves no configuration; missing data,
+malformed resources, permission or transport errors do not. A present
+configuration blocks a plan with phased release disabled.
+
+Manual gates: agreements/tax/banking, content rights,
+`final_storefront_preview`, `first_production_submission`,
+`review_demo_credentials_configured`, resolved non-exempt encryption. If another
+same-platform version is READY_FOR_DISTRIBUTION, READY_FOR_SALE,
+REPLACED_WITH_NEW_VERSION, REMOVED_FROM_SALE or DEVELOPER_REMOVED_FROM_SALE,
+`first_production_submission` is dropped from the sealed gates, evidence records
+`first_production_submission=not_first` and `earlier_released_version`, and
+`firstProductionSubmissionAcknowledged` is not used. Unproven: the gate stays.
+
+The snapshot hash covers non-secret storefront content: selected localization
+IDs and metadata; each screenshot/preview asset ID, delivery state and source
+checksum; review contact/configuration (no credentials); build/export
+compliance; release policy; phased state. It sorts by asset ID, ignoring display
+order. Required media must be `COMPLETE`. App Clip readiness uses the dedicated
+version relationship and binds its optional identity (absent fields omitted).
+
+`storefront_manifest` (schema `pellar/1.0.0`) in readiness evidence lists per
+locale the localizationID and copy fields, and per display type the setID,
+count, asset IDs in Apple list order and file names. It is evidence, not a
+binding. The `app_store_submission` template exposes it as
+`finalStorefrontPreview` (`source`, `readinessSnapshotHash`, `manifest`,
+`copyForward` when present).
+
+Seals also carry `appSettingsHash` and `storefront_manifest.appSettings`
+(`observed`: the AppInfo ID, listing locale IDs, names, subtitles, privacy
+policy URLs, the age-rating declaration and ID, and complete
+`territoryAgeRatings`); drift blocks submission (11.2). AppInfo lifecycle state
+is not hashed. Legacy snapshots without the hash keep their bytes and do not
+attest to these settings.
+
+Age rating: missing/null required boolean and frequency answers are
+`age_rating_unanswered.<field>`, invalid shapes or frequencies
+`age_rating_invalid.<field>`; `socialMediaAgeRestricted` is required when
+socialMedia is true; optional Kids/GRAC/URL/override fields are not. Empty or ambiguous territory/listing evidence is not ready. Ratings
+come from the territory relationship, not the deprecated AppInfo field.
+`apps age-rating` also returns `questionnaireIssues`, `territoryAgeRatings`,
+`definitionsURL` and a public-API-only `verificationScope`. `portalOnlyChecks`
+records regulated medical device status as `not_verified_by_public_api` with
+source and owner action. Apple error observations keep only local code, HTTP
+status and allowlisted ASC identifiers/pointers.
+
+Settings inventory (`settings list | gaps | diff`; scope and maintenance:
+`docs/api-coverage.md`). `list`/`gaps` declare no credential access,
+`currentValues=not_read`, `applicability=not_evaluated`,
+`releaseReadiness=not_evaluated`, report a cold-cache public ZIP fetch in
+`networkRequests`, call no account API, and report `specificationPinned=false`
+when read from a newer fully matching file. `settings diff` needs at least one
+of `--spec`/`--help-html`; it reports `coverageReviewRequired` (always true
+while `baselineSpecificationPinned=false`), `authorized=false` and provenance
+`local_input_not_authenticated_as_Apple`; `--check` turns review-required drift
+into `interaction_required` with the report in `error.details`. Inputs update
+nothing; unsupported references and ambiguous help shapes fail explicitly.
+
+Reseal (engine.md R-1): `run reconcile --reseal-readiness` appends a
+`step_succeeded` with `superseded_readiness_evidence_sha256` only if no later
+step has `apply_started` and `app_store_version_id`, `build_upload_id`,
+`remote_build_id`, `platform`, `marketing_version` and the TestFlight terminal
+step/evidence hash are unchanged.
+
+### 11.2 Review submission
+
+Sealed success evidence is not rewritten by expected forward version
+transitions, but each pending write checks its own state precondition;
+storefront or identity drift fails before the write. Three observe-first
+writes:
+
+1. `POST /v1/reviewSubmissions`;
+2. `POST /v1/reviewSubmissionItems` for the exact AppStoreVersion;
+3. `PATCH /v1/reviewSubmissions/{id}` with `submitted=true`.
+
+All revalidate one `AppStoreSubmissionAuthorization` bound to
+plan/version/platform/Build Upload/build plus the 9.1 binding. Terminal
+TestFlight evidence comes from `distribute-internal-testflight` or
+`submit-beta-review` (or `predecessor.testFlightTerminal`); missing or
+mismatched evidence blocks readiness and grant minting
+(`testflight_terminal_evidence_missing_or_mismatched`).
+
+`readinessSealSHA256` is the SHA-256 of the current readiness `step_succeeded`
+evidence (including `storefront_manifest` and the superseded digest). Bundle and
+adapter require it to equal the current seal; omitting it is accepted only for
+the run's first seal. With `storefront_manifest`, the adapter compares the live
+manifest item by item, including order. Storefront, app-settings or binding
+drift blocks the write; after a reseal, grants for the old seal fail and a new
+grant comes from the new template.
+
+A 201 ID is exact evidence and is passed to the item and submit writes. Without
+it, create-timeout correlation accepts only one uniquely new ID relative to the
+durable baseline; zero or several stay unknown. Item creation must read back
+item and version as READY_FOR_REVIEW before submit. Success requires the
+submission's state, not `submittedDate` (20.2).
+
+A rejected submission holds its version in `UNRESOLVED_ISSUES` and new items get
+409 (20.1); the run reuses it, so an adoptable submission is not a blocker.
+`cancel-blocking-review-submission` (own step, own
+`cancel_blocking_review_submission` grant) cancels one the operator will not
+reuse; with nothing blocking it is a no-op sealing `none`. Only
+`UNRESOLVED_ISSUES` blocks: `READY_FOR_REVIEW` is adopted and
+`WAITING_FOR_REVIEW`/`IN_REVIEW` are with Apple. The cancel write is unverified
+(20.4). A submission is never created before its item is guaranteed to attach
+(20.3).
+
+### 11.3 Review and release
+
+ReviewSubmission, ReviewSubmissionItem, AppStoreVersion and phased-release
+states are separate evidence domains. Rejections/issues fail; in-review states
+wait. `DEVELOPER_REJECTED` ends the submission
+flow (a rejected version is where resubmission starts, 20.2). If the plan
+requires phased release, a missing/deleted/unknown resource cannot satisfy
+final release.
+
+Manual release applies only to PENDING_DEVELOPER_RELEASE and needs a separate
+`AppStoreReleaseAuthorization` (9.1) bound to the COMPLETE submission and
+ACCEPTED/APPROVED item. Write: `POST /v1/appStoreVersionReleaseRequests`; no
+rollback is offered and Apple UI cancellation is not guaranteed. Success needs
+the exact 201 request ID or, after a durable attempt, the version advancing to
+a post-request state (no version relationship in the response, 20.5). Final
+success requires READY_FOR_DISTRIBUTION.
+
+## 12. Store metadata and screenshots
+
+### 12.1 Store copy
+
+The tool never composes store copy. Reader-facing copy (`whatsNew`,
+`description`, `keywords`, `promotionalText`, support/marketing URLs) is bound
+into the plan as `appStore.localizations`, shown verbatim, read back after the
+write and rechecked before submission; drifted copy is never submitted.
+
+- An unsatisfied `sync_app_store_localizations` records
+  `localization_missing_locales` and `localization_differing_fields` (per
+  locale).
+- What an API-created version inherits is unknown (20.4): plans state full
+  per-locale copy, and an inherited value observes as matching.
+- `appStore.listing` (subtitle) syncs via `sync_app_store_listing`; it is
+  app-level but changes only through a version's review. ASC exposes a live and
+  an editable app info and only the editable one accepts a patch, so the step
+  writes every candidate and the read-back decides; no equal read-back is
+  `unknown`. Evidence uses `listing_locales`.
+
+### 12.2 Structural fields and version-scoped writes
+
+Separate grants cover the bound build (`bind_app_store_build`), release
+schedule (`set_app_store_release_schedule`), export compliance
+(`set_export_compliance`) and production review detail
+(`sync_app_store_review_detail`).
+
+- `usesNonExemptEncryption` is never inferred; absent is an error, never
+  `false`.
+- `create_app_store_version` sends only version string, platform and app
+  relationship (no `releaseType`); only `set_app_store_release_schedule` writes
+  the schedule, when it differs.
+- `version_record_origin` is `created` for the creating attempt (kept at seal),
+  `adopted_existing` otherwise.
+- After `create-app-store-version`, every version-scoped step must resolve to
+  the sealed `app_store_version_id`; a replacement ID is an integrity stop,
+  enforced by the journal across authoring evidence and readiness.
+- Observation and read-back share one comparator per resource.
+- Version-scoped writes are refused locally while ASC rejects edits (in review,
+  pending release, on sale). A `sync_app_store_localizations` plan carrying only
+  `promotionalText` in every locale is refused only for a replaced or withdrawn
+  version; any other non-nil field restores the full gate, and `metadataSHA256`
+  prevents widening after confirmation.
+- Each step seals a `*_observation`. Only `bound_build_id` is anchored (it must
+  equal the run's sealed build ID); `release_type_observation`,
+  `localization_observation`, `export_compliance_observation` and
+  `review_detail_observation` are adapter self-attestation, not proof of ASC
+  state; the journal re-derives `planned_localization_hash` from the plan.
+
+Phased release in a release plan: 17.2.
+
+### 12.3 Screenshots in release plans (`appStore.screenshots`)
+
+`appStore.screenshots` lists per locale and device class the exact files in
+display order, each with its SHA-256. Action and step kind:
+`sync_app_store_screenshots`.
+
+- `screenshotDisplayType` is stated, never inferred (one pixel size can fit
+  several slots).
+- Replacement is delete-then-upload; the delete is irreversible.
+- Success requires every planned asset to read back present, in order,
+  `COMPLETE`, with the sent `sourceFileChecksum` (MD5, asserted not verified, so
+  a wrong algorithm fails closed); the commit's 2xx is not acceptance (Apple
+  reports problems in `assetDeliveryState`).
+- Upload is reserve → PUT descriptors → commit, validated like
+  `buildUploadFiles` (`AppleUploadOperations`): descriptors must be a complete,
+  non-overlapping HTTPS cover of the file, any number of parts. An asset commit
+  also carries `sourceFileChecksum`; a build file commit sends only
+  `uploaded: true`. Several sets matching one display type: refused.
+- Sources (regular, non-symlink) are sealed before discovery, limited to
+  50 MiB/file and 512 MiB/batch; all targets are resolved and all files hashed
+  before the first delete, and the same bytes feed SHA-256, MD5, PUT ranges and
+  readback. Missing/drifted sources observe as `unknown` with nothing deleted.
+  Any attempted-write failure is `unknown` with replay safety
+  `observeOnlyAfterAmbiguousWrite`; an unresolved attempt with different replay
+  safety also stops for review.
+- Drafts reject unknown nested keys, duplicate targets, sets outside one to ten
+  files, noncanonical paths/hashes and duplicate filenames/paths.
+- Preview (video) upload is not implemented; there is no standalone
+  screenshot apply command.
+- A draft with `appStore.screenshots`, `appStore.localizations` or
+  `appStore.listing` is rejected unless `metadataAuthoring` is `enabled` and
+  `submission` is `submit`.
+- The Asset Library lane (13) can place screenshots without
+  `sync_app_store_screenshots`.
+
+### 12.4 `assets screenshots prepare`
+
+Local and non-mutating. Emits `screenshotSet` (draft fragment), `files`
+(fileName/width/height/fileSize/format/sha256),
+`dimensionsMatchSuppliedSizes=true`, `ascAcceptanceVerified=false`,
+`nextAction`, `nextCommand`. One to ten single-image PNG/JPEG files with unique
+normalized absolute paths and filenames, the stated size, standard orientation,
+no alpha; at most 32 MiB/file and 64 MP/image; order preserved. Bad identifiers
+or options: `usage_error`; bad source/image content: `configuration_error`.
+
+## 13. Asset Library
+
+The lane has its own plan, authorization and JSONL journal, all `pellar/1.0.0`
+(journal `started` event `schema_version=pellar/1.0.0`). It needs no binary
+fingerprint and grants no TestFlight, version review or release permission.
+
+### 13.1 Reads and local preparation
+
+- `images`/`videos`/`placements` are redacted: signed upload URLs, headers and
+  download URLs never enter the envelope.
+- `target-placements` saves a baseline only after a complete read of the group,
+  keeping each image/video placementType's original members.
+- `asset-library asset` returns identity, state, library membership and all
+  placements.
+- `prepare` hashes one bytes snapshot of a bounded regular file (videos via a
+  private temporary copy). Without `--spec-id`, each file must match exactly one
+  spec of the group (format/size/alpha); none or several is `usage_error`. An
+  explicit spec gets full validation. Several sizes may share one target in
+  input order, each file sealing its specID. The spec's
+  `dimensions` ranges (min/max; equal = exact) are the only shape test;
+  `aspectRatio` is ignored. `prepare` also adds existing assets and declares
+  removals (13.3); `--output` saves `{files, target}`.
+
+### 13.2 Plans
+
+- `plan create` exclusively saves `{draft, planHash}`; the draft holds
+  `schemaVersion, createdAt, appID, libraryID, reference, files, targets` and
+  optional `assets`, `deletions`; planHash is the SHA-256 of the canonical
+  draft. `targets=[]` means upload-only. Identical reused existing-asset
+  identities from several `--prepared` files are kept once; the same ID with a
+  different identity is `configuration_error`.
+- A target's `order` holds every baseline placementID and unique fileIDs; each
+  member is exactly one of `fileID`, `placementID`, `assetID`. A file may serve
+  several targets. refData `maxCount` applies per group/type as baseline −
+  remove + new files + existing-asset members.
+- `assets`/`deletions` elements are sealed identities
+  `{id, mediaType, fileName, fileSize, category, specID}`; absent keys are
+  omitted, empty arrays rejected. Existing-asset-only targets and deletion-only
+  plans are valid. An asset cannot be both placed and deleted; a deleted asset
+  appears in no baseline or witness; every `assets` element is placed.
+- Parent by `feature`: `APP_STORE_VERSIONS` → `appStoreVersionLocalization`,
+  `CUSTOM_PRODUCT_PAGES` → `appCustomProductPageLocalization`,
+  `PRODUCT_PAGE_OPTIMIZATIONS` →
+  `appStoreVersionExperimentTreatmentLocalization`, `RETENTION_MESSAGING` →
+  `retentionMessageVersion`; other features are rejected. create/order
+  requests carry that relationship. Write targets need
+  the parent in `PREPARE_FOR_SUBMISSION`, checked as: version localization →
+  version; custom page localization → version (`PREPARE_FOR_SUBMISSION`) → page
+  → app; treatment localization → treatment → v2 experiment
+  (`PREPARE_FOR_SUBMISSION`) → app.
+- Existing-asset placement is validated at seal time: display class/platform,
+  placement type accepts the category, group specMappings contain the spec,
+  spec compatible with the type. Such effects carry `assetID` (no `fileID`), need
+  no upload, and completion's `asset_id` must equal it.
+- `plan show` returns exact effects. `run start` without a grant only creates
+  the journal. `plan authorization-template` serves only the next action
+  awaiting authorization. `plan validate-authorization` checks exact
+  plan/run/action/scope and the current grant.
+
+### 13.3 Placement removal (`remove_asset_library_placements`)
+
+Baseline placements are kept unless listed in the target's `remove`; no
+wildcard, no clearing a group.
+
+- Optional `remove: [placementID]` and `witnesses:
+  [{localizationID, feature, placementGroup, placements}]`; absent keys omitted,
+  empty arrays rejected. `remove` IDs are unique, in the baseline and not in
+  `order`; every other baseline member is in `order`. A removal needs at least
+  one witness, which is not the target localization and shares no placement ID
+  with the target baseline.
+- Only `APP_STORE_VERSIONS`: witness feature and placementGroup equal the
+  target's, and each removed placement's assetID appears in the witness. Custom
+  page or experiment removals are rejected.
+- Version state: `appVersionState`, else `appStoreState`; both present must
+  agree; both missing is unmet. Editable parent: `PREPARE_FOR_SUBMISSION`; live
+  witness: `READY_FOR_DISTRIBUTION` (fallback `READY_FOR_SALE`).
+- Effect order: uploads → removals → new placements → ordering. Only removal
+  effects carry `placementID`.
+- Before intent: parent still `PREPARE_FOR_SUBMISSION`; a complete group read
+  equals the sealed baseline minus completed removals plus completed creations;
+  the ID is present; each member's asset/media/type/group/parent matches; each
+  witness localization has the target's locale on a live, different version of
+  the same app; each witness group matches the seal exactly in
+  id/assetID/mediaType/placementType order.
+- Intent seals `target_id, placement_id, asset_id, localization_id,
+  placement_group`; the journal rejects missing or redirected scope. Write:
+  `DELETE /v1/appAssetLibraryPlacements/{id}`, never an asset DELETE.
+- Completion: placement GET is exactly 404; a complete group read lacks the ID
+  with the expected remainder; `GET /v1/appAssetLibraryImages|Videos/{assetID}`
+  succeeds; witnesses unchanged. Evidence: `placement_absent=true`,
+  `asset_present=true`, `witness_unchanged=true`. Otherwise `unknown`.
+- `plan authorization-template --action remove_asset_library_placements`
+  returns `confirmationFacts`: each removal (placementID, assetID, mediaType,
+  placementType, localizationID, locale, feature, placementGroup); per target
+  existing/removed/added/final counts and kept IDs; witnesses; pre-write and
+  completion conditions; exclusions (no asset deletion, no unlisted removals,
+  no review submission, no release).
+
+### 13.4 Existing-asset deletion (`delete_asset_library_media`)
+
+- Own action and grant, after all other effects.
+- Before intent: re-read identity and membership and page completely through
+  `GET /v1/appAssetLibraryImages|Videos/{id}/placements`; count must be 0.
+  Intent seals identity, `placement_count=0`, `placement_pages`,
+  `library_member=true`; the journal rejects missing or redirected scope.
+- Write `DELETE /v1/appAssetLibraryImages|Videos/{id}`; complete only when the
+  asset GET is exactly 404 (`asset_absent=true`), otherwise `unknown`.
+  `confirmationFacts` list each identity, the conditions, and mark it
+  irreversible.
+
+### 13.5 Authorization
+
+Actions: `upload_asset_library_media`, `remove_asset_library_placements`,
+`create_asset_library_placements`, `order_asset_library_placements`,
+`delete_asset_library_media`. Entry fields: `authorizationID, action,
+scopeSHA256, confirmationText, authorizedAt, expiresAt`; the scope seals
+planHash, app/library, reference digest and the action's complete effects
+(removal: every placement). Maximum lifetime 7 days.
+
+### 13.6 Execution
+
+- Before each new effect: recheck app/library and the full dynamic reference.
+  All bytes, targets, asset IDs, ordered IDs, localization/version/placement
+  reads and parent/baseline/identity/limit preconditions complete before
+  durable intent; a read failure or unmet precondition creates no intent and no
+  unknown, and the run resumes after repair.
+- Before the first write (including upload), each existing asset is re-read:
+  identity matches, it is in the plan's library, state is COMPLETE,
+  PREPARE_FOR_SUBMISSION, READY_FOR_REVIEW, WAITING_FOR_REVIEW, IN_REVIEW,
+  ACCEPTED or APPROVED; otherwise no writes. Placement state `ACTIVE` counts as
+  ready (20.6).
+- After reads: reload the journal, confirm the head is unchanged, re-authorize
+  the grant at the current time, then record intent; no remote read follows
+  before the first POST. Before every write the journal is reloaded and checked
+  for cancellation, next effect, expiry and the intent's original Entry SHA;
+  an edited Entry (text, times, ID) cannot continue an intent.
+- **Zero-write closure.** Execution may append `aborted_no_write` on the
+  original intent head when the first gate rejected before dispatch or ASC
+  refused the first and only request (any 4xx except 408; 429 is refused before
+  processing). It carries `authorization_id` and `authorization_sha256`. Gate
+  rejection: `reason=first_write_gate_rejected`, `write_attempt_count=0`,
+  `first_write_dispatched=false`, `gate_error_code`. HTTP rejection:
+  `reason=first_write_rejected`, count 1, dispatched true, `http_status`,
+  `error_code`; a 429 adds `retry_not_before`, before which no new intent is
+  written for that effect (the run answers `rate_limited` with
+  `retryAfterSeconds`). A 429 whose deadline cannot be represented closes
+  without one, and this run never writes that effect again: status is
+  `rate_limited`, and `run status`, `product-review run`, and the
+  `rate_limited` errors of `run` and of a new authorization template give
+  `nextAction` `{kind:"blocked", action:"inspect_rate_limit", reason,
+  command}`, where `command` is the exact `run cancel`; after cancelling,
+  prepare a new plan. Core requires a matching active intent that is still
+  the last event; progress, unknown, cancellation or a head change prevents
+  closure, and a failed closing write keeps the intent. Other closed attempts
+  report `awaiting_authorization` and `review_exact_next_action_and_authorize`;
+  the same plan and run continue with a new grant ID and attempt UUID. A crash
+  intent, 408, 5xx, lost response, or a refusal after an earlier successful
+  write stays unknown until reconciled.
+- `run resume` only observes an existing intent's scope until completion is
+  confirmed. `run reconcile` is read-only toward ASC and may append
+  observations. Upload completion needs the exact reservation ID and full
+  `bytes_sent`; create-placement needs the exact new placement ID.
+- Ordering records `target_id` and complete `ordered_placement_ids` in intent
+  before the POST, from the sealed baseline and earlier completions only; the
+  response ID is not a completion condition. Recovery verifies the recorded
+  scope against plan and completions, then fully reads the group: count, unique
+  IDs, order, each placement's asset/media/type/group/localization and usable
+  state; otherwise unknown. A later listing never rewrites scope. An intent with
+  no scope fields derives it deterministically from the sealed plan and
+  completions; partial scope must be complete and equal.
+- Reference drift blocks future writes, not observation. `run status` and
+  `run cancel` are local. cancelled/finished are terminal and never overwritten.
+  `run cancel` (also product-pages) is refused while the current effect has an
+  open intent (in progress, unknown, or interrupted); reconcile first. Journal
+  decoding rejects `cancelled` over an active intent.
+- The journal is checked by eventHash/previousHash, ordering, exact
+  run/plan/attempt/effect and strict completion evidence, via bounded
+  no-follow reads, a locked CAS and durable replacement. Plan/reference/baseline
+  files use exclusive publish; unknown intent keys, symlinks, changed bytes and
+  concurrent heads fail closed.
+- Statuses: `awaiting_authorization`, `rate_limited`, `unknown`,
+  `ready_to_finish`, `complete` (or `complete_with_non_applicable_ordering`,
+  below), `cancelled`. Output: planHash/runID/status/pendingEffect/
+  completedEffects/nextAction, fixed `reviewApprovalVerified=false` and
+  `storeVisibilityVerified=false`. Upload completion records
+  `remote_binary_equality=not_available`.
+
+### 13.7 Standalone asset review
+
+`asset-library review-prepare` reads live version/library/asset evidence and
+exclusively writes a sealed store-content plan; 1...20 distinct images/videos
+(a tool bound). Each must be PREPARE_FOR_SUBMISSION, with sealed
+filename/size/category/spec, in this app's library, with a complete
+zero-placement proof. The review version must stay live on this app/platform;
+first-version assets go through the version submission.
+
+The `ProductPagePlan.Operation` has action `submit_asset_library_assets` and
+exactly `libraryID`, `reviewVersionID`, `reviewAssets` (LibraryAsset shape,
+13.2) and `platform` besides ID/action; no other operations may be mixed in.
+These fields are omitted for other operations, preserving their bytes/hashes.
+
+Runs via `product-pages plan/run` (shared journal, scope and grant mechanism):
+create a fresh isolated review submission, add one item per asset, recheck the
+live version and each zero-placement proof, verify the complete item set, then
+send `submitted:true`. The final placement check does not require the asset to
+still be PREPARE_FOR_SUBMISSION; checks and PATCH are not atomic. Open or
+unproven submissions block the lane. Every write revalidates the original grant
+and records its correlation before the next; missing submission/item IDs may
+leave a draft unresolved.
+
+The asset-item ID mapping is sealed in progress and completion and cannot
+change or shrink. Completion requires the submission in WAITING_FOR_REVIEW,
+IN_REVIEW, COMPLETING or COMPLETE with exactly the planned items.
+`asset-library review-status` reads those resources; `allAssetsApproved`
+requires COMPLETE and every asset APPROVED; `storefrontVisibility=not_verified`
+always.
+
+Direct replacement/Publish on a live version is not supported; the parent-state
+gate applies.
+
+### Independent creative slots and legacy ordering resolution
+
+`orderingPolicy=independent_slots` may be sealed only for Header/Search creative
+placement types whose exact feature/group reference allows one asset per type.
+`order` then seals complete membership, one asset per type, with no cross-slot
+sequence. Preparation chooses the policy from the full reference; it cannot skip
+screenshot or preview ordering. Such targets emit no ordering effect and must
+pass complete membership, asset/parent identity, processing and
+unchanged-reference reads before the run finishes. Without the policy, legacy
+encodings, hashes and effect lists are kept, and undispatched legacy singleton
+ordering is refused before intent.
+
+Read-only `reconcile` may close an unresolved legacy singleton ordering intent
+only after the same live proofs and only for its recorded ordered IDs, by
+appending `ordering_not_applicable` to the hash chain (no plan or event edits,
+no write). It is not a completion: `completedEffects` excludes it,
+`orderingResolutions` reports it, `ordering_request_success_verified=false`,
+`recovery_write_attempt_count=0`, terminal status
+`complete_with_non_applicable_ordering`. Duplicate/extra/missing placements,
+changed asset or parent identity, incomplete reads, noneditable parents, a
+changed reference or reorderable types cannot use it. Other journal lanes reject
+this event kind.
+
+Material errors persist only allowlisted ASC diagnostic codes, numeric HTTP
+status, resource kinds and known field pointers; reflected prose, titles,
+resource IDs and secrets are never stored. Legacy journals cannot reconstruct
+the original Apple error body.
+
+## 14. Custom product pages and experiments
+
+Their screenshots are written only through the Asset Library lane (13).
+
+### 14.1 Reads
+
+| Command | Read | Returns |
+| --- | --- | --- |
+| `custom-product-pages list` | `GET /v1/apps/{id}/appCustomProductPages` | name, url (deep link), visible, pagination |
+| `custom-product-pages show` | the page | every version (state, deepLink) and its localizations (locale, promotionalText) |
+| `custom-product-pages localization` | one localization | placements (`feature=CUSTOM_PRODUCT_PAGES`), legacy screenshot sets (display only) |
+| `experiments list` | `GET /v1/apps/{id}/appStoreVersionExperimentsV2` | name, state, platform, trafficProportion, reviewRequired, startDate, endDate |
+| `experiments show` | `/v2/appStoreVersionExperiments/{id}` | treatments and their localizations |
+| `experiments localization` | one treatment localization | placements (`feature=PRODUCT_PAGE_OPTIMIZATIONS`), legacy screenshot sets |
+
+Output is key-allowlist redacted; deprecated v1 `appStoreVersionExperiments`
+is never called.
+
+### 14.2 Plans
+
+`product-pages plan …`/`run …` use their own plan/authorization (schema
+`pellar/1.0.0`) and JSONL journal (started
+`schema_version=pellar/product-pages/1.0.0`) with the Asset Library
+hash-chained records (13.6).
+
+Draft: `{schemaVersion, createdAt, appID, operations[]}`; planHash is its
+canonical SHA-256. Each operation has a unique `id`, an `action` and only that
+action's fields (unknown keys rejected). References are `{"id": "<ASC id>"}` or
+`{"operation": "<earlier operation id>"}`; `create_custom_product_page` yields
+the page and its first version.
+
+| action | fields | write |
+| --- | --- | --- |
+| `create_custom_product_page` | name, localizations[{locale, promotionalText?}], deepLink? | one `POST /v1/appCustomProductPages` with the version and each localization inline in `included` |
+| `create_custom_product_page_version` | page, deepLink? | `POST /v1/appCustomProductPageVersions` |
+| `create_custom_product_page_localization` | version, locale, promotionalText? | `POST /v1/appCustomProductPageLocalizations` |
+| `update_custom_product_page_localization` | localizationID, page, version, locale, promotionalText, baselinePromotionalText? | `PATCH /v1/appCustomProductPageLocalizations/{id}` |
+| `submit_custom_product_page_version` | version, submissionID? | new reviewSubmission (or the adopted `submissionID` draft) → item (`appCustomProductPageVersion`, unless the draft holds it) → `submitted:true` |
+| `create_product_page_experiment` | name, platform (only `IOS`), trafficProportion (1…100) | `POST /v2/appStoreVersionExperiments` |
+| `create_product_page_experiment_treatment` | experiment, name, icon? | `POST /v1/appStoreVersionExperimentTreatments` (`appStoreVersionExperimentV2`); an icon selection seals its typed credential identity |
+| `set_product_page_experiment_icon` | experiment, treatment, icon | `PATCH /v1/appStoreVersionExperimentTreatments/{id}` with exact `appIconName`; see 14.7 |
+| `create_product_page_experiment_treatment_localization` | treatment, locale | `POST /v1/appStoreVersionExperimentTreatmentLocalizations` |
+| `submit_product_page_experiment` | experiment, submissionID? | as the page-version submit, item `appStoreVersionExperimentV2` |
+| `submit_asset_library_assets` | libraryID, reviewVersionID, reviewAssets, platform, submissionID? | isolated reviewSubmission (or the adopted empty `submissionID` draft) → exact image/video items → `submitted:true`; see 13.7 |
+| `start_product_page_experiment` | experiment | `PATCH /v2/appStoreVersionExperiments/{id}` `started:true` |
+| `stop_product_page_experiment` | experiment | same with `started:false`. **Disabled** (20.4): `plan create`, `authorization-template` and the executor refuse any plan containing it; the switch is internal and test-only. |
+
+### 14.3 Authorization and preconditions
+
+- Each action is authorized separately with the Asset Library entry fields
+  (13.5); the scope seals planHash, appID, the action's complete effects and
+  operations; at most 7 days. A create grant never includes review submission.
+  `authorization-template` marks submit, start, stop and promotional-text
+  updates `customerVisible` (promotional text on an approved page goes live
+  without review).
+- Page, version and locale are resolved and sealed at `plan create`; `plan
+  show` returns a per-operation `preview` with old and new copy. Before
+  writing, the localization must still belong to that page/version with the
+  same locale, otherwise zero writes.
+- Preconditions are read before intent. Rejected: a same-name
+  page/experiment/treatment, an existing same locale, an existing version in
+  PREPARE_FOR_SUBMISSION, READY_FOR_REVIEW, WAITING_FOR_REVIEW or IN_REVIEW
+  (named with ID and state), a parent of another app. Localization/treatment
+  creation and submission need the parent in `PREPARE_FOR_SUBMISSION`. A
+  promotional-text update needs the current value to equal the sealed baseline
+  or the target.
+- An unfinished reviewSubmission for the app/platform (READY_FOR_REVIEW,
+  WAITING_FOR_REVIEW, IN_REVIEW, UNRESOLVED_ISSUES, CANCELING, COMPLETING)
+  rejects a submit, naming `submissionID` and `state`; a READY_FOR_REVIEW one
+  carries `draftRecovery` (`originRunID`) only if adoptable below. Store-page
+  submits never join an unknown submission. All submission pages are read;
+  exceeding the traversal bound fails closed. Before `submitted:true` the new
+  submission's items are read completely and must be exactly the sealed item;
+  an extra item blocks (recorded unknown). Completion readback requires the
+  same set. ASC has no atomic check-and-submit; none is claimed.
+- **Draft adoption.** A submit may seal `submissionID` (typically
+  `draftRecovery.submissionID`) only if another managed run of the same submit
+  (same action and target; for assets, same platform, library and asset set)
+  recorded or sealed it in an `unknown` attempt with `submit_dispatched=false`.
+  Refused, naming `referencingRunIDs`, if any other non-terminal managed run
+  references it: an ambiguous submit (`submit_dispatched` true or missing), a
+  different submit or target, an open intent without outcome (blocks until the
+  owner clears the draft in App Store Connect), an `awaiting_authorization`
+  attempt, a product-review or retention run. Runs at explicit
+  `--plan/--journal` paths outside managed storage are not scanned (worst case:
+  Apple refuses a duplicate item with 409). An unreadable managed run refuses
+  adoption with its `unreadableRunDirectory`; blocking errors then carry
+  `draftRecoveryUnavailable` (`reason`, `unreadableRunDirectory`) instead of
+  `draftRecovery`. Before intent the draft must be this app/platform's
+  READY_FOR_REVIEW submission without `submittedDate`, holding nothing or one
+  item pointing only at the target (assets: nothing). Adoption needs a new
+  grant and sends no submission POST. Pellar never cancels or empties a draft;
+  ASC refuses `canceled` on an unsubmitted reviewSubmission (20.3).
+- `start` accepts only `APPROVED` (not `ACCEPTED`) with no startDate/endDate;
+  `stop` only a running experiment (startDate, no endDate, not
+  STOPPED/COMPLETED/REJECTED); otherwise rejected before intent. Both record
+  `state_before` in intent.
+- A plan creates at most one experiment, and none while the app has a
+  `PREPARE_FOR_SUBMISSION` experiment (ASC's deterministic 409 STATE_ERROR must
+  not land as unknown). At most 3 treatments per experiment: `plan create`
+  rejects more, and before writing, remote plus not-yet-completed treatments
+  over 3 are rejected.
+
+### 14.4 Execution and completion
+
+- Every write is re-gated; before a PATCH, progress names the target ID.
+- Readback by exact ID: page (name, app, single version, every locale and
+  promotional text; records `page_id`, `version_id`, `localization_ids`,
+  `page_url`), version, localization, experiment (name, platform,
+  trafficProportion, app), treatment (`appStoreVersionExperimentV2`), treatment
+  localization. A submit needs WAITING_FOR_REVIEW/IN_REVIEW/COMPLETING/COMPLETE
+  with the item pointing at the target; start needs a startDate and a
+  still-running experiment; stop needs STOPPED/COMPLETED or an endDate.
+  Anything not read back is `unknown`.
+- **Zero-effect closure** follows 13.6 (`aborted_no_write`, then
+  `awaiting_authorization` / `review_exact_next_action_and_authorize`, new
+  grant ID, or `rate_limited` with its `run cancel` exit; statuses as 13.6
+  without the ordering one), counting dispatched writes, with one addition:
+  `reason` `pre_dispatch_failed` (count 0, `error_code`) for any read or local failure
+  before the first write. Closure is accepted directly after the intent or
+  after pre-dispatch progress (`known_submission`, `existing_draft_adopted`,
+  `patch_dispatching`, `icon_patch_dispatching`). A 5xx, 408, transport
+  failure or undecodable reply stays unknown.
+- A definitive rejection of a later write stays `unknown` with
+  `rejected_write` (`write_index`, `http_status`, `error_code`). If a submit
+  recorded `submission_id` (assets: only while no `asset_item_ids`) and
+  `submit_dispatched=false`, its error carries `draftRecovery`
+  (`kind=adopt_review_draft`, `field=submissionID`, `originRunID`) only when
+  managed storage proves an eligible origin; the original run stays unknown and
+  cannot be cancelled.
+- After `existing_draft_adopted` progress, a draft that already held the target
+  is re-read and must still hold exactly that item before the PATCH; a failed
+  re-read closes as `pre_dispatch_failed`.
+- A task cancelled before the intent append leaves no intent. `finished`
+  records `review_approval=not_verified` and `store_visibility=not_verified`.
+  `run cancel` is refused over an open intent (13.6).
+- Generic exact API plans keep schema-supported treatment create/update fields
+  under their own grants; neither those grants nor icon selection authorize
+  experiment stop or media promotion (14.6).
+
+### 14.5 Independent product-version review
+
+`product-review inspect` discovers owned IAP, subscription and group parents
+and version candidates. `metadata-prepare` seals a generic API plan for a new
+version or draft localization; other localization, pricing and availability
+edits keep their exact API scope.
+
+`product-review prepare` seals a `ProductPagePlan` of only product-review
+effects (snapshot: app/platform, credential identity, policy, targets, group
+version, prior approvals, localizations, review screenshot, price/availability).
+Create submission, add each item and submit are separate intents under one
+`submit_product_versions_for_review` scope. Only subsequent versions with readable prior same-type
+approval and a published app proof are supported; the first product of a type
+(joint binary route unconfirmed) is blocked. A required new group version must
+be in the target set; group localization review is not a subscription
+submission. Promotional images are not a prerequisite.
+
+`screenshot-prepare` seals one parent and one bounded regular PNG/JPEG file
+(name, size, digests) under a separate `upload_product_review_screenshot`
+grant (reservation, transfer, commit). Reservation ID and progress persist
+before later effects; signed upload URLs are fetched only for that reservation
+and never output; unprovable partial uploads stay blocked. Existing
+screenshots are never replaced or deleted.
+
+`product-review run`/`status` use the product-pages lane; the signer must match
+the sealed snapshot and routes (no automatic key switch).
+
+A same-platform submission that is not COMPLETE, or has an unobserved
+platform/state, blocks: `blockingSubmission` (`id`, `platform`, `state`),
+nextAction `resolve_blocking_review_submission`. A review screenshot is absent
+on HTTP 404 or `"data": null`; a reply without `data` fails. Other review-item
+relationships must be objects without data or with null/empty data.
+
+Known-draft recovery accepts only a submission ID proven by the original run,
+still editable and holding exactly the intended items; it needs a new plan and
+grant. Status reports local effects, submission state, item state and version
+approval separately.
+
+### 14.6 Exact PPO treatment promotion
+
+`ppo-promotions prepare` seals an API plan (16.3) with a typed `ppoPromotion`
+context for one project, experiment, treatment and target version: app/platform,
+policy, non-running lifecycle, no earlier promotion, credential identity and
+the complete ordered before/after media per locale/group. Media is identified
+by library asset ID or legacy checksum, never placement ID, and counts as
+processed in the 13.6 asset states (so a PREPARE_FOR_SUBMISSION target can
+promote media awaiting review). Unconfirmed inheritance/coverage rules block
+preparation. Predispatch reads must match the seal; no dummy path ID or other
+protected context authorizes this POST; a running experiment is rejected.
+`ppo-promotions status` observes the original run; matching remote media does
+not prove original-run attribution.
+
+### 14.7 Exact PPO treatment icon selection
+
+`experiments icon-prepare` seals a managed product-pages plan for
+`set_product_page_experiment_icon`, binding app, experiment, treatment, icon
+name, baseline name and typed credential identity; treatment creation can
+carry the same selection. Draft state, ownership, baseline and signer are
+rechecked before dispatch.
+
+The published control version's build icons are optional evidence: a complete
+nonempty readable list without the selected `ALTERNATE_EXPERIMENT` name blocks
+the plan; missing, empty, partial or failed reads leave availability
+`notValidated` (no local archive substitute). Cancellation (including
+`urlErrorCode` -999) and authentication/authorization failures during that
+probe stop before intent. Icon readback proves the treatment configuration
+only, not the default binary icon or an experiment start.
+
+## 15. Beta groups and beta descriptions
+
+### 15.1 TestFlight group management lane
+
+`beta-groups` has read-only `list/show` (10.1) plus `setup`, `prepare`,
+`plan` and `run`.
+
+- `setup` reads identity and the complete group list and returns `state`,
+  `requiresUserDecision`, `existingGroups`, `selectedGroupIDs`,
+  `unavailableRequestedIDs` and conditional `questions`; names, audience,
+  automatic distribution and public access are never inferred. TestFlight
+  `prepare` uses it (5.2).
+- Plan/draft, grant and journal schema `pellar/1.0.0` (journal marker
+  `pellar/beta-groups/1.0.0`), separate from release artifacts; release consent
+  never authorizes group management.
+- Plans are `{draft, planHash}`; draft keys `{schemaVersion, createdAt, appID,
+  bundleID, action: create|update, groupID?, baseline?, attributes}`. Update
+  requires the exact six-field baseline (`name`, `isInternalGroup`,
+  `hasAccessToAllBuilds`, `publicLinkEnabled`, `publicLinkLimitEnabled`,
+  `publicLinkLimit`; unknowns null). Create names the audience, refuses
+  existing names and supports internal automatic and external groups. PATCH
+  cannot change audience or automatic access; public fields apply only to
+  external groups, limits 1...10000. An open public group requires explicit
+  `attributes.publicLinkLimitEnabled`; a numeric limit alone never enables the
+  limit.
+- Grant keys `{schemaVersion, planHash, runID, authorizationID,
+  confirmationText, authorizedAt, expiresAt}`, bound to the exact
+  app/group/configuration; a renewal cannot change an existing intent. Secrets
+  and unknown intent keys are rejected. Journal:
+  hash-chained, locked CAS. Public-link exposure and automatic access to future
+  builds are shown before confirmation.
+- Statuses: `awaiting_authorization`, `unknown`, `complete`, `cancelled`. One
+  durable intent per POST/PATCH. Readback checks app/bundle and exact
+  configuration; a lost creation ID stays unknown. An internal group's null
+  automatic access stays unknown; for external groups null/false means manual
+  distribution. Only a proven zero-dispatch final-gate rejection closes with
+  `aborted_no_write` (new grant ID required). Cancellation over an open intent
+  and forged/cross-plan completion are invalid.
+
+### 15.2 App-level Beta App Description lane
+
+`beta-descriptions prepare` reads exactly `{locale, description}` from a
+bounded private JSON file and prepares a create/update draft from the complete
+app localization list; an existing locale and its old description (including
+null) bind an update to its localization ID. The lane is independent of
+beta-group and release plans.
+
+- Draft/plan/grant schema `pellar/1.0.0`; journal marker
+  `pellar/beta-descriptions/1.0.0`. Draft keys `schemaVersion, createdAt,
+  appID, bundleID, action, localizationID?, baseline?, attributes` (attributes:
+  locale and nonempty description; baseline: locale and old nullable
+  description). Grant keys as in 15.1 (at most seven days).
+- Unknown fields, including unknown null keys, are rejected. Artifacts are
+  bounded at 128 KiB, journal reads at 1 MiB, text at 64 KiB (a local limit,
+  not Apple's).
+- Preflight verifies identity, unique locale and unchanged baseline before
+  intent. POST sends app/locale/description; PATCH only description. Create
+  recovery requires the response-correlated ID; update uses the sealed ID.
+  Completion requires exact ID/app/locale/text readback.
+
+## 16. Official API catalog, reads and mutations
+
+### 16.1 Catalog and specification
+
+`api summary/scenarios/list` use the coverage ledger; `api show/schema` use the
+pinned OpenAPI JSON or the fingerprint-verified parts of a newer one
+([dependencies.md](dependencies.md#apple-specification-source)). Maintenance:
+[api-coverage.md](api-coverage.md); usage:
+[official API reference](../Skills/pellar/references/official-api.md).
+
+- `nextOffset` is null at the end of a listing. `show --method --path` needs
+  the exact official template and emits `officialOperation`,
+  `pathParameters`, `referencedSchemas`, `coverage`. Unknown filters,
+  method/path or schema are `usage_error`. `networkRequests` reports whether
+  the schema was fetched; `credentialAccess` is false.
+- `officialSpecification` (on `api` catalog commands, `api plan create`,
+  `settings`): `mode` (`pinned`, `fingerprint_verified`, `not_loaded`),
+  `origin` (`explicit_path`, `cache`, `download`), `sha256`, `pinnedSHA256`,
+  `complete`, counts of `unavailableOperations`/`unavailableSchemas`. `api
+  summary` never downloads (`not_cached`; `unavailable` with `message`). In
+  `fingerprint_verified` mode an operation or schema whose fingerprint, or a
+  reachable schema's, differs from the pin is `configuration_error`.
+- Coverage schema `1.0.0` binds official bytes by SHA-256 and lists every
+  official method/path once. Integration states `not_integrated`,
+  `client_only`, `workflow_available`; verification states `not_recorded`,
+  `synthetic` (fixture coverage only), `production_verified` (needs a scoped
+  explicit operation record). Both are independent of release capabilities and
+  formats. `sourceFilesSHA256` and `coverageSourceSHA256` bind the snapshot to
+  source/test files.
+- Verification stages (`native_workflow`, `request_construction`,
+  `transport_execution`) are independent. Optional `universalEvidence` binds
+  each record to a bundled byte-hashed registration manifest, which external
+  snapshots with universal claims must supply. Queries never run tests.
+
+### 16.2 `api validate` and `api read`
+
+- `api validate` emits `operationID`, `method`, `isMutation`, `requestSHA256`,
+  `specificationSHA256`, `compatibilityProfile`, `authorized=false`,
+  `validation=passed`, without credentials or echoing input. Invalid input,
+  unknown parameters and unsatisfied schemas fail before credential
+  resolution. A schema keyword the validator does not support fails
+  explicitly, never silently passes. Explicit nullable holds even beside a
+  reference or enum; omitted and explicit JSON null differ. A GET that declares `limit`, or whose 200
+  response uses Apple's paged links, also accepts `query.cursor` (from
+  `links.next`): nonempty, at most 4,096 UTF-8 bytes, no control characters,
+  sent verbatim after percent-encoding; elsewhere it is undeclared.
+- `api read` runs official read operations only, writes one raw response to a
+  new artifact and returns status/hash/size/schemaValidation. It emits no
+  response values, follows no pagination, never retries, and omits reflected
+  remote error text. A schema mismatch reports failure and keeps the artifact.
+- For HTTP 200 `apps_getInstance` reads, Apple can return `null` for
+  `accessibilityUrl`, `subscriptionStatusUrl`, `subscriptionStatusUrlForSandbox`,
+  `subscriptionStatusUrlVersion` and `subscriptionStatusUrlVersionForSandbox`.
+  If omitting only those null attributes makes the whole response validate,
+  `schemaValidation` is `passed_with_compatibility` and
+  `schemaCompatibility.omittedNullFields` lists their JSON Pointers. The
+  artifact, hash and size describe the original response bytes.
+
+### 16.3 Exact official mutations
+
+- `api plan create` seals input, public credential identity,
+  specification/profile hash, creation time and optional private runtime
+  bindings, without loading a key or calling ASC. API plan schema
+  `pellar/1.0.0` (no policy context) or `pellar/1.1.0` (with one; 17, 16.4);
+  grant `pellar/1.0.0`. `api plan show` previews the plan and protected route.
+  `api run start` refuses protected native operations; `api run cancel` is legal
+  only before intent.
+- `owner_action_required` operations never execute, whatever the grant: team
+  access (`users`, `userInvitations`), signing assets (`certificates`,
+  `profiles`, `bundleIds`, `bundleIdCapabilities`, `devices`, `merchantIds`,
+  `passTypeIds`, `alternativeDistributionKeys`), and pricing and availability
+  (app, in-app purchase and subscription price schedules, prices and
+  availability; subscription introductory, promotional and win-back offers;
+  offer codes; including inline prices and offers in a subscription update).
+  The list lives in `OwnerOnlyChange`; reads stay available.
+- `api run apply` takes exactly one of `--authorization` (externally recorded
+  direct consent) or `--confirm` (exact plan/run phrase on an interactive
+  terminal; not under `--non-interactive`; persists a 15-minute grant beside
+  the journal or at a new `--authorization-output`). Grants last at most seven
+  days.
+- Execution checks plan/run/window and issuer/key identity before runtime
+  values and rechecks the window at dispatch. Runtime locators fill only named
+  body placeholders (revalidated); secret bindings only sensitive body fields,
+  never IDs/targets. Consent binds locators.
+- Size bounds: plans 8 MiB; input/grant/bindings 4 MiB. Journal: canonical
+  JSONL, marker `pellar/api-mutations/1.0.0`, locked byte-CAS hash chain. `started` → `intent` or `cancelled`; intent →
+  `completed`, `http_rejected` or `unknown`, never claimed twice; after a crash
+  it is unknown. A matching business readback for a supported operation appends
+  a `finished` event bound to the same intent. Uninstall retains the run until
+  that event exists, including while a customer review reply is pending publication.
+  2xx yields `http_succeeded` (status/hash/size only). A
+  definitive 4xx yields `http_rejected` with its status; the error keeps
+  sanitized Apple codes and field pointers. 408, 429, 5xx and lost responses
+  stay unknown. A response-file failure after 2xx never authorizes a resend.
+- Protected release, enrollment, experiment lifecycle and material-deletion
+  effects are never generic; if `api show` names a native route, use it.
+
+### 16.4 Fixed protected preparation
+
+`api plan prepare` reads the enabled project policy, app identity and bounded
+complete resource witnesses and seals one fixed `protected_operation` context
+(additive, plan schema `pellar/1.1.0`).
+
+- Input/project/policy/parent/witnesses are hash-bound; runtime bindings and
+  extra body fields cannot alter the action. `pellar/1.0.0` plans and the
+  phased context keep their encoding.
+- Each collection proof is bounded to 100 pages and 1,000 resources; later
+  pages keep first-page error classification and `Retry-After`.
+- Both `api run apply` entry points re-read the facts through a mandatory
+  current-policy port before claiming intent; context booleans and raw grants
+  never replace it.
+- Fixed routes and exclusions: [official API
+  reference](../Skills/pellar/references/official-api.md) and per-operation
+  catalog limitations. Zero non-deprecated protected method/path gaps does not
+  mean every state, field, cascade or lifecycle action is open.
+
+### 16.5 Independent App Store draft creation
+
+`app-store-versions prepare-draft` reads the registered app/bundle, enabled
+policy and complete platform version history. An editable
+`PREPARE_FOR_SUBMISSION` draft returns `disposition=existing` with its ID and no
+plan; otherwise it seals `appStoreVersions_createInstance` (only
+`versionString`, `platform`, app relationship) through `protected_operation`
+and returns `disposition=prepared`.
+
+Apply rechecks policy, ownership and version witnesses; a concurrent creation
+stops before intent. `api run observe` matches app/version/platform and returns
+ID/state without attributing creation to the POST. Existing public versions,
+active conflicting versions, ambiguous IDs, incomplete reads, older versions
+and unknown states are refused. Build selection and review continue in release
+workflows.
+
+## 17. Phased releases
+
+### 17.1 Independent phased actions
+
+`phased-releases prepare` seals an API draft (`pellar/1.1.0`) with a typed
+phased `policyContext` for `appStoreVersionPhasedReleases`.
+
+- Actions:
+
+  | Action | Required observed state | Effect |
+  | --- | --- | --- |
+  | `configure_inactive` | `PREPARE_FOR_SUBMISSION`, phase confirmed absent | Create an explicit `INACTIVE` configuration. |
+  | `cancel_unstarted` | `PREPARE_FOR_SUBMISSION`, phase `INACTIVE`, no start date and no positive progress/pause counters | Delete only the unstarted configuration. |
+  | `pause` | Version `READY_FOR_DISTRIBUTION`, phase `ACTIVE` | Pause automatic rollout of the same public binary. |
+  | `resume` | Version `READY_FOR_DISTRIBUTION`, phase `PAUSED` | Resume that rollout. |
+  | `complete` | Version `READY_FOR_DISTRIBUTION`, phase `ACTIVE` or `PAUSED` | Offer the same public binary to all users through automatic updates. |
+
+  Platforms: iOS, macOS, tvOS. `INACTIVE → ACTIVE/COMPLETE`,
+  null/reset/restart, unknown or contradictory states stay closed (`INACTIVE`
+  with a start date or nonzero counters is refused before a no-op or deletion);
+  an already reached state is observe-only.
+- Required: registry `releaseEnabled`, app/bundle/version/build identity
+  (version reads include app linkage; links-only defaults do not conflict), a
+  same-platform prior public witness and a fresh baseline.
+- Execution uses the API lane (16.3) with a fixed phased validator (no
+  permissive default, allow callback, null transition or extra payload); the
+  policy port reloads registry data, so a plan boolean cannot open a hold.
+  Initial public release stays in native release (11); no pause-budget units
+  are guessed.
+
+### 17.2 Phased release inside a release plan
+
+`phasedRelease: require_configured` composes the `configure_phased_release`
+step, which has **no mutation executor**: it observes a phased-release record
+with a recognized state (including `INACTIVE`, the state of a prepared
+version) and seals `CONFIGURED_BY_PLAN`, never the live rollout state; its
+authorization action is unreachable. Ending a rollout early is not a plan step.
+`releasePolicy` spells only manual and after-approval; there is no scheduled
+release.
+
+## 18. Reports and read-only App Store Connect data
+
+### 18.1 Analytics Reports
+
+`pellar reports` runs only GETs on existing `AnalyticsReportRequests` and
+returns raw material; request creation uses an exact API plan (16.3; lookup in
+`guide --topic reports`) by a profile allowed to create requests.
+
+`reports list --name` must be non-empty and single-valued, is kept verbatim and
+never auto-suffixed. A result violating an explicit filter is
+`remote_state_error`. Lists use the common bounded pagination object and fail
+closed on duplicate IDs. `responseOrdinal` is valid only within its
+response/cursor page.
+
+`reports download`:
+
+- walks one bounded complete request → report → instance chain, rejects
+  duplicates and keeps only the API ordinal (no concatenation, CSV parsing,
+  semantic order, "latest" selection or aggregation);
+- segment `url` (signed, about five minutes) is never output, persisted or put
+  in errors. The data plane is separate from ASC JWT transport: HTTPS
+  throughout redirects, no bearer token or configured Authorization header. A
+  401/403 refreshes the exact segment once, requiring unchanged ID,
+  `sizeInBytes` and checksum;
+- each segment is an untransformed `.raw` file, streamed into a
+  same-directory `.partial`. `--resume-policy restart` discards a tool-owned
+  partial; `range` sends `Range` only for a nonempty partial and accepts only
+  HTTP 206 with exact `Content-Range` (otherwise fail, keep the partial).
+  Full-size partials are verified before reuse. Atomic per-segment receipts
+  avoid redownloads; a final file missing its receipt is verified (size, MD5,
+  SHA-256, magic; unknown content headers `null`) and the receipt rebuilt;
+- the output directory must be empty or carry a matching ownership sentinel
+  (owner schema `pellar/1.0.0`); `--overwrite` never accepts another selection
+  or foreign directory; manifest/segment/partial/receipt paths may not be
+  symlinks. The manifest, written atomically once every file is final, binds
+  schema version, all IDs, report name/category, granularity, processing date,
+  API ordinal, byte count, Apple checksum labeled `MD5`, local checksum labeled
+  `SHA-256`, download time, content type/encoding/magic, relative path and
+  completion state. Reruns verify every file; an unlisted non-dot file in
+  `segments/` is an `integrity_error`.
+
+`reports subscriptions catalog` returns, offline, Apple's documented
+Subscription State / Event report descriptions, variants and granularities, not
+account data.
+
+### 18.2 Performance, availability, territories
+
+- `apps performance` returns `appId` and a typed `overview` from
+  `GET /v1/apps/{id}/performanceOverviews`
+  (`application/vnd.apple.xcode-overview+json`, dedicated decoder), rejecting
+  JSON:API false success and a wrong app; missing observations stay null.
+- `territories list` returns ID/currency; `apps availability` returns
+  availability, paginated territory rows, `contentStatuses` and a conservative
+  `observedStatus`.
+- `apps availability-preflight` classifies each territory as available,
+  unavailable, blocked, pending, unreleased, preorder or unknown (missing =
+  unknown); `allRequestedCurrentlyAvailable` requires confirmed current
+  availability for every target. If targets
+  include `CHN`, `portalOnlyChecks` lists `aiGeneratedOrSyntheticContent` and
+  `securityAssessment` (territory `CHN`, status `not_verified_by_public_api`,
+  official `source`, `action` for the Account Holder or Admin to complete on
+  the App Store Connect website), otherwise `[]`; they stay unverified
+  regardless of availability; no private endpoint is read.
+
+### 18.3 `subscriptions inspect`
+
+GET-only; `--territory` is the uppercase three-letter territory resource ID.
+It reads subscription groups, subscriptions, territory-filtered
+`introductoryOffers`, `planAvailabilities` with each plan's available-territory
+relationship, territory-filtered `prices` and each price point, and checks
+UPFRONT/MONTHLY availability and price schedules. `availableInTerritory`,
+introductory-offer attributes, schedule dates, `customerPrice` and per-plan
+`isEffectiveNow` reflect observed ASC state, never StoreKit or arithmetic. A
+nil start date is Apple's baseline; a dated entry is effective only once its
+date is no later than the current UTC date. Nullable `marketSettings` /
+`multiSeatStatus` pass through raw (unknown enum values kept); seats and market
+access are not inferred.
+
+### 18.4 Apps, builds and App Store versions
+
+- `apps list`, `apps show <appId>` — items / `data.app`:
+  `{ "id": string, "name": string|null, "bundleId": string|null, "sku": string|null, "primaryLocale": string|null }`.
+- `builds list` (newest first, `-uploadedDate`), `builds show <buildId>` —
+  items / `data.build`:
+  `{ "id": string, "version": string|null, "processingState": string|null, "uploadedDate": string|null, "expired": bool|null, "minOsVersion": string|null }`
+  (`uploadedDate` ISO 8601 verbatim).
+- `builds status <buildId>` — `data`:
+  `{ "id": string, "processingState": string|null, "isTerminal": bool|null, "isValid": bool|null }`.
+  An unknown `processingState` yields `isTerminal`/`isValid` = `null`
+  (**unknown — not done**). Known: `PROCESSING` (not terminal), `VALID`
+  (terminal, valid), `FAILED`/`INVALID` (terminal, invalid).
+- `app-store-versions list` reports each version record for the marketing
+  version and **the exact build it points at**; store-copy rows include
+  `promotionalText`, `supportUrl`, `marketingUrl`, `appStoreVersionID`.
+- `app-store-versions screenshots` reports sets, ordered files, dimensions,
+  checksum, delivery state and `deliveryErrors` / `deliveryWarnings` (nullable
+  code/description).
+
+### 18.5 Feedback and reviews
+
+GET-only, newest first.
+
+- `feedback screenshots` (`sort=-createdDate`) and `feedback crashes` (crash
+  logs not downloaded). Items: `{ "id": string, "attributes": object,
+  "relationships": object }`, Apple's objects **passed through verbatim**;
+  every key is optional. Observed keys include `createdDate`, `comment`,
+  `email` (null unless shared), `appPlatform`, `deviceModel`, `osVersion`,
+  `locale`, `timeZone`, `buildBundleId`, `appUptimeInMilliseconds`,
+  `batteryPercentage`, `connectionType`, `screenshots[]` (`url`, `width`,
+  `height`, `expirationDate`). Screenshot URLs are short-lived signed URLs,
+  never downloaded or cached.
+- `feedback reviews`: items `{ "id": string, "attributes": object }`,
+  verbatim. Observed keys: `rating` (int), `title`, `body`,
+  `reviewerNickname`, `createdDate`, `territory`.
+- Review replies use the exact API operation from `guide --topic api` (16.3).
+
+## 19. Milestones (agentTasks) and release tags
+
+### 19.1 `agentTasks`
+
+`run start|status|reconcile|resume` and `release --stage status|reconcile|resume`
+return `data.agentTasks` (empty when no milestone is reached). Every item has
+all of these fields, `null` when unknown:
+
+`kind` (`release_milestone`), `milestone` (`build_processed`, `testflight_distributed`,
+`submitted_for_review`, `released`), `channel` (`app-store`|`testflight`),
+`project`, `repository` (canonical `{host,path,endpoint?}`), `rules` (`{file, section}`,
+repository-relative, from the descriptor's `sourcePolicy` and
+`followUp.rulesSection`), `app` (`{id, bundleIdentifier}`), `marketingVersion`,
+`build`, `sourceCommit`, `planHash`, `runID`, `promotion`
+(`{predecessorPlanHash, predecessorRunID, sameBuild}`), `occurredAt` (when
+Pellar recorded the proving event), `appleTimestamp`, `appleTimestampSource`,
+`releaseAuthority`, `followUp` (`{permission: act|report_only, reason, tagPolicy, completionPolicy?}`),
+`stepID`, `eventSequence`.
+
+- Values come from the sealed plan and journal: `sourceCommit` is
+  `artifact.sourceCommit` (= `source.commit`); `occurredAt`/`stepID`/
+  `eventSequence` identify the proving journal event.
+- `project`: for `run …`, bound only when exactly one registry project matches
+  the plan's bundle ID (a missing or unreadable configured registry fails
+  instead); `release` uses its bound project. No local path is output.
+- `build_processed` (this run's `wait-for-build-processing` sealed a VALID
+  build) and `testflight_distributed` (first sealed `distribute_testflight`)
+  exist only when the tag policy declares their template; both have
+  `appleTimestamp: null`, source `not_recorded`.
+- `submitted_for_review`: `submit-app-store-review` sealed (only with a
+  `submitted_date` and a submission not in UNRESOLVED_ISSUES); `appleTimestamp`
+  is its `submittedDate` (`asc_review_submission_submitted_date`).
+- `released`: `monitor-app-store-release` sealed, or any event of this run
+  observed its version in READY_FOR_DISTRIBUTION / READY_FOR_SALE (a manual
+  release observed by reconcile suffices). `appleTimestamp` is null
+  (`not_exposed_by_asc`); `occurredAt` is the observation time.
+- `releaseAuthority`: `pellar_release_grant` (`request-app-store-release`
+  sealed), `pellar_automatic_after_approval` (automatic release, submission
+  sealed) or `outside_pellar`.
+- The same run under the same policy always derives the same tasks; Pellar
+  touches no git here. Caller handling:
+  [completion](../Skills/pellar/references/completion.md).
+
+Protocol rules:
+
+1. Evolution is additive only; existing field semantics never change.
+2. Callers that do not recognize a `kind`/`milestone` only report it and take no
+   action.
+3. The idempotency key is `(runID, milestone)`.
+4. Pellar's release authorization never covers follow-up actions.
+5. Report-only by default: a caller may act only when the project's `followUp`
+   says `act` for that milestone, and still within its own harness permissions.
+   `reason`: `project_policy`, `no_project_policy`, `project_unresolved`,
+   `released_outside_pellar`. Permission keys are `buildProcessed`,
+   `testflightDistributed`, `submittedForReview`, `released` and
+   `releasedOutsidePellar`, each defaulting to `report_only`.
+6. A release with `outside_pellar` authority is governed only by
+   `followUp.releasedOutsidePellar`, default `report_only`.
+
+### 19.2 Tag policy declaration
+
+Descriptor `tags`: `{remote="origin", baseBranch="main", releaseBranches=[],
+timeZone="UTC", releaseNotesLocale?, adoptedAt?, buildProcessed?: {name,
+message}, testflightDistributed?: {name, message}, submittedForReview?: {name,
+message}, released?: {name, message}}`, at least one template. Default
+declaration, presets and scheme detection/change: [tag-policy.md](tag-policy.md).
+
+- Schemes: `release_candidate`, `final_only`, `prerelease_chain`,
+  `every_build`, `custom`.
+- `name` must use `{marketingVersion}`; counter templates
+  (`testflightDistributed`, `submittedForReview`) exactly one `{n}`;
+  `buildProcessed` `{build}` and no `{n}`; `released` no `{n}`. Characters:
+  letters, digits, `._/+-`. No template may produce a name another template
+  matches.
+- `releaseBranches`: distinct names or patterns with at most one `*`, not
+  `baseBranch`. `adoptedAt` maps milestone keys to the ISO 8601 time a scheme
+  change added them; earlier observations are `not_declared`.
+- Optional `previousNames` maps milestones to earlier preset spellings for
+  recognizing existing tags; creation uses the active template.
+- `message` is an array of lines. Placeholders: `tagName marketingVersion build
+  n runID planHash predecessorPlanHash predecessorRunID date appleTimestamp
+  occurredAt sourceCommit releaseNotes rcTagName if:promotion
+  if:sameBuildAsPredecessor`. A line with a valueless placeholder is omitted; a
+  true `{if:…}` renders empty. `{date}` is `appleTimestamp ?? occurredAt` in
+  `timeZone`; `{releaseNotes}` is that locale's sealed `whatsNew`.
+- Invalid templates are `configuration_error` at registry load. Omitted or null
+  `tags` means the default declaration; an explicit one replaces it whole and
+  never falls back when invalid. The default grants no action permission.
+- `projects configure --section tags` answers:
+  `tag_scheme=release_candidate|final_only|prerelease_chain|every_build`,
+  `tag_prefix=v|none`, `tag_counter_separator=dot|none`,
+  `release_branches=<pattern>[,…]|none`; saved only with `--write`. It returns
+  `data.tagScheme`: `{scheme, source, milestones, releaseBranches, adoptedAt,
+  detected: {scheme, prefix, counterSeparator, evidence[]}|null, recommended,
+  suggestion, schemes[{id, summary}]}`. A save records `adoptedAt` only for
+  added milestones and gives them the project's `released` permission.
+  Detection reads local tag names via `for-each-ref` only.
+
+### 19.3 `pellar tags plan`
+
+Runs only `remote get-url`, `for-each-ref`, `cat-file -e`,
+`rev-parse --verify`, `merge-base --is-ancestor`, `ls-remote`; never fetches,
+tags or pushes.
+
+- Response: `tagPolicySource` (`default`|`project`), `releaseBranches`,
+  `tagScheme`, `tagSchemeSuggestion` (string or null). Per reached milestone:
+  `{milestone, status, tagName, target, message, matchedBy, remote, findings,
+  commands, shellCommands}`; `target` is the sealed source commit;
+  `shellCommands` are `commands` with POSIX single-quoted arguments. Callers run
+  `shellCommands` verbatim or `commands` as argv without a shell, never
+  re-quoted.
+- Counter tags: one per run and milestone, numbered per version and template
+  (N = highest + 1). An existing counter tag matches only by a standalone
+  `run <UUID>` line for this run (case-insensitive; `matchedBy: run_id`), never
+  by planHash alone. A new message missing this run's marker gets it appended.
+  A template rendering another run's marker, or a tag declaring this and
+  another run, is `blocked` (`conflicting_run_markers`); repeated same-UUID
+  markers are fine. Build and final tags match by name (`matchedBy: name`).
+  A final tag present locally and remotely as the same object at this commit
+  completes the milestone (`final_tag_exists`); a remote-only final tag needs a
+  fetch first.
+- `status`:
+  - `done` — local and remote are the same object at the right commit; no
+    commands;
+  - `ready` — `git tag --annotate --cleanup=whitespace --message <msg> <name> <commit>`
+    and `git push <remote> refs/tags/<name>`;
+  - `push_pending` — only the push;
+  - `needs_fetch` — a remote same-name/same-pattern tag is missing locally,
+    `refs/remotes/<remote>/<base>` is stale (`base_ref_stale`), a matching
+    release branch differs from its tracking ref (`release_branch_stale`), or
+    the commit is not local; only
+    `git fetch --tags <remote> refs/heads/<base>:refs/remotes/<remote>/<base>`
+    plus one `refs/heads/<pattern>:refs/remotes/<remote>/<pattern>` per glob
+    and per exact release branch the remote lists, then recompute;
+  - `blocked` — `conflicting_run_markers`, `tag_points_elsewhere`,
+    `remote_tag_differs`, `commit_not_on_base`, `remote_unreachable`; no
+    commands; tags are never moved, deleted or force-pushed;
+  - `report_only` — `followUp` forbids action: name, message and diagnostics,
+    no commands;
+  - `not_declared` — no template, or `observed_before_scheme_adoption` (never
+    for a milestone the previous scheme tagged); its GitHub Release item is
+    `not_applicable`.
+- New and push-pending tags need fresh refs and a local commit on the base or
+  a matching release branch (`commit_not_on_base` names them).
+
+### 19.4 Project completion policy and observation
+
+Registry `completion` (optional):
+
+```json
+{
+  "githubRelease": "disabled",
+  "assets": []
+}
+```
+
+`githubRelease`: `disabled`, `draft` or `publish` (final tag). Optional
+`githubPrerelease` (same values, default and omitted when `disabled`) governs
+counter-tag pre-releases, requires a counter template, and uses generated notes
+and no assets. Optional `notesFile`: checkout-relative nonempty UTF-8 file,
+otherwise generated notes. `assets`: exact checkout-relative files, no globs,
+placeholders only `{marketingVersion}` and `{build}`, no traversal/symlink
+escape. Invalid explicit policies are errors; nothing is inferred from
+visibility.
+
+`projects configure --section completion --goal testflight|app-store` answers:
+`github_release=disabled|draft|publish`, `permission=act|report_only` (applied
+to every declared tag milestone on `--write`), optional
+`outside_pellar=act|report_only` (omitted: saved value or `report_only`),
+`notes_file=<relative>`, `github_prerelease=disabled|draft|publish`, and
+repeatable `--asset` (replacing assets). A project without `tags` is also asked
+`tag_scheme` (19.2). Other registry fields and the rules section are kept; the
+locked registry refuses concurrent baseline changes. The saved policy and an
+Apple release grant never authorize each other's effects. Release preparation
+requires this one-time choice; the configure goal and existing run status do
+not.
+
+Milestone outputs include `followUp.completionPolicy` when configured and a
+`completionCheck` argv for the exact plan/journal.
+
+`completion plan` validates sealed history, unique project/bundle binding and
+checkout remote, and returns `projectID`, `checkout`, `runID`, `planHash`,
+`items`, `needsDecision`, `complete`, `remoteWrites:false`, `tagScheme`,
+`tagSchemeSuggestion`. Items: `kind`, `milestone`, `status`, `summary`,
+`commands`, `shellCommands`, `needsDecision`; commands run in the returned
+checkout under the `tags plan` execution rule (19.3), rechecking after each phase.
+
+GitHub Release states: `not_applicable`, `needs_decision`, `waiting_for_tag`,
+`unknown`, `blocked`, `report_only`, `ready`, `done`. Build milestones get no
+release. A counter milestone gets a `github_release` item only with
+`githubPrerelease` and a verified remote counter tag (a `--prerelease` draft,
+published in publish mode; `blocked` if a full release claims that tag). Final
+release work needs a verified remote final tag. Reads cover drafts, filtered
+to the exact tag
+([dependencies.md](dependencies.md#milestone-completion-tools)); failed reads
+are `unknown`. Creation is a verified-tag draft; later checks sync notes,
+upload missing assets without clobber, and publish only when every asset
+matches name, uploaded state, size and SHA-256; draft mode stops at the draft.
+Existing public releases are never repaired; mismatches, prereleases and
+conflicting tags or visibility need a decision. Missing local material
+blocks.
+
+`ready` permits execution only with milestone permission `act` and harness
+permission. A missing choice, conflict or permission sets `needsDecision`;
+ready commands and unknown reads do not. `complete` covers configured
+follow-ups only.
+
+### 19.5 Source version persistence
+
+`versions plan` reads the Xcode identity and ASC builds (at most 25 pages) of
+the marketing-version train and returns source/selected version and build,
+`sourceUpdateRequired`, `marketingVersionChanged` and `nextAction`, without
+editing source. The source marketing version is kept unless another is
+selected. An unused positive integer source build at
+or above ASC's minimum is kept; otherwise the proposal is ASC max+1, or 1 for a
+new train. Missing/invalid builds, overflow and incomplete pagination block
+allocation.
+
+Preparation requires the source marketing version/build, and those of every
+reported embedded extension target, to match the new archive plan before
+sealing or resuming an unfinished archive; mismatches list targets in
+`mismatchedTargets` (an unused main-app build is not lowered). A stale/missing
+source build is `configuration_error` with `details.sourceVersion` and
+`needsDecision:false`. After a sealed archive success, resume needs no source
+change. Repeated TestFlight delivery never bumps the patch version. Promotion
+and remote-build selection reuse their sealed build without source bumping or
+invented provenance. Workflow:
+[completion](../Skills/pellar/references/completion.md).
+
+## 20. Observed App Store Connect semantics
+
+The review-submission lifecycle is **not documented**. The writable attributes —
+
+```
+PATCH /v1/reviewSubmissions/{id}       platform, submitted, canceled
+PATCH /v1/reviewSubmissionItems/{id}   resolved, removed
+```
+
+— have empty descriptions in Apple's reference and OpenAPI file, and there is
+no published state machine. Entries below were observed on real releases; add
+only observations with evidence, never inferences from the API shape.
+
+### 20.1 Resubmitting after a rejection
+
+A rejected submission stays `UNRESOLVED_ISSUES` with its item and the rejected
+attempt's `submittedDate`. The version stays `REJECTED` and attached, so
+`POST /v1/reviewSubmissionItems` for it answers **HTTP 409** even with a VALID
+build.
+
+Resubmission reuses the same submission and item:
+
+| step | call | observed effect |
+| --- | --- | --- |
+| resolve the item | `PATCH /v1/reviewSubmissionItems/{id}` `{resolved: true}` | item `REJECTED` → `READY_FOR_REVIEW` |
+| resubmit | `PATCH /v1/reviewSubmissions/{id}` `{submitted: true}` | submission `UNRESOLVED_ISSUES` → `WAITING_FOR_REVIEW`, new `submittedDate`, version `REJECTED` → `WAITING_FOR_REVIEW` |
+
+Nothing is created or cancelled (the web UI's "Update Review").
+
+### 20.2 Consequences the tool encodes
+
+- A version rejection state (`REJECTED`, `METADATA_REJECTED`,
+  `DEVELOPER_REJECTED`) starts a resubmission; `INVALID_BINARY` cannot be fixed
+  with the same build (`preparableAppStoreVersionStates`).
+- An item rejection state is the previous verdict on an item still in place;
+  `removed` means gone (`submittableReviewItemStates`).
+- **`submittedDate` alone never proves this run submitted**; the submission
+  `state` is the signal.
+
+### 20.3 An empty draft submission cannot be removed
+
+`POST /v1/reviewSubmissions` succeeds alone, so a failed
+`POST /v1/reviewSubmissionItems` right after leaves an empty submission that
+**cannot be removed through the API**:
+
+- there is no `DELETE /v1/reviewSubmissions/{id}` (only `GET` and `PATCH`);
+- `PATCH {canceled: true}` on a never-submitted `READY_FOR_REVIEW` submission
+  answers **409 `STATE_ERROR.ENTITY_STATE_INVALID`, "Resource is not in
+  cancellable state"**.
+
+Only the web UI clears a draft, so **never create a review submission before
+its item is guaranteed to attach**.
+
+### 20.4 Not established
+
+Unverified; do not implement against them without observing first:
+
+- whether `canceled: true` is accepted from `UNRESOLVED_ISSUES` (the
+  `cancel-blocking-review-submission` step relying on it has **never been
+  exercised against App Store Connect**);
+- what `removed: true` does to an item versus `DELETE`;
+- whether a submission can hold items for several versions, or of different
+  kinds (App Store version with a custom product page version or experiment);
+  store-page submits therefore never join an open submission;
+- whether `POST /v1/appCustomProductPages` requires the inline version and
+  localization creates, and whether `${local-id}` inline identifiers are
+  accepted as sent (the pinned schema lists `included` without example);
+- what `{started: true}` does on an experiment still needing review, and
+  whether `{started: false}` stops a running one;
+  `stop_product_page_experiment` completes only on observed STOPPED/COMPLETED
+  or an endDate, otherwise `unknown`;
+- the accepted `trafficProportion` range (spec: integer; the plan enforces
+  1…100) and whether an experiment must be submitted before start;
+- what `DELETE /v1/appAssetLibraryPlacements/{id}` does: whether a later GET
+  is exactly 404 and the listing updates at once, whether it touches the shared
+  asset or previous placements (witness checks would show it), and whether a
+  group may be empty between removal and creation;
+- the state of a placement created by `POST /v1/appAssetLibraryPlacements`
+  (`ACTIVE` or a `PARENT_*` value);
+- whether a READY_FOR_SALE localization's placements reflect the live store
+  page, and what legacy `appScreenshotSets` show after placement changes;
+- whether `GET /v1/appAssetLibraryImages|Videos/{id}/placements` covers every
+  parent (`delete_asset_library_media` relies on it reading zero), and whether
+  Apple refuses deleting a placed asset;
+- what `DELETE /v1/appAssetLibraryImages|Videos/{id}` returns and whether a
+  later GET is exactly 404 immediately; anything else leaves the deletion
+  `unknown`;
+- whether a version created by `POST /v1/appStoreVersions` inherits copy
+  (description, keywords, URLs); screenshots and localizations do.
+
+### 20.5 `appStoreVersionReleaseRequests` returns no version relationship
+
+`POST /v1/appStoreVersionReleaseRequests` returns only `type`, `id` and
+`links` (the specification gives `AppStoreVersionReleaseRequest` no
+`relationships`). The `id` is the strongest correlation; the version's move to
+`READY_FOR_DISTRIBUTION` is the confirmation. Such a response is never
+treated as malformed.
+
+### 20.6 Asset Library placements on a new version
+
+Observed read-only on a new `PREPARE_FOR_SUBMISSION` version against the live
+previous version, one locale:
+
+- Version creation created its own placements (e.g. in
+  `IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE` and `WATCH_ULTRA_PROFILE`) with
+  `createdDate` at creation and new placement IDs; groups empty before stayed
+  empty.
+- Each inherited placement points at the **same asset ID** as its predecessor,
+  in the same order.
+- All placements had `state: ACTIVE`, outside the pinned
+  `AppAssetLibraryPlacementState` enum; the tool accepts `ACTIVE` as ready.
+- A READY_FOR_SALE version's localization placements are readable through
+  `/v1/appStoreVersionLocalizations/{id}/placements` (the witness read).
+
+### 20.7 What the public API cannot reach
+
+Rejection messages (Resolution Center text) are not in the API; only an Apple
+ID **web session** with cookies and 2FA reaches them, which is out of scope.
+The API shows only `REJECTED`.
+
+## 21. Known limitations
+
+- The value-taking option registry is maintained by hand and enforced by test
+  (3.2).
+- `--version` outside a value slot short-circuits without validating other
+  arguments (3.1); `help <unknown-name>` returns root help with exit 0 (2).
+- Exactly one envelope per invocation; no streaming progress (3.3).
+- Preview (video) upload is not implemented (12.3).
+- The screenshot checksum algorithm (MD5) is asserted, not verified (12.3).
+- `stop_product_page_experiment` is disabled (14.2).
+- The release-plan `configure_phased_release` action has no executor; there is no
+  scheduled release and no rollback of a customer release (11.3, 17.2).
+- `cancel-blocking-review-submission`'s cancel write is unexercised against App
+  Store Connect (20.4).
+- Rejection reasons are unreachable through the API (20.7).
+- ASC has no atomic check-and-submit for store-page submissions (14.3).
+- Analytics request creation requires request-creation access for the app and its own exact API plan; reports downloads return raw segments (18.1).
+- Feedback commands are read-only; customer-review replies use an exact API plan (18.5).
+- ASC exposes no remote binary digest: upload and promotion evidence prove
+  correlation, never byte equality (8.3, 10.4).
+
+## 22. Versioning, capabilities and verification
+
+### 22.1 Pellar version
+
+**Pellar version** = `contractVersion`, in every envelope; `version`'s
+`data.version` reads the same constant. There is no separate tool version;
+abilities are read from `data.capabilities`, never from a version number.
+
+- Bumped only by a PR that changes machine behavior (CLI output or envelope,
+  commands or flags, error codes, step or plan semantics): minor for additive
+  changes, patch for fixes; docs-only, test-only and refactor PRs do not bump
+  it. This document and the golden tests change in the same PR.
+- 0.x until TestFlight release, App Store release and raw report retrieval have
+  run in production without a forced breaking change; then 1.0.0. Before
+  1.0.0, shape changes are reflected here first; after it, an unavoidable
+  breaking change ships as a new opt-in surface.
+
+**Format versions** are sealed into hashed files, so each moves only when its
+file format changes, and that PR states whether older files stay readable or
+executable. Current strings:
+
+| Artifact | Schema |
+| --- | --- |
+| Release plan | `pellar/1.0.0` |
+| Release authorization artifact | `pellar/3.1.0` |
+| Release journal event | `pellar/1.0.0` |
+| Release machine state | `pellar/2.0.0` |
+| Storefront manifest, archive provenance sidecar, export distribution manifest, report download owner | `pellar/1.0.0` |
+| Export Build Upload reservation sidecar | `pellar/3.0.0` |
+| Machine-local configuration, registry descriptor | `pellar/1.0.0` |
+| Asset Library plan / authorization / journal start | `pellar/1.0.0` |
+| Product pages plan / authorization; journal start | `pellar/1.0.0`; `pellar/product-pages/1.0.0` |
+| Beta groups plan / grant; journal start | `pellar/1.0.0`; `pellar/beta-groups/1.0.0` |
+| Beta descriptions plan / grant; journal start | `pellar/1.0.0`; `pellar/beta-descriptions/1.0.0` |
+| API mutation plan (no context / with `policyContext`); grant; journal start | `pellar/1.0.0` / `pellar/1.1.0`; `pellar/1.0.0`; `pellar/api-mutations/1.0.0` |
+| ASC credential profile (`ASC_CONFIG_PATH`), `commands` catalog, API coverage ledger | `1.0.0` |
+
+### 22.2 Capabilities
+
+`data.capabilities` is one map on `pellar`, covering release and read-only
+reporting capabilities: `apiCatalog`, `apiMutations`, `apiProtectedPreparation`,
+`apiRead`, `apiValidation`, `testflight`, `appStore`, `assetLibrary`,
+`betaDescriptions`, `betaGroupManagement`, `customProductPages`,
+`productPageExperiments`, `productReview`, `retentionMessaging`,
+`performance`, `phasedReleases`, `availability`, `subscriptionMarkets`,
+`reports`, `subscriptionReportDiscovery`. All are currently `implemented`.
+
+Status enum (contract-frozen): `planned` (no usable surface yet) →
+`implemented` (surface and code complete, not yet verified against production)
+→ `production_verified` (earned by a real production run). Historical
+production verification of one capability never substitutes for live acceptance
+of a new API. API catalog verification states (16.1) are independent of these
+capabilities.
+
+### 22.3 Verification policy
+
+Verification is offline: dependency resolution, build, the full test suite,
+golden/redaction checks and `swift run pellar-dev check` run before review or
+merge, never with a real account, release secret or live App Store Connect
+call. Keys, IPAs, archives, authorizations, plans, journals, evidence and
+report output are never committed (`.gitignore` covers key files and
+`release-output/`); fixtures are newly generated synthetic vectors.
+
+`api run apply` for Analytics request creation and review replies also
+returns `businessObservation`; after a lost response `api run observe` reads it
+under the original identity: a unique matching
+request for the app/access type, or an exact matching reply (keeping its
+publication state), is `matched`; an incomplete or conflicting read is
+`unknown`.
+
+`init --answer route_<operationID>=<profile>` sets a global operation route;
+with `--project`, `--answer project_route_<operationID>=<profile>` sets a
+project route; `none` clears it.
+
+Native release operations resolve method and path against the locked catalog.
+A run records the public signing identities of its writes and readback routes
+at dispatch; a changed signer blocks observing and redispatching that pending
+step until restored (engine.md A-3). A route change for an unrelated step does
+not rebind it.
+
+### Retention message workflow
+
+Authoring uses the API lane (16.3); images use Asset Library feature
+`RETENTION_MESSAGING` with the retention version as `--parent-id` and
+reference-proven singleton placement. Workflow:
+[retention messages](../Skills/pellar/references/retention-messages.md).
+
+`retention-messages review-prepare` creates a product-pages plan whose sole
+action is `submit_retention_message_version`. The `retentionReview` snapshot
+binds message/version identity, localized header/body, subscription mappings,
+selected offer eligibility, territories/price points and image metadata;
+execution re-reads them and rejects drift or unproven ownership. Only the
+planned version may be submitted; unrelated review items block.
+
+With `--existing-submission` and `--existing-item`, prepare may seal a
+never-submitted READY_FOR_REVIEW draft holding only that version; a new grant
+covers adoption and its submission PATCH, with no create POST. All pre-write
+reads precede intent; after intent the item and sealed snapshot are rechecked,
+and after `existing_draft_adopted` the draft must still hold only that version.
+A failed read or a definitive 4xx on that write closes the attempt as in 14.4.
+A new draft is checked for identity and emptiness before the item POST; a
+draft without its item has no adoption path and stays unknown. `review-status`
+reads the original IDs.
+
+The locked `RetentionOfferPriceInlineCreate` exposes only type/id, so priced
+offer creation is a schema gap. Never invent fields or silently omit an offer
+the owner requested.

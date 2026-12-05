@@ -1,0 +1,23 @@
+Pellar
+Copyright 2026 Beijing Bayesian Hunter Technology Co., Ltd
+
+Pellar's first-party contributions are licensed under the Apache License,
+Version 2.0. See LICENSE. Third-party components keep their own licenses;
+see THIRD_PARTY_NOTICES.md.
+
+This NOTICE provides attribution information only. It does not modify the
+Apache License or grant additional rights in third-party materials.
+
+Apple App Store Connect OpenAPI specification:
+https://developer.apple.com/sample-code/app-store-connect/app-store-connect-openapi-specification.zip
+Apple's specification download contains no separate license file. Pellar
+does not redistribute the specification. Pellar's catalog data holds only interoperability facts
+derived from it (operation identifiers, HTTP methods and paths, resource and
+schema names, deprecation flags and SHA-256 fingerprints) and no Apple
+descriptions or schema definitions; Pellar's Apache license does not cover
+those facts. See THIRD_PARTY_NOTICES.md for details and for how to inspect the
+pinned version and checksum.
+
+Apple, App Store, App Store Connect, TestFlight and Xcode are trademarks of
+Apple Inc., registered in the U.S. and other countries. Pellar is not
+affiliated with, sponsored by or endorsed by Apple Inc.

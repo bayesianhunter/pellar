@@ -1,0 +1,697 @@
+{
+  "schemaVersion": "pellar/1.0.0",
+  "sourceURL": "https://developer.apple.com/help/app-store-connect/reference/app-information/required-localizable-and-editable-properties",
+  "contentSHA256": "279c68a6e4bee95284ba2a8943f1c6038caa33b8bd55af735a4ed5e2e199bb57",
+  "settings": [
+    {
+      "id": "help.achievement-language-properties.display-name",
+      "scope": "achievement-language-properties",
+      "definitionSHA256": "ea65a42df7c1425ad59cbf3087fc03c078ae7f9f2a07dc0a6219b1d80814d312"
+    },
+    {
+      "id": "help.achievement-language-properties.earned-description",
+      "scope": "achievement-language-properties",
+      "definitionSHA256": "091e19e160be1c737048eb3584d29c7fd088aabbed76ce8bec134958a21dadf7"
+    },
+    {
+      "id": "help.achievement-language-properties.image",
+      "scope": "achievement-language-properties",
+      "definitionSHA256": "dc8be4484ee346a05b34cd3eb8b08547bfbae03a5db31552f05809a211821acc"
+    },
+    {
+      "id": "help.achievement-language-properties.language",
+      "scope": "achievement-language-properties",
+      "definitionSHA256": "efca9e8dc54fceeaa64194f6f5f11166fefb10126ec0eb57941726016326b6b5"
+    },
+    {
+      "id": "help.achievement-language-properties.pre-earned-description",
+      "scope": "achievement-language-properties",
+      "definitionSHA256": "bd708dee8d5836c6d7ff35aeee43212138808201adc125e58a80257094e857ce"
+    },
+    {
+      "id": "help.achievement-properties.achievable-more-than-once",
+      "scope": "achievement-properties",
+      "definitionSHA256": "e8d38d5e4f254a03c23222c9186973d1bb20f42625c3aecc57c8eef13341f2db"
+    },
+    {
+      "id": "help.achievement-properties.achievement-id",
+      "scope": "achievement-properties",
+      "definitionSHA256": "ec42f530e5e5e65a8936034b2bc6021b6f5ad31d947608b930ccf7311e77b54f"
+    },
+    {
+      "id": "help.achievement-properties.achievement-reference-name",
+      "scope": "achievement-properties",
+      "definitionSHA256": "fa77a3c9b64af2dbf5b80fe5fe7c9c1663b5f1b6dc0a1a053d236ae218454bd9"
+    },
+    {
+      "id": "help.achievement-properties.hidden",
+      "scope": "achievement-properties",
+      "definitionSHA256": "d6f3285a89c8252c95fab034ab27bc63eba6d7e113ff40186d0ad3730b8cc5da"
+    },
+    {
+      "id": "help.achievement-properties.point-value",
+      "scope": "achievement-properties",
+      "definitionSHA256": "85ea189da12d8f578321b8ac5d3f6fd74a18b189f0f8d44c06fb954bfdc1929d"
+    },
+    {
+      "id": "help.activity-language-properties.description",
+      "scope": "activity-language-properties",
+      "definitionSHA256": "6a03a698108a91a17ba45d819e9455e80947ec4e27e0b929baa413007335e46e"
+    },
+    {
+      "id": "help.activity-language-properties.display-name",
+      "scope": "activity-language-properties",
+      "definitionSHA256": "ec9a7ff3a50e0d809a221d86c453a01cbecb191a2feeba4c545b9cb216ad7b47"
+    },
+    {
+      "id": "help.activity-language-properties.image",
+      "scope": "activity-language-properties",
+      "definitionSHA256": "0e38441353042df2a78ffeb162cf0472f4a7b2f7069bd2723e1704bfc83788d3"
+    },
+    {
+      "id": "help.activity-language-properties.localization",
+      "scope": "activity-language-properties",
+      "definitionSHA256": "5de2bdad4106a0739b41a137bc206f9eb499723f1e2cc262e9e0896b68b5a0a2"
+    },
+    {
+      "id": "help.activity-properties.activity-id",
+      "scope": "activity-properties",
+      "definitionSHA256": "b988d50cce69f44e34d894c1e950e18291534e1196bf12f58d4af8b7ad9013d2"
+    },
+    {
+      "id": "help.activity-properties.default-image",
+      "scope": "activity-properties",
+      "definitionSHA256": "07b13f6ebcb1d7efd0d43761435d3ca21ee5b1a97fd4266258acb1a23e869cba"
+    },
+    {
+      "id": "help.activity-properties.fallback-url",
+      "scope": "activity-properties",
+      "definitionSHA256": "d7cd1cb5e032ba965152767a42ac1715e2ec8e562359ce938c93d80ffeb05a9b"
+    },
+    {
+      "id": "help.activity-properties.participants-range",
+      "scope": "activity-properties",
+      "definitionSHA256": "995f1d0e7e92330e51bda32c7d48c2cdf6c9bdf89880de99c2f06ea3bfc3dae3"
+    },
+    {
+      "id": "help.activity-properties.play-style",
+      "scope": "activity-properties",
+      "definitionSHA256": "c87528f872ffdd6223f7a3cf948311f2ec78b67c1dd01bf9946d5ecaa9dadb4e"
+    },
+    {
+      "id": "help.activity-properties.properties",
+      "scope": "activity-properties",
+      "definitionSHA256": "89393a526bc31ed1626a5274294be073d386d2d3dcafa4594ad4bca828b57602"
+    },
+    {
+      "id": "help.activity-properties.reference-name",
+      "scope": "activity-properties",
+      "definitionSHA256": "71e6a4ae1c6ff64c010744beb2e5592626cc5efd7cd2dc8bb54b9a8fb1392d83"
+    },
+    {
+      "id": "help.activity-properties.supports-party-code",
+      "scope": "activity-properties",
+      "definitionSHA256": "66df8f535b9dbb96c28c4d76d2b049eae33cec4b93bdffbb45e2601f6cebf02d"
+    },
+    {
+      "id": "help.advanced-app-clip-properties.action",
+      "scope": "advanced-app-clip-properties",
+      "definitionSHA256": "7f666385dd9cf91722d2cfca204715dcde9006b0f03eec4656d58c35bb5d6150"
+    },
+    {
+      "id": "help.advanced-app-clip-properties.default-display-title",
+      "scope": "advanced-app-clip-properties",
+      "definitionSHA256": "4c7d7575349b7fe31b8f3853682ffc33a6a56ea88dcae9f89538121fbb63da48"
+    },
+    {
+      "id": "help.advanced-app-clip-properties.default-subtitle",
+      "scope": "advanced-app-clip-properties",
+      "definitionSHA256": "17e4c31e60937cb1f2c069acc1f5f008d3c11e198a4316543791a1a6d67fd82f"
+    },
+    {
+      "id": "help.advanced-app-clip-properties.header-image",
+      "scope": "advanced-app-clip-properties",
+      "definitionSHA256": "d89f49622a892aac2f26f7ef38529b544efa883189d1286c70aabbeda0c07bcd"
+    },
+    {
+      "id": "help.app-accessibility.accessibility-support",
+      "scope": "app-accessibility",
+      "definitionSHA256": "abcc05c4feadce5f54ef03bb919a2c7ec8dc7045b344b98b771075b3bb3d0c5d"
+    },
+    {
+      "id": "help.app-accessibility.accessibility-url",
+      "scope": "app-accessibility",
+      "definitionSHA256": "0f4ba1dcaf5c41979b3b268bdd59090cf9f11e60d0712985957f9ab9f6fcff8e"
+    },
+    {
+      "id": "help.app-information.age-rating",
+      "scope": "app-information",
+      "definitionSHA256": "1aea415440270cea14e453b3dbad0326b7c536ff7cde501ea01eff007dd56428"
+    },
+    {
+      "id": "help.app-information.availability-in-china-mainland",
+      "scope": "app-information",
+      "definitionSHA256": "9cabe3e259910938904ecd115c6743a1c6404307f41cd0e665013fd7851bdba8"
+    },
+    {
+      "id": "help.app-information.availability-in-the-republic-of-korea",
+      "scope": "app-information",
+      "definitionSHA256": "e28102d536eff8a1e166c8d080f7d6fb200e8539ebd0c261a8a2c0da8d6fcf05"
+    },
+    {
+      "id": "help.app-information.availability-in-vietnam",
+      "scope": "app-information",
+      "definitionSHA256": "8376f59ba20a75e9f81b11a27b14686c7eae08a66fceef1c19534aeec0b91aba"
+    },
+    {
+      "id": "help.app-information.bundle-id",
+      "scope": "app-information",
+      "definitionSHA256": "f36ece568b529e4aef5997db9214907b4653dd1628287c23c5354c13ac1ac9a4"
+    },
+    {
+      "id": "help.app-information.content-rights",
+      "scope": "app-information",
+      "definitionSHA256": "db3e416e3e29565ad0bacae6266d3dabf9c44cd16059345f9f5e6bf0f535e878"
+    },
+    {
+      "id": "help.app-information.digital-services-act-dsa-status",
+      "scope": "app-information",
+      "definitionSHA256": "e925f95b500b33ad4c6c9f5aca70f3eb6ae010486a733bb70116b705837cf73b"
+    },
+    {
+      "id": "help.app-information.license-agreement",
+      "scope": "app-information",
+      "definitionSHA256": "0893b4b4586ddfae1052d53f9fc882843e39104f0a04cbdaf3e3873cde2c00cc"
+    },
+    {
+      "id": "help.app-information.name",
+      "scope": "app-information",
+      "definitionSHA256": "9eb2b0e1ec654dcf8ad9886ab464a68b3dd6b6edeedf50e60ad20cb429813221"
+    },
+    {
+      "id": "help.app-information.primary-category",
+      "scope": "app-information",
+      "definitionSHA256": "12476be02973d0792ead91082a29f81486ffa4242d115f42ec7872ff669df2e1"
+    },
+    {
+      "id": "help.app-information.primary-language",
+      "scope": "app-information",
+      "definitionSHA256": "a45704e9236cdc3e953ee59012ad0da688df350b1a1f8a3878855e3447f2e9f3"
+    },
+    {
+      "id": "help.app-information.regulated-medical-devices",
+      "scope": "app-information",
+      "definitionSHA256": "243a06db780aaaa94598ab2f43bd167385da25114532851be154b2487f625e51"
+    },
+    {
+      "id": "help.app-information.secondary-category",
+      "scope": "app-information",
+      "definitionSHA256": "9c51d25526e9f2646921070f9b7a13993fee3f7290f2ffaf2136f760bbfb02dc"
+    },
+    {
+      "id": "help.app-information.sku",
+      "scope": "app-information",
+      "definitionSHA256": "fad192ba7415e1b076f7db2402f3385923a61fee264130afb23ca3b2d8316bec"
+    },
+    {
+      "id": "help.app-information.subtitle",
+      "scope": "app-information",
+      "definitionSHA256": "4e25a3b84f7b67da937757e875e1e796e77b89f0fd238ce06749d15ac31eb26e"
+    },
+    {
+      "id": "help.app-information.url-for-app-store-server-notifications",
+      "scope": "app-information",
+      "definitionSHA256": "ed7b3cb1a5f1224d566afdc29d00758317a1bf3f93f6b61a60ddb83506dacaa8"
+    },
+    {
+      "id": "help.app-pricing-and-availability-information.app-availability",
+      "scope": "app-pricing-and-availability-information",
+      "definitionSHA256": "6c13e1a5c51a6f94333a7c04bb5470efb8935baa77ea53d3464c30bc8e6ae063"
+    },
+    {
+      "id": "help.app-pricing-and-availability-information.distribution-for-business-and-education",
+      "scope": "app-pricing-and-availability-information",
+      "definitionSHA256": "eeaf184733431a3c19badc0f6cf59b62d13b1c4076e5433a627976338159dc75"
+    },
+    {
+      "id": "help.app-pricing-and-availability-information.last-compatible-version-setting",
+      "scope": "app-pricing-and-availability-information",
+      "definitionSHA256": "8bb01459ebd715df4e24fe37b93ab3e4f966f7696345cca55015a4fb18c5a5e8"
+    },
+    {
+      "id": "help.app-pricing-and-availability-information.make-available-for-pre-order",
+      "scope": "app-pricing-and-availability-information",
+      "definitionSHA256": "11117a78281ed661bb49d57c12eb087a5ff37f3f732fe023f3034ce985e1a68d"
+    },
+    {
+      "id": "help.app-pricing-and-availability-information.pre-order-release-date",
+      "scope": "app-pricing-and-availability-information",
+      "definitionSHA256": "15c26fd261093df50b2610a4e3cdd0f1e10291597e4ee97e873d500728874c12"
+    },
+    {
+      "id": "help.app-pricing-and-availability-information.price",
+      "scope": "app-pricing-and-availability-information",
+      "definitionSHA256": "d3bbe0f4451565f45f28ffcd96a6bfd0b77a31bce8e701b4a60be5c0440332a9"
+    },
+    {
+      "id": "help.app-pricing-and-availability-information.pricing-end-date",
+      "scope": "app-pricing-and-availability-information",
+      "definitionSHA256": "3d71892fde85156c63c38d2749bf2e2298b3f1bbadbccde15aef98fd747b93d8"
+    },
+    {
+      "id": "help.app-pricing-and-availability-information.pricing-start-date",
+      "scope": "app-pricing-and-availability-information",
+      "definitionSHA256": "bc43b3d26eabaab018257908735a5d4edd5534acfdba7079eebf4e26b93969f3"
+    },
+    {
+      "id": "help.app-pricing-and-availability-information.tax-category",
+      "scope": "app-pricing-and-availability-information",
+      "definitionSHA256": "b977f09f149b42223089eef9b3dd6d227d1cc45daafea839f67d9532e64d4783"
+    },
+    {
+      "id": "help.app-privacy.data-types",
+      "scope": "app-privacy",
+      "definitionSHA256": "a765dce09318f907184a0dc05e8dda0353983391fcd8a6d1d171dc7c3560b09c"
+    },
+    {
+      "id": "help.app-privacy.privacy-choices-url",
+      "scope": "app-privacy",
+      "definitionSHA256": "3a22e5da4d25ccc8fa6472e5a14a8dde24b36899683d8dcf579e861db2c060c9"
+    },
+    {
+      "id": "help.app-privacy.privacy-policy-url",
+      "scope": "app-privacy",
+      "definitionSHA256": "88eb0391a4299f878af733862ebfe8cccb56e873fd79ebfe2076d93d792405ad"
+    },
+    {
+      "id": "help.auto-renewable-subscription-group-information.app-name-display-options",
+      "scope": "auto-renewable-subscription-group-information",
+      "definitionSHA256": "a98a3aa957ef08591bd91b6c4f36307f00393517aa283227081d59a74dd419d1"
+    },
+    {
+      "id": "help.auto-renewable-subscription-group-information.subscription-group-display-name",
+      "scope": "auto-renewable-subscription-group-information",
+      "definitionSHA256": "25661037a40dc4713390c3d55a889e35ffd8c906ec811f2f9f4208d71e29f0cd"
+    },
+    {
+      "id": "help.auto-renewable-subscription-group-information.subscription-group-reference-name",
+      "scope": "auto-renewable-subscription-group-information",
+      "definitionSHA256": "0b571a7aa3e4f5d8e72142ba48959ca91c972c54577a89e6c8c1e4c18a4ea121"
+    },
+    {
+      "id": "help.auto-renewable-subscription-group-information.subscription-levels",
+      "scope": "auto-renewable-subscription-group-information",
+      "definitionSHA256": "e4e4be998965012f03ddc8204bb27370506cbcb4c604554b2c5d244e52cab1e0"
+    },
+    {
+      "id": "help.auto-renewable-subscription-information.app-review-screenshot",
+      "scope": "auto-renewable-subscription-information",
+      "definitionSHA256": "87b1b45efb048978d38e4d586702b22a36a6d420620a96cc73a9a1fe173e858d"
+    },
+    {
+      "id": "help.auto-renewable-subscription-information.availability",
+      "scope": "auto-renewable-subscription-information",
+      "definitionSHA256": "43f8c465416da1eaed22c8957b42269535ee3e5475b012ade2a5672382aa4924"
+    },
+    {
+      "id": "help.auto-renewable-subscription-information.description",
+      "scope": "auto-renewable-subscription-information",
+      "definitionSHA256": "510165c755f88267bfe9b4b71ed36682c8a7f2fb417fdcd72e48081f80a6e3c4"
+    },
+    {
+      "id": "help.auto-renewable-subscription-information.image",
+      "scope": "auto-renewable-subscription-information",
+      "definitionSHA256": "f3685146a4209f0c077175eb2b791b93044ed187ca9172623f904f3c567764c0"
+    },
+    {
+      "id": "help.auto-renewable-subscription-information.introductory-price",
+      "scope": "auto-renewable-subscription-information",
+      "definitionSHA256": "a6fb9f6d7ade9578d9d7e60ee19ac0249f6055b60f65591ed10ed29a02929cd4"
+    },
+    {
+      "id": "help.auto-renewable-subscription-information.introductory-price-duration",
+      "scope": "auto-renewable-subscription-information",
+      "definitionSHA256": "f6b63c9f39ce2dc7b63231b64685c9f4009898852c4a7e58db15439b666be8ae"
+    },
+    {
+      "id": "help.auto-renewable-subscription-information.introductory-price-end-date",
+      "scope": "auto-renewable-subscription-information",
+      "definitionSHA256": "a71248debca38fd3358c08fe896155847ad00c73f23762590c7ee93f906157b8"
+    },
+    {
+      "id": "help.auto-renewable-subscription-information.introductory-price-start-date",
+      "scope": "auto-renewable-subscription-information",
+      "definitionSHA256": "e66de5075a144437dfde06f00753e6bcdc070282a89a8a76e946bc187d6a0212"
+    },
+    {
+      "id": "help.auto-renewable-subscription-information.product-id",
+      "scope": "auto-renewable-subscription-information",
+      "definitionSHA256": "9dca0cace4f9fb8bca5e1a50c88696d86e622715ac6d04ff8612cb62ffbbf9c5"
+    },
+    {
+      "id": "help.auto-renewable-subscription-information.reference-name",
+      "scope": "auto-renewable-subscription-information",
+      "definitionSHA256": "71e6a4ae1c6ff64c010744beb2e5592626cc5efd7cd2dc8bb54b9a8fb1392d83"
+    },
+    {
+      "id": "help.auto-renewable-subscription-information.review-notes",
+      "scope": "auto-renewable-subscription-information",
+      "definitionSHA256": "5510156ae87aa96096d7c3a2b331d59508cbe255609735606bbe942ce6ec07cd"
+    },
+    {
+      "id": "help.auto-renewable-subscription-information.subscription-display-name",
+      "scope": "auto-renewable-subscription-information",
+      "definitionSHA256": "ca4addedfd11228b568d5537c2d92157931855b4bdeb6a0d6c60635e167f6fd9"
+    },
+    {
+      "id": "help.auto-renewable-subscription-information.subscription-duration",
+      "scope": "auto-renewable-subscription-information",
+      "definitionSHA256": "49083592ba624d42d926a55d0ffabfa559e219f9ea9703d685078d8d10b2c929"
+    },
+    {
+      "id": "help.auto-renewable-subscription-information.subscription-price",
+      "scope": "auto-renewable-subscription-information",
+      "definitionSHA256": "d167b945a2161ebcd0b6f0019b3d0d8916fa8d6b8a80d9964fa6283353de2f28"
+    },
+    {
+      "id": "help.auto-renewable-subscription-information.subscription-price-end-date",
+      "scope": "auto-renewable-subscription-information",
+      "definitionSHA256": "1dd85924560f0d92f2ecf754c32def3fa06fa557a8c00bf7f127af7c0312cf3d"
+    },
+    {
+      "id": "help.auto-renewable-subscription-information.subscription-price-start-date",
+      "scope": "auto-renewable-subscription-information",
+      "definitionSHA256": "54b657d926f0347e298ec54cf2663f88e4cea0c3fc44b2a12bc9125e64c6acf7"
+    },
+    {
+      "id": "help.auto-renewable-subscription-information.type-of-introductory-price",
+      "scope": "auto-renewable-subscription-information",
+      "definitionSHA256": "1564bcc511ade34a77ec940a237bdfffbf4a98c5396b80360152f8a18a1a7513"
+    },
+    {
+      "id": "help.challenge-language-properties.description",
+      "scope": "challenge-language-properties",
+      "definitionSHA256": "6a03a698108a91a17ba45d819e9455e80947ec4e27e0b929baa413007335e46e"
+    },
+    {
+      "id": "help.challenge-language-properties.display-name",
+      "scope": "challenge-language-properties",
+      "definitionSHA256": "ec9a7ff3a50e0d809a221d86c453a01cbecb191a2feeba4c545b9cb216ad7b47"
+    },
+    {
+      "id": "help.challenge-language-properties.image",
+      "scope": "challenge-language-properties",
+      "definitionSHA256": "0e38441353042df2a78ffeb162cf0472f4a7b2f7069bd2723e1704bfc83788d3"
+    },
+    {
+      "id": "help.challenge-language-properties.localization",
+      "scope": "challenge-language-properties",
+      "definitionSHA256": "5de2bdad4106a0739b41a137bc206f9eb499723f1e2cc262e9e0896b68b5a0a2"
+    },
+    {
+      "id": "help.challenge-properties.associated-leaderboards",
+      "scope": "challenge-properties",
+      "definitionSHA256": "e22057a188ada9f71c1979e43bf7a6e05798db011218321befa181850fa2c484"
+    },
+    {
+      "id": "help.challenge-properties.challenge-id",
+      "scope": "challenge-properties",
+      "definitionSHA256": "afac8d4ca2cce6d355ae92ed7b5c4e9ee0b82d75e9a5aeb34e2d77006e086a79"
+    },
+    {
+      "id": "help.challenge-properties.default-image",
+      "scope": "challenge-properties",
+      "definitionSHA256": "ef45614e3649f155bfb413b9875da484fc5c17c76681453210f78c47dcd171cb"
+    },
+    {
+      "id": "help.challenge-properties.reference-name",
+      "scope": "challenge-properties",
+      "definitionSHA256": "e9b498d18d3ccf16c94e3eb8fc32ca27f58eabf30b3e69397157ce993decf230"
+    },
+    {
+      "id": "help.challenge-properties.repeatable",
+      "scope": "challenge-properties",
+      "definitionSHA256": "b66f1e908486d2acd1dfe1226331bec859b620e5b1eaf3e9b3fc43747a80a14e"
+    },
+    {
+      "id": "help.default-app-clip-properties.action",
+      "scope": "default-app-clip-properties",
+      "definitionSHA256": "b256d4ee85971e1c06bfe70f98880e65cc309b97e49e24cefce7157c7861b651"
+    },
+    {
+      "id": "help.default-app-clip-properties.header-image",
+      "scope": "default-app-clip-properties",
+      "definitionSHA256": "7bfeba5cd5dcd9b5f69239ec7284a538408f17653814e38bde341a9c4e1d5fe1"
+    },
+    {
+      "id": "help.default-app-clip-properties.subtitle",
+      "scope": "default-app-clip-properties",
+      "definitionSHA256": "69d93c2052fadb5d4466ad88b864dde78916a890d5ab083b09784504897a6c3f"
+    },
+    {
+      "id": "help.in-app-event-properties.badge",
+      "scope": "in-app-event-properties",
+      "definitionSHA256": "8161243493a4f82027dd3573877b9a5a83e5c5b82a5a7d200ce5629db4a16d12"
+    },
+    {
+      "id": "help.in-app-event-properties.end-date-and-time",
+      "scope": "in-app-event-properties",
+      "definitionSHA256": "eab9ed918281d49a3f2ba86d93f5ecfa7ca7c50aac7b2303c20eb03b3af84ef6"
+    },
+    {
+      "id": "help.in-app-event-properties.event-card-media",
+      "scope": "in-app-event-properties",
+      "definitionSHA256": "6e480f0fcddae601dc6b868f45f2ea0bd035b8f9d95fd1195c9a808ed6e2c77b"
+    },
+    {
+      "id": "help.in-app-event-properties.event-details-page-media",
+      "scope": "in-app-event-properties",
+      "definitionSHA256": "76618d5153beaf7dad63a73d12b8cd35d0ebd89a818572e1bbb8780475b277f5"
+    },
+    {
+      "id": "help.in-app-event-properties.long-description",
+      "scope": "in-app-event-properties",
+      "definitionSHA256": "7e7ccb9d8661c2ae25e40cac7ded0f263b8cc153901c2f1ac6cdaf8eb8203a93"
+    },
+    {
+      "id": "help.in-app-event-properties.name",
+      "scope": "in-app-event-properties",
+      "definitionSHA256": "9eb2b0e1ec654dcf8ad9886ab464a68b3dd6b6edeedf50e60ad20cb429813221"
+    },
+    {
+      "id": "help.in-app-event-properties.priority",
+      "scope": "in-app-event-properties",
+      "definitionSHA256": "76c169894c905c742757fc8395ef317c5f73a89229ff058e37d0516e6cc5384a"
+    },
+    {
+      "id": "help.in-app-event-properties.publish-start-date-and-time",
+      "scope": "in-app-event-properties",
+      "definitionSHA256": "cfe6959c2b6e66ceadf847585a0cdf8ad1fca7b58bbe136817b204d22040b3de"
+    },
+    {
+      "id": "help.in-app-event-properties.short-description",
+      "scope": "in-app-event-properties",
+      "definitionSHA256": "1b00342c15b515365f6361c3d301897dec870ab7515b2d13c94746bb9c935d48"
+    },
+    {
+      "id": "help.in-app-event-properties.start-date-and-time",
+      "scope": "in-app-event-properties",
+      "definitionSHA256": "d2d61c97face34193ec2e9f26f198b58ecb6a9df837e98594686aaca5286f7b2"
+    },
+    {
+      "id": "help.in-app-purchase-information.app-review-screenshot",
+      "scope": "in-app-purchase-information",
+      "definitionSHA256": "87b1b45efb048978d38e4d586702b22a36a6d420620a96cc73a9a1fe173e858d"
+    },
+    {
+      "id": "help.in-app-purchase-information.availability",
+      "scope": "in-app-purchase-information",
+      "definitionSHA256": "43f8c465416da1eaed22c8957b42269535ee3e5475b012ade2a5672382aa4924"
+    },
+    {
+      "id": "help.in-app-purchase-information.description",
+      "scope": "in-app-purchase-information",
+      "definitionSHA256": "510165c755f88267bfe9b4b71ed36682c8a7f2fb417fdcd72e48081f80a6e3c4"
+    },
+    {
+      "id": "help.in-app-purchase-information.display-name",
+      "scope": "in-app-purchase-information",
+      "definitionSHA256": "1102e34c595e21ae8b8cbb9e5c079b11c4ff196b6f3da8f1e1b3d6aaa726a0f0"
+    },
+    {
+      "id": "help.in-app-purchase-information.image",
+      "scope": "in-app-purchase-information",
+      "definitionSHA256": "f3685146a4209f0c077175eb2b791b93044ed187ca9172623f904f3c567764c0"
+    },
+    {
+      "id": "help.in-app-purchase-information.price",
+      "scope": "in-app-purchase-information",
+      "definitionSHA256": "d3bbe0f4451565f45f28ffcd96a6bfd0b77a31bce8e701b4a60be5c0440332a9"
+    },
+    {
+      "id": "help.in-app-purchase-information.pricing-end-date",
+      "scope": "in-app-purchase-information",
+      "definitionSHA256": "3d71892fde85156c63c38d2749bf2e2298b3f1bbadbccde15aef98fd747b93d8"
+    },
+    {
+      "id": "help.in-app-purchase-information.pricing-start-date",
+      "scope": "in-app-purchase-information",
+      "definitionSHA256": "bc43b3d26eabaab018257908735a5d4edd5534acfdba7079eebf4e26b93969f3"
+    },
+    {
+      "id": "help.in-app-purchase-information.product-id",
+      "scope": "in-app-purchase-information",
+      "definitionSHA256": "9dca0cace4f9fb8bca5e1a50c88696d86e622715ac6d04ff8612cb62ffbbf9c5"
+    },
+    {
+      "id": "help.in-app-purchase-information.reference-name",
+      "scope": "in-app-purchase-information",
+      "definitionSHA256": "71e6a4ae1c6ff64c010744beb2e5592626cc5efd7cd2dc8bb54b9a8fb1392d83"
+    },
+    {
+      "id": "help.in-app-purchase-information.review-notes",
+      "scope": "in-app-purchase-information",
+      "definitionSHA256": "5510156ae87aa96096d7c3a2b331d59508cbe255609735606bbe942ce6ec07cd"
+    },
+    {
+      "id": "help.leaderboard-language-properties.display-name",
+      "scope": "leaderboard-language-properties",
+      "definitionSHA256": "ea65a42df7c1425ad59cbf3087fc03c078ae7f9f2a07dc0a6219b1d80814d312"
+    },
+    {
+      "id": "help.leaderboard-language-properties.image",
+      "scope": "leaderboard-language-properties",
+      "definitionSHA256": "0e38441353042df2a78ffeb162cf0472f4a7b2f7069bd2723e1704bfc83788d3"
+    },
+    {
+      "id": "help.leaderboard-language-properties.language",
+      "scope": "leaderboard-language-properties",
+      "definitionSHA256": "efca9e8dc54fceeaa64194f6f5f11166fefb10126ec0eb57941726016326b6b5"
+    },
+    {
+      "id": "help.leaderboard-language-properties.leaderboard-description",
+      "scope": "leaderboard-language-properties",
+      "definitionSHA256": "8b74337663bc8d9ba9f8d10e3e1693d2674a747f47739f87df8f136397f3ac2b"
+    },
+    {
+      "id": "help.leaderboard-language-properties.score-format",
+      "scope": "leaderboard-language-properties",
+      "definitionSHA256": "bdbeb331fbf2a61d55fb686f8c7631bef2fdbbc79ff1e1d6737809ecc0e2780e"
+    },
+    {
+      "id": "help.leaderboard-language-properties.score-format-suffix-plural",
+      "scope": "leaderboard-language-properties",
+      "definitionSHA256": "cf1d8c99b16948954f4dd7385c94c6e0f7938abf2d6894ba5a29f188e011037f"
+    },
+    {
+      "id": "help.leaderboard-language-properties.score-format-suffix-singular",
+      "scope": "leaderboard-language-properties",
+      "definitionSHA256": "3f2ac98fa37665cb5d84c11e71f11d8e9205ada5a2d93dd2c377cdd98450e35c"
+    },
+    {
+      "id": "help.leaderboard-properties.duration",
+      "scope": "leaderboard-properties",
+      "definitionSHA256": "458b4fc9f21c67c2d31608d42754a519a030f0b113018065d6464e5d9a43a074"
+    },
+    {
+      "id": "help.leaderboard-properties.leaderboard-description",
+      "scope": "leaderboard-properties",
+      "definitionSHA256": "da3d29fd4a293947a216a06d37784ea8d4a63a6eb0b88fe008a9ccf85afb5f4d"
+    },
+    {
+      "id": "help.leaderboard-properties.leaderboard-id",
+      "scope": "leaderboard-properties",
+      "definitionSHA256": "23e04517d8388fdc6cbc8ef2aa0e56b4cf02ddb48383b53f4eebfbf7ab8e7d38"
+    },
+    {
+      "id": "help.leaderboard-properties.leaderboard-reference-name",
+      "scope": "leaderboard-properties",
+      "definitionSHA256": "eb94a2d60c67d7bcdb6791781696eb6353257cf7e70b0560273d9de403d21269"
+    },
+    {
+      "id": "help.leaderboard-properties.resets-every",
+      "scope": "leaderboard-properties",
+      "definitionSHA256": "d649dd6678125f260c82c39188d658a76034ee69a4bd4dd5924a4846485fb790"
+    },
+    {
+      "id": "help.leaderboard-properties.score-format-type",
+      "scope": "leaderboard-properties",
+      "definitionSHA256": "c4c7afce4cd7aef4bb52e914491004be624d44472aadf8edd7c898b7672a65bd"
+    },
+    {
+      "id": "help.leaderboard-properties.score-range",
+      "scope": "leaderboard-properties",
+      "definitionSHA256": "e1df4a51e54cfe0648d490f0d2d4c15dd91fa9edb2397f98526360adb3809351"
+    },
+    {
+      "id": "help.leaderboard-properties.score-submission-type",
+      "scope": "leaderboard-properties",
+      "definitionSHA256": "c81ceb253ea788e58e5d0638660246f89373bb77f3a26e4c1acc78207dfffb1e"
+    },
+    {
+      "id": "help.leaderboard-properties.sort-order",
+      "scope": "leaderboard-properties",
+      "definitionSHA256": "78d4bc3949ff69ab4333318394e9f15a09d14b203aedf0bbf26ce5171dbea539"
+    },
+    {
+      "id": "help.leaderboard-properties.start-date-and-time",
+      "scope": "leaderboard-properties",
+      "definitionSHA256": "0d948bf555aa9d02c7f2536cb8006545d72e2b0e4696faee508f3ee7e2e328eb"
+    },
+    {
+      "id": "help.platform-version-information.app-motion-information",
+      "scope": "platform-version-information",
+      "definitionSHA256": "296200d28bce230d1c5359bf7909af2432b0f7956798a0bd80e640fccb81e72f"
+    },
+    {
+      "id": "help.platform-version-information.app-review-information",
+      "scope": "platform-version-information",
+      "definitionSHA256": "61715285a25d1338020d4e162c495a978b0d84e08d2fb9bfc38f8bd9290bc0e6"
+    },
+    {
+      "id": "help.platform-version-information.copyright",
+      "scope": "platform-version-information",
+      "definitionSHA256": "54f8803f83bed39637ee7b1193a73d5d28c6e7bbdda503efc021e80864ee5537"
+    },
+    {
+      "id": "help.platform-version-information.marketing-url",
+      "scope": "platform-version-information",
+      "definitionSHA256": "fea38baf8a4e9faa58e8bbe39c84c525593a738578fcb40e02af0206c83d201f"
+    },
+    {
+      "id": "help.platform-version-information.phased-release-for-automatic-updates",
+      "scope": "platform-version-information",
+      "definitionSHA256": "9e478430dd097ee1b0310913550181c5982cfd95d08e6c40da2e1336e58ee736"
+    },
+    {
+      "id": "help.platform-version-information.reset-overview-rating",
+      "scope": "platform-version-information",
+      "definitionSHA256": "8257d3e735aca394e494d0ec162b1e34e88cc761c04761c3b0ea9bc8c2db57bf"
+    },
+    {
+      "id": "help.platform-version-information.routing-app-coverage-file",
+      "scope": "platform-version-information",
+      "definitionSHA256": "38f3025b0434e6113a01cb319af6bc85c5bb5123a59c50d01be952c12667af8f"
+    },
+    {
+      "id": "help.platform-version-information.support-url",
+      "scope": "platform-version-information",
+      "definitionSHA256": "8af8dfc29361137e212b2154fa30f0e44b5b9d0cc251edce434567daa3c62d19"
+    },
+    {
+      "id": "help.platform-version-information.version-number",
+      "scope": "platform-version-information",
+      "definitionSHA256": "46f4caf6f16c1a2b39e301031319254fea35f7422835051902fa5b207d90d02d"
+    },
+    {
+      "id": "help.platform-version-information.version-release-settings",
+      "scope": "platform-version-information",
+      "definitionSHA256": "6ba48725ab4564b666c0ac6a8266bee2060283180312dbf831fe3ad291adf625"
+    },
+    {
+      "id": "help.platform-version-information.what-s-new-in-this-version",
+      "scope": "platform-version-information",
+      "definitionSHA256": "9334c20374f2d694602d5ee4c192ada682f0cc013143ce6f77f85e64f60b52b1"
+    }
+  ]
+}

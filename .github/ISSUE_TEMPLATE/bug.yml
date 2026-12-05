@@ -1,0 +1,42 @@
+name: Bug report
+description: Report a reproducible problem with Pellar
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. Use synthetic examples and redact credentials, private repository URLs, App Store Connect identifiers, and local paths. Use [private vulnerability reporting](https://github.com/bayesianhunter/pellar/security/advisories/new) for security issues.
+  - type: input
+    id: version
+    attributes:
+      label: Pellar version
+      description: Paste the output of `pellar version`.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: macOS, architecture, and Xcode version
+      placeholder: macOS 26.0, arm64, Xcode 26.0
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include the command and any inputs needed to reproduce the problem, using synthetic values.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include a redacted error message or error code if available. Keep full logs and release records private.
+    validations:
+      required: true

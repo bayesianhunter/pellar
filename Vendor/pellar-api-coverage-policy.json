@@ -1,0 +1,1654 @@
+{
+  "schemaVersion": "1.0.0",
+  "scenarios": [
+    {
+      "id": "testflight",
+      "title": "TestFlight testing",
+      "description": "TestFlight \u6d4b\u8bd5\u3001\u6784\u5efa\u3001\u6d4b\u8bd5\u7ec4\u4e0e\u53cd\u9988",
+      "resources": [
+        "betaAppClipInvocationLocalizations",
+        "betaAppClipInvocations",
+        "betaAppLocalizations",
+        "betaAppReviewDetails",
+        "betaAppReviewSubmissions",
+        "betaBuildLocalizations",
+        "betaCrashLogs",
+        "betaFeedbackCrashSubmissions",
+        "betaFeedbackScreenshotSubmissions",
+        "betaGroups",
+        "betaLicenseAgreements",
+        "betaRecruitmentCriteria",
+        "betaRecruitmentCriterionOptions",
+        "betaTesterInvitations",
+        "betaTesters",
+        "buildBetaDetails",
+        "buildBetaNotifications",
+        "buildBundles",
+        "buildUploadFiles",
+        "buildUploads",
+        "builds",
+        "preReleaseVersions"
+      ]
+    },
+    {
+      "id": "release",
+      "title": "App Store release",
+      "description": "App Store \u7248\u672c\u3001\u63d0\u5ba1\u3001\u5ba1\u6838\u4e0e\u53d1\u5e03",
+      "resources": [
+        "appEncryptionDeclarationDocuments",
+        "appEncryptionDeclarations",
+        "appStoreReviewAttachments",
+        "appStoreReviewDetails",
+        "appStoreVersionLocalizations",
+        "appStoreVersionPhasedReleases",
+        "appStoreVersionPromotions",
+        "appStoreVersionReleaseRequests",
+        "appStoreVersionSubmissions",
+        "appStoreVersions",
+        "reviewSubmissionItems",
+        "reviewSubmissions"
+      ]
+    },
+    {
+      "id": "metadata",
+      "title": "App metadata",
+      "description": "\u5e94\u7528\u8d44\u6599\u3001\u672c\u5730\u5316\u3001\u5e74\u9f84\u5206\u7ea7\u4e0e\u5ba2\u6237\u8bc4\u4ef7",
+      "resources": [
+        "accessibilityDeclarations",
+        "ageRatingDeclarations",
+        "appCategories",
+        "appInfoLocalizations",
+        "appInfos",
+        "apps",
+        "customerReviewResponses",
+        "customerReviews",
+        "endUserLicenseAgreements",
+        "sandboxTesters",
+        "sandboxTestersClearPurchaseHistoryRequest"
+      ]
+    },
+    {
+      "id": "media",
+      "title": "Store media and Asset Library",
+      "description": "\u622a\u56fe\u3001\u9884\u89c8\u89c6\u9891\u4e0e\u7d20\u6750\u5e93",
+      "resources": [
+        "appAssetLibraries",
+        "appAssetLibraryImages",
+        "appAssetLibraryPlacementOrderingRequests",
+        "appAssetLibraryPlacements",
+        "appAssetLibraryRefData",
+        "appAssetLibraryVideos",
+        "appPreviewSets",
+        "appPreviews",
+        "appScreenshotSets",
+        "appScreenshots",
+        "routingAppCoverages"
+      ]
+    },
+    {
+      "id": "product_pages",
+      "title": "Custom pages and experiments",
+      "description": "\u81ea\u5b9a\u4ea7\u54c1\u9875\u4e0e\u4ea7\u54c1\u9875\u4f18\u5316\u5b9e\u9a8c",
+      "resources": [
+        "appCustomProductPageLocalizations",
+        "appCustomProductPageVersions",
+        "appCustomProductPages",
+        "appStoreVersionExperimentTreatmentLocalizations",
+        "appStoreVersionExperimentTreatments",
+        "appStoreVersionExperiments"
+      ]
+    },
+    {
+      "id": "iap",
+      "title": "In-app purchases",
+      "description": "App \u5185\u8d2d\u4e70\u53ca\u4fc3\u9500",
+      "resources": [
+        "inAppPurchaseAppStoreReviewScreenshots",
+        "inAppPurchaseAvailabilities",
+        "inAppPurchaseContents",
+        "inAppPurchaseImages",
+        "inAppPurchaseLocalizations",
+        "inAppPurchaseOfferCodeCustomCodes",
+        "inAppPurchaseOfferCodeOneTimeUseCodes",
+        "inAppPurchaseOfferCodes",
+        "inAppPurchasePricePoints",
+        "inAppPurchasePriceSchedules",
+        "inAppPurchaseSubmissions",
+        "inAppPurchaseVersions",
+        "inAppPurchases",
+        "promotedPurchases"
+      ]
+    },
+    {
+      "id": "subscriptions",
+      "title": "Subscriptions",
+      "description": "\u8ba2\u9605\u3001\u4f18\u60e0\u3001\u4ef7\u683c\u4e0e\u53ef\u552e\u8303\u56f4",
+      "resources": [
+        "subscriptionAppStoreReviewScreenshots",
+        "subscriptionAvailabilities",
+        "subscriptionGracePeriods",
+        "subscriptionGroupLocalizations",
+        "subscriptionGroupSubmissions",
+        "subscriptionGroupVersions",
+        "subscriptionGroups",
+        "subscriptionImages",
+        "subscriptionIntroductoryOffers",
+        "subscriptionLocalizations",
+        "subscriptionOfferCodeCustomCodes",
+        "subscriptionOfferCodeOneTimeUseCodes",
+        "subscriptionOfferCodes",
+        "subscriptionPlanAvailabilities",
+        "subscriptionPriceChangePreviews",
+        "subscriptionPricePoints",
+        "subscriptionPriceTierEqualizations",
+        "subscriptionPriceTiers",
+        "subscriptionPrices",
+        "subscriptionPromotionalOffers",
+        "subscriptionSubmissions",
+        "subscriptionVersions",
+        "subscriptions",
+        "winBackOffers",
+        "retentionMessages",
+        "retentionMessageVersions",
+        "retentionMessageLocalizations",
+        "retentionOffers"
+      ]
+    },
+    {
+      "id": "pricing",
+      "title": "Pricing and availability",
+      "description": "\u5e94\u7528\u5b9a\u4ef7\u3001\u5730\u533a\u53ef\u552e\u4e0e\u9884\u8ba2",
+      "resources": [
+        "appAvailabilities",
+        "appPricePoints",
+        "appPriceSchedules",
+        "endAppAvailabilityPreOrders",
+        "territories",
+        "territoryAvailabilities"
+      ]
+    },
+    {
+      "id": "game_center",
+      "title": "Game Center",
+      "description": "\u6210\u5c31\u3001\u6392\u884c\u699c\u3001\u6d3b\u52a8\u3001\u6311\u6218\u4e0e\u5339\u914d",
+      "resources": [
+        "gameCenterAchievementImages",
+        "gameCenterAchievementLocalizations",
+        "gameCenterAchievementReleases",
+        "gameCenterAchievementVersions",
+        "gameCenterAchievements",
+        "gameCenterActivities",
+        "gameCenterActivityImages",
+        "gameCenterActivityLocalizations",
+        "gameCenterActivityVersionReleases",
+        "gameCenterActivityVersions",
+        "gameCenterAppVersions",
+        "gameCenterChallengeImages",
+        "gameCenterChallengeLocalizations",
+        "gameCenterChallengeVersionReleases",
+        "gameCenterChallengeVersions",
+        "gameCenterChallenges",
+        "gameCenterDetailPlayers",
+        "gameCenterDetails",
+        "gameCenterEnabledVersions",
+        "gameCenterGroups",
+        "gameCenterLeaderboardEntrySubmissions",
+        "gameCenterLeaderboardImages",
+        "gameCenterLeaderboardLocalizations",
+        "gameCenterLeaderboardReleases",
+        "gameCenterLeaderboardSetImages",
+        "gameCenterLeaderboardSetLocalizations",
+        "gameCenterLeaderboardSetMemberLocalizations",
+        "gameCenterLeaderboardSetReleases",
+        "gameCenterLeaderboardSetVersions",
+        "gameCenterLeaderboardSets",
+        "gameCenterLeaderboardVersions",
+        "gameCenterLeaderboards",
+        "gameCenterMatchmakingQueues",
+        "gameCenterMatchmakingRuleSetTests",
+        "gameCenterMatchmakingRuleSets",
+        "gameCenterMatchmakingRules",
+        "gameCenterMatchmakingTeams",
+        "gameCenterPlayerAchievementSubmissions",
+        "gameCenterScoreModerations"
+      ]
+    },
+    {
+      "id": "xcode_cloud",
+      "title": "Xcode Cloud",
+      "description": "\u4e91\u6784\u5efa\u3001\u5de5\u4f5c\u6d41\u3001\u6e90\u7801\u4ed3\u5e93\u4e0e\u4ea7\u7269",
+      "resources": [
+        "ciArtifacts",
+        "ciBuildActions",
+        "ciBuildRuns",
+        "ciIssues",
+        "ciMacOsVersions",
+        "ciProducts",
+        "ciTestResults",
+        "ciWorkflows",
+        "ciXcodeVersions",
+        "scmGitReferences",
+        "scmProviders",
+        "scmPullRequests",
+        "scmRepositories"
+      ]
+    },
+    {
+      "id": "signing",
+      "title": "Signing and provisioning",
+      "description": "Bundle ID\u3001\u80fd\u529b\u3001\u8bc1\u4e66\u3001\u8bbe\u5907\u4e0e\u63cf\u8ff0\u6587\u4ef6",
+      "resources": [
+        "bundleIdCapabilities",
+        "bundleIds",
+        "certificates",
+        "devices",
+        "merchantIds",
+        "passTypeIds",
+        "profiles"
+      ]
+    },
+    {
+      "id": "team",
+      "title": "Users and access",
+      "description": "\u56e2\u961f\u7528\u6237\u3001\u9080\u8bf7\u4e0e\u8bbf\u95ee",
+      "resources": [
+        "actors",
+        "userInvitations",
+        "users"
+      ]
+    },
+    {
+      "id": "reports",
+      "title": "Analytics and financial reports",
+      "description": "\u5206\u6790\u3001\u9500\u552e\u4e0e\u8d22\u52a1\u62a5\u544a",
+      "resources": [
+        "analyticsReportInstances",
+        "analyticsReportRequests",
+        "analyticsReportSegments",
+        "analyticsReports",
+        "financeReports",
+        "salesReports"
+      ]
+    },
+    {
+      "id": "performance",
+      "title": "Performance and diagnostics",
+      "description": "\u6027\u80fd\u4e0e\u8bca\u65ad",
+      "resources": [
+        "diagnosticSignatures"
+      ]
+    },
+    {
+      "id": "app_clips",
+      "title": "App Clips",
+      "description": "\u8f7b App \u4f53\u9a8c\u4e0e\u5ba1\u6838\u8d44\u6599",
+      "resources": [
+        "appClipAdvancedExperienceImages",
+        "appClipAdvancedExperiences",
+        "appClipAppStoreReviewDetails",
+        "appClipDefaultExperienceLocalizations",
+        "appClipDefaultExperiences",
+        "appClipHeaderImages",
+        "appClips"
+      ]
+    },
+    {
+      "id": "background_assets",
+      "title": "Background assets",
+      "description": "Apple \u6258\u7ba1\u540e\u53f0\u8d44\u6e90\u4e0e\u5206\u53d1",
+      "resources": [
+        "backgroundAssetUploadFiles",
+        "backgroundAssetVersionAppStoreReleases",
+        "backgroundAssetVersionExternalBetaReleases",
+        "backgroundAssetVersionInternalBetaReleases",
+        "backgroundAssetVersions",
+        "backgroundAssets"
+      ]
+    },
+    {
+      "id": "distribution",
+      "title": "Alternative distribution",
+      "description": "\u66ff\u4ee3\u5206\u53d1\u4e0e\u5e02\u573a",
+      "resources": [
+        "alternativeDistributionDomains",
+        "alternativeDistributionKeys",
+        "alternativeDistributionPackageDeltas",
+        "alternativeDistributionPackageVariants",
+        "alternativeDistributionPackageVersions",
+        "alternativeDistributionPackages",
+        "androidToIosAppMappingDetails",
+        "marketplaceSearchDetails",
+        "marketplaceWebhooks"
+      ]
+    },
+    {
+      "id": "events",
+      "title": "App events and featuring",
+      "description": "App \u5185\u6d3b\u52a8\u3001\u6807\u7b7e\u4e0e\u63a8\u8350\u63d0\u540d",
+      "resources": [
+        "appEventLocalizations",
+        "appEventScreenshots",
+        "appEventVideoClips",
+        "appEvents",
+        "appTags",
+        "nominations"
+      ]
+    },
+    {
+      "id": "webhooks",
+      "title": "Webhooks",
+      "description": "\u56de\u8c03\u3001\u6295\u9012\u3001\u6d4b\u8bd5\u4e0e\u76d1\u63a7",
+      "resources": [
+        "webhookDeliveries",
+        "webhookPings",
+        "webhooks"
+      ]
+    }
+  ],
+  "workflows": [
+    {
+      "id": "app_identity",
+      "title": "App identity and discovery",
+      "commands": [
+        "pellar apps",
+        "pellar doctor"
+      ],
+      "selectors": [
+        {
+          "file": "ASCClient+Apps.swift",
+          "functions": [
+            "listApps",
+            "getApp"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarASCTests/ASCClientTests.swift",
+          "scope": "Named fixture scenarios only; not a live ASC run or full endpoint/field coverage."
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "id": "beta_groups",
+      "title": "TestFlight group selection, creation and public links",
+      "commands": [
+        "pellar beta-groups",
+        "pellar run"
+      ],
+      "selectors": [
+        {
+          "file": "ASCBetaGroupManagement.swift"
+        },
+        {
+          "file": "ASCClient+TestFlight.swift",
+          "functions": [
+            "getBetaGroup",
+            "listBetaGroups",
+            "listBuildIDs"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/BetaGroupManagementTests.swift",
+          "scope": "App-scoped group list, exact-ID readback, create internal/external groups and public-link PATCH fixtures only; no build-relationship read or live ASC verification.",
+          "operationIDs": [
+            "apps_betaGroups_getToManyRelated",
+            "betaGroups_getInstance",
+            "betaGroups_createInstance",
+            "betaGroups_updateInstance"
+          ]
+        }
+      ],
+      "limitations": [
+        "Internal automatic groups and external manual groups only; no tester lifecycle or group deletion. Group completion is not build availability."
+      ]
+    },
+    {
+      "id": "beta_descriptions",
+      "title": "Localized app-level Beta descriptions",
+      "commands": [
+        "pellar beta-descriptions",
+        "pellar beta-review show"
+      ],
+      "selectors": [
+        {
+          "file": "ASCBetaDescriptions.swift"
+        },
+        {
+          "file": "ASCClient+TestFlight.swift",
+          "functions": [
+            "listBetaAppLocalizations"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/BetaDescriptionTests.swift",
+          "scope": "Global localization list with filter[app]/include=app, exact-ID readback, create and description-only PATCH fixtures; no app-scoped localization list or live ASC verification.",
+          "operationIDs": [
+            "betaAppLocalizations_getCollection",
+            "betaAppLocalizations_getInstance",
+            "betaAppLocalizations_createInstance",
+            "betaAppLocalizations_updateInstance"
+          ]
+        }
+      ],
+      "limitations": [
+        "One locale per exact plan; only description writes, preserving other fields."
+      ]
+    },
+    {
+      "id": "build_upload",
+      "title": "Build upload and processing",
+      "commands": [
+        "pellar release",
+        "pellar run",
+        "pellar builds"
+      ],
+      "selectors": [
+        {
+          "file": "ASCClient+Builds.swift",
+          "functions": [
+            "listBuilds",
+            "getBuild",
+            "createBuildUpload",
+            "reserveBuildUploadFile",
+            "commitBuildUploadFile",
+            "listBuildUploads",
+            "getBuildUpload"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/AppStoreBuildUploadAdapterTests.swift",
+          "scope": "Named fixture scenarios only; not a live ASC run or full endpoint/field coverage."
+        }
+      ],
+      "limitations": [
+        "Exact app/source/build identities and scoped grants; binary upload URLs are a separate data plane outside this OpenAPI inventory."
+      ]
+    },
+    {
+      "id": "beta_review",
+      "title": "Beta review metadata, What to Test and submission",
+      "commands": [
+        "pellar beta-review",
+        "pellar run"
+      ],
+      "selectors": [
+        {
+          "file": "ASCClient+TestFlight.swift",
+          "functions": [
+            "listBetaReviewSubmissions",
+            "createBetaReviewSubmission",
+            "getBetaAppReviewDetail",
+            "updateBetaAppReviewDetail",
+            "listBetaBuildLocalizations",
+            "createBetaBuildLocalization",
+            "updateBetaBuildLocalization"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/TestFlightDeliveryAdapterTests.swift",
+          "scope": "Named fixture scenarios only; not a live ASC run or full endpoint/field coverage."
+        }
+      ],
+      "limitations": [
+        "Build-level What to Test and app-level Beta description are separate; approval does not prove group assignment."
+      ]
+    },
+    {
+      "id": "beta_assignment",
+      "title": "External build assignment",
+      "commands": [
+        "pellar run"
+      ],
+      "selectors": [
+        {
+          "file": "ASCClient+TestFlight.swift",
+          "functions": [
+            "addBuild"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/TestFlightDeliveryAdapterTests.swift",
+          "scope": "Named fixture scenarios only; not a live ASC run or full endpoint/field coverage."
+        }
+      ],
+      "limitations": [
+        "Only exact approved builds and selected external groups; internal automatic availability is observed."
+      ]
+    },
+    {
+      "id": "testflight_health",
+      "title": "TestFlight usage and tester feedback",
+      "commands": [
+        "pellar builds health",
+        "pellar feedback"
+      ],
+      "selectors": [
+        {
+          "file": "ASCTestFlightHealth.swift"
+        },
+        {
+          "file": "ASCClient+Feedback.swift",
+          "functions": [
+            "listBetaFeedbackScreenshotSubmissions",
+            "listBetaFeedbackCrashSubmissions"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarCLITests/BuildHealthCommandTests.swift",
+          "scope": "Named fixture scenarios only; not a live ASC run or full endpoint/field coverage."
+        }
+      ],
+      "limitations": [
+        "Sessions/crashes and tester-submitted feedback are different signals; this does not decide release readiness."
+      ]
+    },
+    {
+      "id": "customer_reviews",
+      "title": "Customer review reads",
+      "commands": [
+        "pellar feedback"
+      ],
+      "selectors": [
+        {
+          "file": "ASCClient+Feedback.swift",
+          "functions": [
+            "listCustomerReviews"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarASCTests/ASCClientTests.swift",
+          "scope": "Named fixture scenarios only; not a live ASC run or full endpoint/field coverage."
+        }
+      ],
+      "limitations": [
+        "No review-response writes."
+      ]
+    },
+    {
+      "id": "subscriptions_read",
+      "title": "Subscription market inspection",
+      "commands": [
+        "pellar subscriptions inspect"
+      ],
+      "selectors": [
+        {
+          "file": "ASCClient+Subscriptions.swift",
+          "functions": [
+            "listSubscriptionGroups",
+            "listSubscriptions",
+            "listSubscriptionIntroductoryOffers",
+            "listPlanAvailabilities",
+            "listAvailableTerritories",
+            "listSubscriptionPrices",
+            "getSubscriptionPricePoint"
+          ]
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "Read-only market, offer and pricing facts; no subscription lifecycle or price writes."
+      ]
+    },
+    {
+      "id": "analytics_reports",
+      "title": "Existing analytics reports and raw segment downloads",
+      "commands": [
+        "pellar reports requests",
+        "pellar reports",
+        "pellar reports instances",
+        "pellar reports segments"
+      ],
+      "selectors": [
+        {
+          "file": "ASCClient+AnalyticsReports.swift",
+          "functions": [
+            "listAnalyticsReportRequests",
+            "getAnalyticsReportRequest",
+            "listAnalyticsReports",
+            "getAnalyticsReport",
+            "listAnalyticsReportInstances",
+            "getAnalyticsReportInstance",
+            "listAnalyticsReportSegments",
+            "getAnalyticsReportSegment"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarASCTests/AnalyticsReportsClientTests.swift",
+          "scope": "Named fixture scenarios only; not a live ASC run or full endpoint/field coverage."
+        }
+      ],
+      "limitations": [
+        "Existing requests only; no request creation, sales or finance reports. Segment download URLs are outside this operation count."
+      ]
+    },
+    {
+      "id": "store_readiness",
+      "title": "App Store readiness and diagnostic reads",
+      "commands": [
+        "pellar app-store-versions",
+        "pellar plan",
+        "pellar run"
+      ],
+      "selectors": [
+        {
+          "file": "ASCClient+AppStoreVersions.swift",
+          "functions": [
+            "listAppStoreVersions",
+            "getAppStoreVersion",
+            "listAppStoreVersionLocalizations",
+            "getAppStoreVersionPhasedRelease"
+          ]
+        },
+        {
+          "file": "ASCClient+AppReview.swift",
+          "functions": [
+            "getAppStoreReviewDetail",
+            "listReviewSubmissions",
+            "listAppStoreReviewAttachments"
+          ]
+        },
+        {
+          "file": "ASCClient+AppInfo.swift",
+          "functions": [
+            "listAppInfos",
+            "getAgeRatingDeclaration",
+            "listTerritoryAgeRatings",
+            "listAppInfoLocalizations"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarCLITests/AppStoreDiagnosticReadTests.swift",
+          "scope": "Named fixture scenarios only; not a live ASC run or full endpoint/field coverage."
+        }
+      ],
+      "limitations": [
+        "Phased release is observe-only; no inferred legal or export-compliance declaration."
+      ]
+    },
+    {
+      "id": "store_release",
+      "title": "Store metadata, review and release execution",
+      "commands": [
+        "pellar release",
+        "pellar run"
+      ],
+      "selectors": [
+        {
+          "file": "ASCClient+AppInfo.swift",
+          "functions": [
+            "updateAppInfoLocalization"
+          ]
+        },
+        {
+          "file": "ASCClient+AppReview.swift",
+          "functions": [
+            "reserveAppStoreReviewAttachment",
+            "commitAppStoreReviewAttachment",
+            "deleteAppStoreReviewAttachment",
+            "updateAppStoreReviewDetail",
+            "resolveReviewSubmissionItem",
+            "cancelReviewSubmission",
+            "createReviewSubmission",
+            "listReviewSubmissionItems",
+            "createReviewSubmissionItem",
+            "submitReviewSubmission"
+          ]
+        },
+        {
+          "file": "ASCClient+AppStoreVersions.swift",
+          "functions": [
+            "createAppStoreVersionLocalization",
+            "updateAppStoreVersionLocalization",
+            "createAppStoreVersion",
+            "bindAppStoreVersionBuild",
+            "updateAppStoreVersionReleaseType",
+            "requestAppStoreVersionRelease"
+          ]
+        },
+        {
+          "file": "ASCClient+Builds.swift",
+          "functions": [
+            "setBuildExportCompliance"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/AppStoreReleaseAdapterTests.swift",
+          "scope": "Named fixture scenarios only; not a live ASC run or full endpoint/field coverage."
+        }
+      ],
+      "limitations": [
+        "Only actions represented by the sealed release plan; review, rejection recovery and customer-visible release remain separate decisions."
+      ]
+    },
+    {
+      "id": "legacy_screenshots",
+      "title": "Version screenshot reads and synchronization",
+      "commands": [
+        "pellar app-store-versions screenshots",
+        "pellar run"
+      ],
+      "selectors": [
+        {
+          "file": "ASCClient+Screenshots.swift",
+          "functions": [
+            "listAppScreenshotSets",
+            "listAppScreenshots",
+            "createAppScreenshotSet",
+            "reserveAppScreenshot",
+            "commitAppScreenshot",
+            "deleteAppScreenshot",
+            "getAppScreenshot",
+            "listAppPreviewSets",
+            "listAppPreviews"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/AppStoreScreenshotSyncTests.swift",
+          "scope": "Named fixture scenarios only; not a live ASC run or full endpoint/field coverage."
+        }
+      ],
+      "limitations": [
+        "Preview reads do not imply the legacy preview upload flow; new media uses the independent Asset Library lane."
+      ]
+    },
+    {
+      "id": "asset_library",
+      "title": "Asset Library media, placement and removal",
+      "commands": [
+        "pellar asset-library"
+      ],
+      "selectors": [
+        {
+          "file": "ASCAssetLibrary.swift"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/AssetLibraryExecutionTests.swift",
+          "scope": "Named fixture scenarios only; not a live ASC run or full endpoint/field coverage."
+        },
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/AssetLibraryRemovalExecutionTests.swift",
+          "scope": "Named fixture scenarios only; not a live ASC run or full endpoint/field coverage."
+        }
+      ],
+      "limitations": [
+        "Exact supported image/video targets only; independent action grants. Shared-media deletion needs zero-placement evidence. No automatic replay of unresolved writes."
+      ]
+    },
+    {
+      "id": "product_pages",
+      "title": "Custom pages, optimization experiments and standalone asset review",
+      "commands": [
+        "pellar product-pages",
+        "pellar custom-product-pages",
+        "pellar experiments",
+        "pellar asset-library review-prepare",
+        "pellar asset-library review-status"
+      ],
+      "selectors": [
+        {
+          "file": "ASCProductPages.swift"
+        },
+        {
+          "file": "ASCPPOIcon.swift"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/ProductPageExecutionTests.swift",
+          "scope": "Named fixture scenarios only; not a live ASC run or full endpoint/field coverage."
+        },
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/PPOIconExecutionTests.swift",
+          "scope": "Named injected-transport fixtures only, including exact targets and unknown-result observation; not a live ASC run, complete endpoint/field coverage or customer visibility."
+        }
+      ],
+      "limitations": [
+        "Experiment start is supported; stop is blocked pending verified semantics. A shared PATCH endpoint does not mean every attribute/state is supported.",
+        "Standalone asset review supports only processed, unplaced assets on an app with a live version; approval is not storefront publication. Direct live-version creative replacement is not integrated.",
+        "Exact draft treatment icon selection is integrated. Missing or incomplete published-build icon evidence remains notValidated; neither configuration readback nor promotion proves customer visibility."
+      ]
+    },
+    {
+      "id": "availability",
+      "title": "Territory and availability reads",
+      "commands": [
+        "pellar territories",
+        "pellar apps availability",
+        "pellar apps availability-preflight"
+      ],
+      "selectors": [
+        {
+          "file": "ASCAppAvailability.swift"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarASCTests/ASCAppReadinessTests.swift",
+          "scope": "Named fixture scenarios only; not a live ASC run or full endpoint/field coverage."
+        }
+      ],
+      "limitations": [
+        "Read-only; no app pricing or availability mutation."
+      ]
+    },
+    {
+      "id": "performance",
+      "title": "App performance overview",
+      "commands": [
+        "pellar apps performance"
+      ],
+      "selectors": [
+        {
+          "file": "ASCPerformanceOverview.swift"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarASCTests/ASCAppReadinessTests.swift",
+          "scope": "Named fixture scenarios only; not a live ASC run or full endpoint/field coverage."
+        }
+      ],
+      "limitations": [
+        "Overview only; not the entire performance/diagnostic API family."
+      ]
+    },
+    {
+      "id": "sandbox_read",
+      "title": "Sandbox tester reads",
+      "commands": [
+        "pellar sandbox-testers"
+      ],
+      "selectors": [
+        {
+          "file": "ASCClient+SandboxTesters.swift",
+          "functions": [
+            "listSandboxTesters"
+          ]
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "Read-only; tester creation, removal and purchase-history clearing are not integrated."
+      ]
+    },
+    {
+      "id": "phased_release",
+      "title": "Independent guarded phased rollout actions",
+      "selectors": [
+        {
+          "file": "PhasedReleasePolicy.swift",
+          "functions": [
+            "operationInput"
+          ]
+        }
+      ],
+      "commands": [
+        "pellar phased-releases prepare",
+        "pellar api plan",
+        "pellar api run"
+      ],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/PhasedMutationDispatchTests.swift",
+          "operationIDs": [
+            "appStoreVersionPhasedReleases_createInstance",
+            "appStoreVersionPhasedReleases_updateInstance",
+            "appStoreVersionPhasedReleases_deleteInstance"
+          ],
+          "scope": "Five supported phased actions pass fixed current-policy and exact published-binary guards, then dispatch the three exact POST/PATCH/DELETE operations once through fake transport and the real local journal engine. No live account, no initial public release or optional/ambiguous transition coverage.",
+          "observedAt": "2026-10-26",
+          "toolRevision": "pre-release synthetic verification"
+        }
+      ],
+      "limitations": [
+        "Supports explicit inactive configuration/cancellation only in PREPARE_FOR_SUBMISSION; pause/resume/complete only on the same already-public VALID, unexpired APP_STORE_ELIGIBLE binary.",
+        "Requires current enabled registry policy and another same-platform prior public-release witness; never permits initial public release or ambiguous/null/reset/restart transitions.",
+        "Uses independent exact API context/grant and single-dispatch journal. Apple pause budget units are not inferred. No real-account verification."
+      ]
+    },
+    {
+      "id": "protected_api_operations",
+      "title": "Fixed protected TestFlight, version drafts and App Clip operations",
+      "commands": [
+        "pellar app-store-versions prepare-draft",
+        "pellar api plan prepare",
+        "pellar api plan show",
+        "pellar api run"
+      ],
+      "selectors": [
+        {
+          "file": "ProtectedAPIExecution.swift",
+          "functions": [
+            "prepare"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
+          "operationIDs": [
+            "betaGroups_betaTesters_createToManyRelationship",
+            "betaTesters_betaGroups_createToManyRelationship",
+            "betaTesters_builds_createToManyRelationship",
+            "builds_betaGroups_createToManyRelationship",
+            "builds_individualTesters_createToManyRelationship",
+            "appStoreVersions_deleteInstance",
+            "buildUploads_deleteInstance",
+            "reviewSubmissionItems_deleteInstance",
+            "appStoreVersionExperimentsV2_deleteInstance",
+            "appStoreVersions_appClipDefaultExperience_updateToOneRelationship",
+            "appClipDefaultExperiences_releaseWithAppStoreVersion_updateToOneRelationship",
+            "appStoreVersions_createInstance"
+          ],
+          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
+          "observedAt": "2026-11-17",
+          "toolRevision": "pre-release synthetic verification",
+          "sourceSHA256": "9bc1c2b264860657911020e09030182e3ed7e6583291f07b03854e53d91d1e14"
+        }
+      ],
+      "limitations": [
+        "One exact independently authorized operation; fresh current registry, app ownership and resource witnesses are required at apply. See Skills/pellar/references/official-api.md; synthetic availability is not production verification."
+      ]
+    },
+    {
+      "id": "retention_messaging",
+      "title": "ASC retention message configuration and content-bound review",
+      "commands": [
+        "pellar retention-messages",
+        "pellar api plan",
+        "pellar api run",
+        "pellar asset-library",
+        "pellar product-pages run"
+      ],
+      "selectors": [
+        {
+          "file": "ASCRetentionMessages.swift"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/RetentionMessageWorkflowTests.swift",
+          "operationIDs": [
+            "retentionMessageVersions_getInstance",
+            "apps_retentionMessages_getToManyRelated",
+            "retentionMessageVersions_localizations_getToManyRelated",
+            "retentionMessages_subscriptions_getToManyRelated",
+            "subscriptions_retentionMessageOffers_getToManyRelated",
+            "retentionOffers_getInstance",
+            "retentionOffers_prices_getToManyRelated",
+            "reviewSubmissions_createInstance",
+            "reviewSubmissionItems_createInstance",
+            "reviewSubmissions_updateInstance",
+            "retentionMessages_createInstance",
+            "retentionMessageVersions_createInstance",
+            "retentionMessageLocalizations_createInstance",
+            "subscriptions_retentionMessage_updateToOneRelationship"
+          ],
+          "scope": "Content-bound review, ownership/copy/price drift, exact-item isolation, explicit known-draft adoption and lost-response non-replay through injected transport. No live Apple access or customer display validation.",
+          "observedAt": "2026-11-14"
+        }
+      ],
+      "limitations": [
+        "Configuration mutations reuse separately granted exact API plans; images reuse Asset Library. Schema construction is not live workflow verification. Real-time server decisioning and customer cancellation display remain outside this ASC workflow.",
+        "New priced-offer creation is blocked by the locked RetentionOfferPriceInlineCreate schema, which has no territory/price-point fields. Reuse existing fully configured offers or explain the ASC website creation/pricing handoff; never invent fields."
+      ],
+      "operationIDs": [
+        "retentionMessageLocalizations_createInstance",
+        "retentionMessageLocalizations_getInstance",
+        "retentionMessageLocalizations_updateInstance",
+        "retentionMessageLocalizations_deleteInstance",
+        "retentionMessageVersions_createInstance",
+        "retentionMessageVersions_getInstance",
+        "retentionMessages_createInstance",
+        "retentionMessages_getInstance",
+        "retentionMessages_deleteInstance",
+        "retentionOffers_getInstance",
+        "retentionOffers_updateInstance",
+        "retentionOffers_deleteInstance",
+        "apps_retentionMessages_getToManyRelationship",
+        "apps_retentionMessages_getToManyRelated",
+        "retentionMessageVersions_localizations_getToManyRelationship",
+        "retentionMessageVersions_localizations_getToManyRelated",
+        "retentionMessageVersions_placement_getToOneRelationship",
+        "retentionMessageVersions_placement_getToOneRelated",
+        "retentionMessages_subscriptions_getToManyRelationship",
+        "retentionMessages_subscriptions_getToManyRelated",
+        "retentionMessages_versions_getToManyRelationship",
+        "retentionMessages_versions_getToManyRelated",
+        "retentionOffers_prices_getToManyRelationship",
+        "retentionOffers_prices_getToManyRelated",
+        "subscriptions_retentionMessage_getToOneRelationship",
+        "subscriptions_retentionMessage_updateToOneRelationship",
+        "subscriptions_retentionMessage_getToOneRelated",
+        "subscriptions_retentionMessageOffers_getToManyRelationship",
+        "subscriptions_retentionMessageOffers_createToManyRelationship",
+        "subscriptions_retentionMessageOffers_deleteToManyRelationship",
+        "subscriptions_retentionMessageOffers_getToManyRelated",
+        "subscriptions_retentionOffers_getToManyRelationship",
+        "subscriptions_retentionOffers_getToManyRelated",
+        "reviewSubmissions_createInstance",
+        "reviewSubmissionItems_createInstance",
+        "reviewSubmissions_updateInstance"
+      ]
+    },
+    {
+      "id": "product_review",
+      "title": "Subsequent product version review and review screenshots",
+      "commands": [
+        "pellar product-review"
+      ],
+      "operationIDs": [
+        "apps_appStoreVersions_getToManyRelated",
+        "apps_getInstance",
+        "apps_inAppPurchasesV2_getToManyRelated",
+        "apps_subscriptionGroups_getToManyRelated",
+        "inAppPurchaseAppStoreReviewScreenshots_createInstance",
+        "inAppPurchaseAppStoreReviewScreenshots_getInstance",
+        "inAppPurchaseAppStoreReviewScreenshots_updateInstance",
+        "inAppPurchaseAvailabilities_availableTerritories_getToManyRelated",
+        "inAppPurchaseLocalizationsV2_createInstance",
+        "inAppPurchaseLocalizationsV2_updateInstance",
+        "inAppPurchasePriceSchedules_automaticPrices_getToManyRelated",
+        "inAppPurchasePriceSchedules_manualPrices_getToManyRelated",
+        "inAppPurchaseVersions_createInstance",
+        "inAppPurchaseVersions_getInstance",
+        "inAppPurchaseVersions_images_getToManyRelated",
+        "inAppPurchaseVersions_localizations_getToManyRelated",
+        "inAppPurchasesV2_appStoreReviewScreenshot_getToOneRelated",
+        "inAppPurchasesV2_getInstance",
+        "inAppPurchasesV2_iapPriceSchedule_getToOneRelated",
+        "inAppPurchasesV2_inAppPurchaseAvailability_getToOneRelated",
+        "inAppPurchasesV2_versions_getToManyRelated",
+        "reviewSubmissionItems_createInstance",
+        "reviewSubmissions_createInstance",
+        "reviewSubmissions_getInstance",
+        "reviewSubmissions_items_getToManyRelated",
+        "reviewSubmissions_updateInstance",
+        "subscriptionAppStoreReviewScreenshots_createInstance",
+        "subscriptionAppStoreReviewScreenshots_getInstance",
+        "subscriptionAppStoreReviewScreenshots_updateInstance",
+        "subscriptionAvailabilities_availableTerritories_getToManyRelated",
+        "subscriptionGroupLocalizationsV2_createInstance",
+        "subscriptionGroupLocalizationsV2_updateInstance",
+        "subscriptionGroupVersions_createInstance",
+        "subscriptionGroupVersions_getInstance",
+        "subscriptionGroupVersions_localizations_getToManyRelated",
+        "subscriptionGroups_getInstance",
+        "subscriptionGroups_subscriptions_getToManyRelated",
+        "subscriptionGroups_versions_getToManyRelated",
+        "subscriptionLocalizationsV2_createInstance",
+        "subscriptionLocalizationsV2_updateInstance",
+        "subscriptionVersions_createInstance",
+        "subscriptionVersions_getInstance",
+        "subscriptionVersions_images_getToManyRelated",
+        "subscriptionVersions_localizations_getToManyRelated",
+        "subscriptions_appStoreReviewScreenshot_getToOneRelated",
+        "subscriptions_getInstance",
+        "subscriptions_prices_getToManyRelated",
+        "subscriptions_subscriptionAvailability_getToOneRelated",
+        "subscriptions_versions_getToManyRelated"
+      ],
+      "selectors": [],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarASCTests/ASCProductReviewTests.swift",
+          "scope": "Named injected-transport fixtures only, including exact targets and unknown-result observation; not a live ASC run, complete endpoint/field coverage or customer visibility."
+        },
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/ProductReviewWorkflowTests.swift",
+          "scope": "Named injected-transport fixtures only, including exact targets and unknown-result observation; not a live ASC run, complete endpoint/field coverage or customer visibility."
+        },
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/ProductReviewScreenshotTests.swift",
+          "scope": "Named injected-transport fixtures only, including exact targets and unknown-result observation; not a live ASC run, complete endpoint/field coverage or customer visibility."
+        }
+      ],
+      "limitations": [
+        "Subsequent versions only with readable prior approval evidence; first-type joint binary API workflow is unconfirmed. Exact product/group targets and independent screenshot/review grants.",
+        "Unknown writes are observed, never replayed through a new plan. Fully known draft adoption requires a new exact plan and grant.",
+        "Screenshot upload supports new required material; existing-image replacement/deletion and unsafe partial-transfer replay are not integrated. Approval and sale visibility remain separate."
+      ]
+    },
+    {
+      "id": "ppo_promotion",
+      "title": "Exact non-running PPO treatment media promotion",
+      "commands": [
+        "pellar ppo-promotions",
+        "pellar api plan",
+        "pellar api run"
+      ],
+      "operationIDs": [
+        "appPreviewSets_appPreviews_getToManyRelated",
+        "appPreviewSets_getInstance",
+        "appScreenshotSets_appScreenshots_getToManyRelated",
+        "appScreenshotSets_getInstance",
+        "appStoreVersionExperimentTreatmentLocalizations_appPreviewSets_getToManyRelated",
+        "appStoreVersionExperimentTreatmentLocalizations_appScreenshotSets_getToManyRelated",
+        "appStoreVersionLocalizations_appPreviewSets_getToManyRelated",
+        "appStoreVersionLocalizations_appScreenshotSets_getToManyRelated",
+        "appStoreVersionPromotions_createInstance",
+        "appStoreVersions_appStoreVersionLocalizations_getToManyRelated"
+      ],
+      "selectors": [],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/PPOPromotionExecutionTests.swift",
+          "scope": "Named injected-transport fixtures only, including exact targets and unknown-result observation; not a live ASC run, complete endpoint/field coverage or customer visibility."
+        }
+      ],
+      "limitations": [
+        "Only exact non-running experiments and complete before/after media coverage; automatic stop and winner selection are outside scope.",
+        "Irreversible media promotion does not replace the default binary icon; HTTP success, business readback, original-run attribution and customer visibility are separate."
+      ]
+    }
+  ],
+  "productionVerifications": [],
+  "historicalEvidence": [],
+  "operationSources": [
+    {
+      "operationIDs": [
+        "appStoreVersionPhasedReleases_createInstance",
+        "appStoreVersionPhasedReleases_updateInstance",
+        "appStoreVersionPhasedReleases_deleteInstance"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarCore/PhasedReleasePolicy.swift",
+          "function": "operationInput"
+        },
+        {
+          "file": "Sources/PellarExecution/PhasedReleaseExecution.swift",
+          "function": "validate"
+        },
+        {
+          "file": "Sources/PellarExecution/OfficialAPIMutationExecution.swift",
+          "function": "apply"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "betaGroups_betaTesters_createToManyRelationship",
+        "betaTesters_betaGroups_createToManyRelationship",
+        "betaTesters_builds_createToManyRelationship",
+        "builds_betaGroups_createToManyRelationship",
+        "builds_individualTesters_createToManyRelationship",
+        "appStoreVersions_deleteInstance",
+        "buildUploads_deleteInstance",
+        "reviewSubmissionItems_deleteInstance",
+        "appStoreVersionExperimentsV2_deleteInstance",
+        "appStoreVersions_appClipDefaultExperience_updateToOneRelationship",
+        "appClipDefaultExperiences_releaseWithAppStoreVersion_updateToOneRelationship",
+        "appStoreVersions_createInstance"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarExecution/ProtectedAPIExecution.swift",
+          "function": "prepare"
+        },
+        {
+          "file": "Sources/PellarCLI/ProtectedAPICommands.swift",
+          "function": "run"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "retentionMessageLocalizations_getInstance",
+        "retentionMessageVersions_getInstance",
+        "retentionMessages_getInstance",
+        "retentionOffers_getInstance",
+        "apps_retentionMessages_getToManyRelationship",
+        "apps_retentionMessages_getToManyRelated",
+        "retentionMessageVersions_localizations_getToManyRelationship",
+        "retentionMessageVersions_localizations_getToManyRelated",
+        "retentionMessageVersions_placement_getToOneRelationship",
+        "retentionMessageVersions_placement_getToOneRelated",
+        "retentionMessages_subscriptions_getToManyRelationship",
+        "retentionMessages_subscriptions_getToManyRelated",
+        "retentionMessages_versions_getToManyRelationship",
+        "retentionMessages_versions_getToManyRelated",
+        "retentionOffers_prices_getToManyRelationship",
+        "retentionOffers_prices_getToManyRelated",
+        "subscriptions_retentionMessage_getToOneRelationship",
+        "subscriptions_retentionMessage_getToOneRelated",
+        "subscriptions_retentionMessageOffers_getToManyRelationship",
+        "subscriptions_retentionMessageOffers_getToManyRelated",
+        "subscriptions_retentionOffers_getToManyRelationship",
+        "subscriptions_retentionOffers_getToManyRelated"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarASC/OfficialAPIReadClient.swift",
+          "function": "read"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "retentionMessageLocalizations_createInstance",
+        "retentionMessageLocalizations_updateInstance",
+        "retentionMessageLocalizations_deleteInstance",
+        "retentionMessageVersions_createInstance",
+        "retentionMessages_createInstance",
+        "retentionMessages_deleteInstance",
+        "retentionOffers_updateInstance",
+        "retentionOffers_deleteInstance",
+        "subscriptions_retentionMessage_updateToOneRelationship",
+        "subscriptions_retentionMessageOffers_createToManyRelationship",
+        "subscriptions_retentionMessageOffers_deleteToManyRelationship"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarExecution/OfficialAPIMutationExecution.swift",
+          "function": "apply"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "inAppPurchasesV2_getInstance",
+        "subscriptions_getInstance",
+        "subscriptionGroups_getInstance"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarASC/ASCProductReview.swift",
+          "function": "productReviewParent"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "inAppPurchasesV2_versions_getToManyRelated",
+        "subscriptions_versions_getToManyRelated",
+        "subscriptionGroups_versions_getToManyRelated"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarASC/ASCProductReview.swift",
+          "function": "productReviewVersions"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "inAppPurchaseVersions_getInstance",
+        "subscriptionVersions_getInstance",
+        "subscriptionGroupVersions_getInstance"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarASC/ASCProductReview.swift",
+          "function": "productReviewVersion"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "inAppPurchaseVersions_localizations_getToManyRelated",
+        "subscriptionVersions_localizations_getToManyRelated",
+        "subscriptionGroupVersions_localizations_getToManyRelated"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarASC/ASCProductReview.swift",
+          "function": "productReviewLocalizations"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "inAppPurchaseVersions_images_getToManyRelated",
+        "subscriptionVersions_images_getToManyRelated"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarASC/ASCProductReview.swift",
+          "function": "productReviewImages"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "inAppPurchasesV2_appStoreReviewScreenshot_getToOneRelated",
+        "subscriptions_appStoreReviewScreenshot_getToOneRelated"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarASC/ASCProductReview.swift",
+          "function": "productReviewScreenshot"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "inAppPurchaseAppStoreReviewScreenshots_getInstance",
+        "subscriptionAppStoreReviewScreenshots_getInstance"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarASC/ASCProductReview.swift",
+          "function": "productReviewScreenshotByID"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "inAppPurchaseAppStoreReviewScreenshots_createInstance",
+        "subscriptionAppStoreReviewScreenshots_createInstance"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarASC/ASCProductReview.swift",
+          "function": "reserveProductReviewScreenshot"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "inAppPurchaseAppStoreReviewScreenshots_updateInstance",
+        "subscriptionAppStoreReviewScreenshots_updateInstance"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarASC/ASCProductReview.swift",
+          "function": "commitProductReviewScreenshot"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "apps_appStoreVersions_getToManyRelated"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarASC/ASCProductReview.swift",
+          "function": "productReviewAppVersions"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "subscriptions_prices_getToManyRelated",
+        "subscriptions_subscriptionAvailability_getToOneRelated",
+        "subscriptionAvailabilities_availableTerritories_getToManyRelated",
+        "inAppPurchasesV2_iapPriceSchedule_getToOneRelated",
+        "inAppPurchasePriceSchedules_manualPrices_getToManyRelated",
+        "inAppPurchasePriceSchedules_automaticPrices_getToManyRelated",
+        "inAppPurchasesV2_inAppPurchaseAvailability_getToOneRelated",
+        "inAppPurchaseAvailabilities_availableTerritories_getToManyRelated"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarASC/ASCProductReview.swift",
+          "function": "productReviewPriceFacts"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "reviewSubmissions_items_getToManyRelated"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarASC/ASCProductReview.swift",
+          "function": "productReviewItems"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "reviewSubmissionItems_createInstance"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarASC/ASCProductReview.swift",
+          "function": "createProductReviewItem"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "apps_inAppPurchasesV2_getToManyRelated",
+        "apps_subscriptionGroups_getToManyRelated",
+        "subscriptionGroups_subscriptions_getToManyRelated"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarExecution/ProductReviewWorkflow.swift",
+          "function": "ownedParents"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "appStoreVersions_appStoreVersionLocalizations_getToManyRelated"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarASC/ASCPPOPromotion.swift",
+          "function": "promotionVersionLocalizations"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "appStoreVersionExperimentTreatmentLocalizations_appPreviewSets_getToManyRelated",
+        "appStoreVersionExperimentTreatmentLocalizations_appScreenshotSets_getToManyRelated",
+        "appStoreVersionLocalizations_appPreviewSets_getToManyRelated",
+        "appStoreVersionLocalizations_appScreenshotSets_getToManyRelated"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarASC/ASCPPOPromotion.swift",
+          "function": "promotionLegacySets"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "appPreviewSets_appPreviews_getToManyRelated",
+        "appScreenshotSets_appScreenshots_getToManyRelated"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarASC/ASCPPOPromotion.swift",
+          "function": "promotionLegacyMedia"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "appPreviewSets_getInstance",
+        "appScreenshotSets_getInstance"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarASC/ASCPPOPromotion.swift",
+          "function": "promotionLegacyOrder"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "appStoreVersionPromotions_createInstance"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarCore/PPOPromotionSnapshot.swift",
+          "function": "operationInput"
+        },
+        {
+          "file": "Sources/PellarExecution/PPOPromotionExecution.swift",
+          "function": "validate"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "inAppPurchaseLocalizationsV2_createInstance",
+        "inAppPurchaseLocalizationsV2_updateInstance",
+        "inAppPurchaseVersions_createInstance",
+        "subscriptionGroupLocalizationsV2_createInstance",
+        "subscriptionGroupLocalizationsV2_updateInstance",
+        "subscriptionGroupVersions_createInstance",
+        "subscriptionLocalizationsV2_createInstance",
+        "subscriptionLocalizationsV2_updateInstance",
+        "subscriptionVersions_createInstance"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarCLI/ProductReviewCommands.swift",
+          "function": "prepareMetadata"
+        }
+      ]
+    }
+  ],
+  "operationLimitations": {
+    "betaGroups_betaTesters_createToManyRelationship": [
+      "Internal membership requires an exact current ASC team user, an eligible role and app access; aliases, missing roles or unavailable Users API access fail closed. Current group builds must be proven eligible. No implicit user creation or team-role changes."
+    ],
+    "betaTesters_betaGroups_createToManyRelationship": [
+      "One audience per operation. Internal enrollment requires an exact current team-user/role/app-access proof. No inline group creation or silent audience selection."
+    ],
+    "betaTesters_builds_createToManyRelationship": [
+      "Existing testers and VALID, unexpired, APP_STORE_ELIGIBLE builds with positive external testing state only; internal-only binaries require internal groups. No Beta Review submission or upload."
+    ],
+    "builds_individualTesters_createToManyRelationship": [
+      "Existing testers and an externally eligible VALID, unexpired build only. This does not prove invitation acceptance, device installation or crash stability."
+    ],
+    "builds_betaGroups_createToManyRelationship": [
+      "Manual build assignment through the App Store Connect API is supported for external TestFlight groups."
+    ],
+    "appStoreVersions_deleteInstance": [
+      "Only an empty PREPARE_FOR_SUBMISSION version with explicit empty build/localization/review/App Clip/phase/experiment/package relationship proofs. Populated, approved, released, missing-proof and cascade-dependent deletions remain closed; public docs do not establish safe cascades."
+    ],
+    "buildUploads_deleteInstance": [
+      "Only an app-owned AWAITING_UPLOAD reservation with no uploaded date, associated build, asset files or upload files. PROCESSING, FAILED, COMPLETE and populated reservations remain closed until cancellation/cascade semantics are established."
+    ],
+    "reviewSubmissionItems_deleteInstance": [
+      "Requires --parent-id. Only the exact READY_FOR_REVIEW item in a never-submitted READY_FOR_REVIEW parent on the registered app. Active withdrawal uses the separately authorized native review-cancellation workflow."
+    ],
+    "appStoreVersionExperimentsV2_deleteInstance": [
+      "Only PREPARE_FOR_SUBMISSION with no start/end date and zero treatments. Running/reviewed experiments, populated cascades and irreversible stop remain closed pending first-party semantic evidence and controlled validation."
+    ],
+    "appStoreVersions_appClipDefaultExperience_updateToOneRelationship": [
+      "Only attach an unassigned experience from the same app to a PREPARE_FOR_SUBMISSION version with no build and no existing experience. Replacement, clearing, reassignment and post-seal changes remain closed. Readiness now binds the experience ID."
+    ],
+    "appClipDefaultExperiences_releaseWithAppStoreVersion_updateToOneRelationship": [
+      "Same fixed guard as the version-side binding route. The reverse endpoint and inline create/update cannot bypass it; explicit null clearing remains closed."
+    ],
+    "appStoreVersionExperiments_createInstance": [
+      "Deprecated official endpoint excluded from new integration. Use current v2 experiments or modern review submissions; this is not an assertion that Apple has removed the endpoint."
+    ],
+    "appStoreVersionExperiments_deleteInstance": [
+      "Deprecated official endpoint excluded from new integration. Use current v2 experiments or modern review submissions; this is not an assertion that Apple has removed the endpoint."
+    ],
+    "appStoreVersionExperiments_updateInstance": [
+      "Deprecated official endpoint excluded from new integration. Use current v2 experiments or modern review submissions; this is not an assertion that Apple has removed the endpoint."
+    ],
+    "appStoreVersionSubmissions_deleteInstance": [
+      "Deprecated official endpoint excluded from new integration. Use current v2 experiments or modern review submissions; this is not an assertion that Apple has removed the endpoint."
+    ],
+    "inAppPurchaseSubmissions_createInstance": [
+      "Legacy submission execution remains protected. Current Apple guidance routes new integrations through product versions and review submissions; use product-review for its supported subsequent-product scope."
+    ],
+    "subscriptionSubmissions_createInstance": [
+      "Legacy submission execution remains protected. Current Apple guidance routes new integrations through product versions and review submissions; use product-review for its supported subsequent-product scope."
+    ],
+    "subscriptionGroupSubmissions_createInstance": [
+      "Legacy submission execution remains protected. Current Apple guidance routes new integrations through product versions and review submissions; use product-review for its supported subsequent-product scope."
+    ],
+    "appStoreVersionPromotions_createInstance": [
+      "Protected native ppo-promotions preparation only; exact non-running experiment, treatment, target version, media effects and project policy are sealed. Generic execution remains unavailable."
+    ],
+    "gameCenterAchievementReleases_createInstance": [
+      "Protected deprecated Game Center release/unrelease: no native exact component/app, lifecycle and release consent gate is integrated. Excluded from new execution, including through raw exact grants. See Skills/pellar/references/official-api.md."
+    ],
+    "gameCenterAchievementReleases_deleteInstance": [
+      "Protected deprecated Game Center release/unrelease: no native exact component/app, lifecycle and release consent gate is integrated. Excluded from new execution, including through raw exact grants. See Skills/pellar/references/official-api.md."
+    ],
+    "gameCenterLeaderboardReleases_createInstance": [
+      "Protected deprecated Game Center release/unrelease: no native exact component/app, lifecycle and release consent gate is integrated. Excluded from new execution, including through raw exact grants. See Skills/pellar/references/official-api.md."
+    ],
+    "gameCenterLeaderboardReleases_deleteInstance": [
+      "Protected deprecated Game Center release/unrelease: no native exact component/app, lifecycle and release consent gate is integrated. Excluded from new execution, including through raw exact grants. See Skills/pellar/references/official-api.md."
+    ],
+    "gameCenterLeaderboardSetReleases_createInstance": [
+      "Protected deprecated Game Center release/unrelease: no native exact component/app, lifecycle and release consent gate is integrated. Excluded from new execution, including through raw exact grants. See Skills/pellar/references/official-api.md."
+    ],
+    "gameCenterLeaderboardSetReleases_deleteInstance": [
+      "Protected deprecated Game Center release/unrelease: no native exact component/app, lifecycle and release consent gate is integrated. Excluded from new execution, including through raw exact grants. See Skills/pellar/references/official-api.md."
+    ],
+    "gameCenterActivityVersionReleases_createInstance": [
+      "Protected deprecated Game Center release/unrelease: no native exact component/app, lifecycle and release consent gate is integrated. Excluded from new execution, including through raw exact grants. See Skills/pellar/references/official-api.md."
+    ],
+    "gameCenterActivityVersionReleases_deleteInstance": [
+      "Protected deprecated Game Center release/unrelease: no native exact component/app, lifecycle and release consent gate is integrated. Excluded from new execution, including through raw exact grants. See Skills/pellar/references/official-api.md."
+    ],
+    "gameCenterChallengeVersionReleases_createInstance": [
+      "Protected deprecated Game Center release/unrelease: no native exact component/app, lifecycle and release consent gate is integrated. Excluded from new execution, including through raw exact grants. See Skills/pellar/references/official-api.md."
+    ],
+    "gameCenterChallengeVersionReleases_deleteInstance": [
+      "Protected deprecated Game Center release/unrelease: no native exact component/app, lifecycle and release consent gate is integrated. Excluded from new execution, including through raw exact grants. See Skills/pellar/references/official-api.md."
+    ],
+    "appStoreVersions_createInstance": [
+      "Independent draft creation accepts only explicit versionString/platform and the registered app relationship. No source version allocation, build requirement/binding, inline metadata, release scheduling or review submission. Current policy, exact bundle and complete platform version history are re-read before durable intent; existing drafts are identified without another POST and unknown dispatches are observe-only."
+    ],
+    "retentionOffers_createInstance": [
+      "Locked Apple 4.6 RetentionOfferPriceInlineCreate exposes only type/id; new territory/price-point configuration has no supported request shape. See retention-messages guide for existing-offer reuse or explicit ASC handoff."
+    ]
+  }
+}

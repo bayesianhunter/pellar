@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "pellar/1.0.0",
+  "createdAt": "2026-08-08T00:00:00Z",
+  "app": {
+    "id": "6400000001",
+    "bundleIdentifier": "com.example.PellarSample"
+  },
+  "release": {
+    "marketingVersion": "1.8.0",
+    "build": "12"
+  },
+  "build": {
+    "scheme": "PellarSample",
+    "configuration": "Release"
+  },
+  "archive": {
+    "path": "/tmp/PellarSample-1.8.0-12.xcarchive"
+  },
+  "export": {
+    "optionsPath": "/tmp/ExportOptions.plist"
+  },
+  "source": {
+    "repository": {"host": "github.com", "path": "example-owner/sample"},
+    "commit": "0123456789abcdef0123456789abcdef01234567",
+    "dirty": false,
+    "dirtyPolicy": "require_clean"
+  },
+  "artifact": {
+    "path": "/tmp/pellar-export/PellarSample-1.8.0-12.ipa",
+    "sourceCommit": "0123456789abcdef0123456789abcdef01234567",
+    "bundleIdentifier": "com.example.PellarSample",
+    "marketingVersion": "1.8.0",
+    "build": "12"
+  },
+  "testFlight": {
+    "groups": [
+      {"id": "internal-beta", "audience": "internal", "distribution": "automatic"}
+    ],
+    "betaReviewIntent": "submit",
+    "reviewNotes": "Test the release candidate.",
+    "reviewContact": {
+      "firstName": "Sample",
+      "lastName": "Team",
+      "email": "release@example.com",
+      "phone": "+1-555-0100"
+    },
+    "whatToTest": [
+      {"locale": "en-US", "text": "Test the release candidate."}
+    ],
+    "reviewAccess": {
+      "demoAccountRequired": false
+    }
+  },
+  "appStore": {
+    "submission": "none",
+    "platform": "IOS",
+    "releasePolicy": "manual",
+    "phasedRelease": "disabled",
+    "readiness": {
+      "requiredLocales": [],
+      "screenshotsRequired": true,
+      "appPreviewsRequired": false,
+      "reviewDetailRequired": true,
+      "manualGates": [
+        "agreements_tax_and_banking",
+        "content_rights",
+        "final_storefront_preview",
+        "first_production_submission"
+      ]
+    }
+  }
+}

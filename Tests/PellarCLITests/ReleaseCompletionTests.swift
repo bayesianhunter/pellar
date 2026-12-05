@@ -1,0 +1,252 @@
+import Foundation
+import Testing
+@testable import PellarCore
+import PellarExecution
+@testable import PellarCLI
+
+@Suite("Milestone release completion")
+struct ReleaseCompletionTests {
+    static func task(permission: ReleaseFollowUpPolicy.Permission = .act,
+                     repository: RepositoryIdentity = try! RepositoryIdentity(host: "github.com", path: "example/sample")) -> ReleaseAgentTask {
+        .init(kind: "release_milestone", milestone: .released, channel: "app-store", project: "sample", repository: repository, rules: nil,
+              app: .init(id: "123", bundleIdentifier: "com.example.sample"), marketingVersion: "99.0", build: "1",
+              sourceCommit: ReleaseTagSafetyTests.commit, planHash: ReleaseTagSafetyTests.hash, runID: ReleaseTagSafetyTests.runB,
+              promotion: nil, occurredAt: "2026-01-01T00:00:00Z", appleTimestamp: nil, appleTimestampSource: "not_exposed_by_asc",
+              releaseAuthority: "pellar_release_grant", followUp: .init(permission: permission, reason: "project_policy", tagPolicy: true), stepID: "release", eventSequence: 1)
+    }
+    @Test("a GitLab repository cannot generate GitHub Release commands")
+    func nonGitHubReleaseIsBlocked() throws {
+        let task = Self.task(repository: try RepositoryIdentity(host: "gitlab.example.com", path: "group/mobile/app"))
+        let result = GitHubReleasePlanner.plan(task: task, policy: .init(githubRelease: .publish), tag: try Self.tag(), releases: [])
+        #expect(result.status == "blocked" && result.commands.isEmpty)
+        let disabled = GitHubReleasePlanner.plan(task: task, policy: .init(githubRelease: .disabled), tag: try Self.tag(), releases: [])
+        #expect(disabled.status == "not_applicable" && disabled.commands.isEmpty)
+    }
+    static func tag(done: Bool = true) throws -> ReleaseTagMilestonePlan {
+        let local = ReleaseTagSafetyTests.tag("v99.0", "v99.0")
+        return try #require(ReleaseTagPlanner.plan(subjects: [ReleaseTagSafetyTests.subject(.released)],
+            policy: ReleaseTagSafetyTests.policy,
+            facts: ReleaseTagSafetyTests.facts(done ? [local] : [], done ? [ReleaseTagSafetyTests.remote(local)] : [])).first)
+    }
+    static func release(draft: Bool = true, digest: String? = nil, asset: Bool = false) throws -> GitHubReleaseFacts {
+        let assets: [[String: Any]] = asset ? [["name": "sample.zip", "size": 3, "state": "uploaded", "digest": digest as Any? ?? NSNull()]] : []
+        return try JSONDecoder().decode(GitHubReleaseFacts.self, from: JSONSerialization.data(withJSONObject:
+            ["tag_name": "v99.0", "draft": draft, "prerelease": false, "html_url": "https://github.com/example/sample/releases/tag/v99.0", "assets": assets]))
+    }
+
+    @Test("unconfigured, disabled and unobserved are distinct; no writes are offered")
+    func policyAndObservation() throws {
+        let tag = try Self.tag(), task = Self.task()
+        let missing = GitHubReleasePlanner.plan(task: task, policy: nil, tag: tag, releases: [])
+        #expect(missing.status == "needs_decision" && missing.needsDecision && missing.commands.isEmpty)
+        let disabled = GitHubReleasePlanner.plan(task: task, policy: .init(githubRelease: .disabled), tag: tag, releases: nil)
+        #expect(disabled.status == "not_applicable" && !disabled.needsDecision)
+        let unknown = GitHubReleasePlanner.plan(task: task, policy: .init(githubRelease: .publish), tag: tag, releases: nil)
+        #expect(unknown.status == "unknown" && unknown.commands.isEmpty && !unknown.needsDecision)
+        let wait = GitHubReleasePlanner.plan(task: task, policy: .init(githubRelease: .publish), tag: try Self.tag(done: false), releases: [])
+        #expect(wait.status == "waiting_for_tag" && wait.commands.isEmpty)
+    }
+
+    @Test("publication converges through draft, assets and publish, then no-ops")
+    func phasesConverge() throws {
+        let tag = try Self.tag(), task = Self.task(), hash = String(repeating: "a", count: 64)
+        let asset = GitHubReleasePlanner.LocalAsset(path: "/tmp/sample.zip", name: "sample.zip", size: 3, sha256: hash)
+        let policy = ReleaseCompletionPolicy(githubRelease: .publish, assets: ["dist/sample.zip"])
+        let created = GitHubReleasePlanner.plan(task: task, policy: policy, tag: tag, releases: [], assets: [asset])
+        #expect(created.status == "ready" && !created.needsDecision)
+        #expect(created.commands.count == 1 && created.commands[0].contains("--verify-tag") && created.commands[0].contains("--draft"))
+        let upload = GitHubReleasePlanner.plan(task: task, policy: policy, tag: tag, releases: [try Self.release()], assets: [asset])
+        #expect(upload.commands == [["gh", "release", "upload", "v99.0", "--repo", "github.com/example/sample", "--", "/tmp/sample.zip"]])
+        #expect(!upload.commands[0].contains("--clobber"))
+        let publish = GitHubReleasePlanner.plan(task: task, policy: policy, tag: tag,
+            releases: [try Self.release(digest: "sha256:" + hash, asset: true)], assets: [asset])
+        #expect(publish.commands.count == 1 && publish.commands[0].contains("--draft=false"))
+        let done = GitHubReleasePlanner.plan(task: task, policy: policy, tag: tag,
+            releases: [try Self.release(draft: false, digest: "sha256:" + hash, asset: true)], assets: [asset])
+        #expect(done.status == "done" && done.commands.isEmpty && !done.needsDecision)
+    }
+
+    @Test("draft policy stops at a verified draft and report-only never emits writes")
+    func draftAndPermission() throws {
+        let draft = GitHubReleasePlanner.plan(task: Self.task(), policy: .init(githubRelease: .draft), tag: try Self.tag(), releases: [try Self.release()])
+        #expect(draft.status == "done" && draft.commands.isEmpty)
+        let restricted = GitHubReleasePlanner.plan(task: Self.task(permission: .reportOnly), policy: .init(githubRelease: .publish), tag: try Self.tag(), releases: [])
+        #expect(restricted.status == "report_only" && restricted.needsDecision && restricted.commands.isEmpty)
+    }
+
+    @Test("missing material, conflicting assets and missing checksum evidence block publication")
+    func conflictsBlock() throws {
+        let policy = ReleaseCompletionPolicy(githubRelease: .publish, assets: ["dist/sample.zip"])
+        let asset = GitHubReleasePlanner.LocalAsset(path: "/tmp/sample.zip", name: "sample.zip", size: 3, sha256: String(repeating: "a", count: 64))
+        for release in [try Self.release(asset: true), try Self.release(draft: false)] {
+            let item = GitHubReleasePlanner.plan(task: Self.task(), policy: policy, tag: try Self.tag(), releases: [release], assets: [asset])
+            #expect(item.status == "blocked" && item.needsDecision && item.commands.isEmpty)
+        }
+        let absent = GitHubReleasePlanner.plan(task: Self.task(), policy: policy, tag: try Self.tag(), releases: [])
+        #expect(absent.status == "blocked" && absent.commands.isEmpty)
+    }
+
+    @Test("completion material stays within the checkout, including symlink parents")
+    func materialSafety() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let checkout = root.appendingPathComponent("checkout"), outside = root.appendingPathComponent("outside")
+        try FileManager.default.createDirectory(at: checkout, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try Data("abc".utf8).write(to: outside.appendingPathComponent("sample.zip"))
+        try FileManager.default.createSymbolicLink(at: checkout.appendingPathComponent("link"), withDestinationURL: outside)
+        #expect(throws: OpsError.self) { _ = try ReleaseCompletionCheck.file("link/sample.zip", checkout: checkout.path, version: "1", build: "1") }
+        for path in ["../outside/sample.zip", "/tmp/sample.zip", "a//b", "a#label", "a/{unknown}", "-file"] {
+            #expect(!ReleaseCompletionPolicy(githubRelease: .publish, assets: [path]).issues.isEmpty)
+        }
+    }
+
+    @Test("generated command shell forms preserve free text arguments")
+    func shellSafety() throws {
+        let item = GitHubReleasePlanner.plan(task: Self.task(), policy: .init(githubRelease: .draft, notesFile: "notes.txt"),
+            tag: try Self.tag(), releases: [], notesPath: "/tmp/notes it's $(echo bad).txt", notesText: "Notes")
+        #expect(item.shellCommands[0].contains("'\\''"))
+        #expect(item.commands[0].last == "/tmp/notes it's $(echo bad).txt")
+    }
+}
+
+@Suite("Source version persistence")
+struct SourceVersionTests {
+    static func identity(build: String?) -> XcodeIdentity {
+        .init(productName: "Sample", teamID: "TEAM123456", marketingVersion: "1.2.0", bundleIdentifier: "com.example.sample", buildNumber: build)
+    }
+    @Test("repeated TF preserves marketing version, requires source build update, and converges without double increment")
+    func repeatedTestFlight() throws {
+        let old = SourceVersionCheck.proposal(identity: Self.identity(build: "1"), nextBuild: "12")
+        #expect(old["marketingVersion"] == "1.2.0" && old["build"] == "12")
+        #expect(old["marketingVersionChanged"] == false && old["sourceUpdateRequired"] == true)
+        let failure = #expect(throws: OpsError.self) { _ = try SourceVersionCheck.require(identity: Self.identity(build: "1"), minimum: "12") }
+        #expect(failure?.details?["sourceVersion"] != nil)
+        #expect(try SourceVersionCheck.require(identity: Self.identity(build: "12"), minimum: "12") == "12")
+        #expect(SourceVersionCheck.proposal(identity: Self.identity(build: "12"), nextBuild: "12")["sourceUpdateRequired"] == false)
+        #expect(try SourceVersionCheck.require(identity: Self.identity(build: "14"), minimum: "12") == "14")
+        #expect(throws: OpsError.self) { _ = try SourceVersionCheck.require(identity: Self.identity(build: "12"), minimum: "13") }
+    }
+    @Test("marketing version changes only with explicit intent and sealed mismatches stop")
+    func explicitVersionAndSealedGate() throws {
+        let data = SourceVersionCheck.proposal(identity: Self.identity(build: "12"), nextBuild: "1", marketingVersion: "1.3.0")
+        #expect(data["marketingVersionChanged"] == true && data["sourceUpdateRequired"] == true && data["build"] == "1")
+        #expect(throws: OpsError.self) { try SourceVersionCheck.requireSealed(Self.identity(build: "1"), build: "12") }
+        for value in [nil, "", "1.2", "0", "-1", "01"] as [String?] {
+            #expect(SourceVersionCheck.persistedBuild(value, minimum: "1") == nil)
+        }
+        #expect(throws: OpsError.self) { _ = try PlanScaffoldSupport.nextBuildNumber(fromRemoteVersions: [String(Int.max)]) }
+    }
+}
+
+private actor CompletionReadSpy: CommandRunning {
+    let output: String
+    let success: Bool
+    private(set) var commands: [CommandSpec] = []
+    init(_ output: String, success: Bool = true) { self.output = output; self.success = success }
+    func run(_ spec: CommandSpec) async -> CommandResult {
+        commands.append(spec)
+        if output.utf8.count > spec.outputLimitBytes || output.split(separator: "\n").contains(where: { $0.utf8.count > spec.lineLimitBytes }) {
+            return .init(durationMilliseconds: 1, terminationReason: .outputLimitExceeded)
+        }
+        return .init(standardOutput: output, exitCode: success ? 0 : 1, durationMilliseconds: 1, terminationReason: .exited)
+    }
+}
+
+extension ReleaseCompletionTests {
+    @Test("GitHub observation is GET-only and failed or malformed reads never imply absence")
+    func githubReadBoundaries() async throws {
+        for (output, success, empty) in [("", true, true), ("", false, false), ("{}", true, false)] {
+            let runner = CompletionReadSpy(output, success: success)
+            let facts = await ReleaseCompletionCheck(runner: runner, checkout: "/tmp").releases(repository: try! RepositoryIdentity(host: "github.com", path: "example/sample"), tagName: "v99.0")
+            #expect((facts == []) == empty)
+            let spec = try #require(await runner.commands.first)
+            #expect(spec.arguments.contains("GET") && spec.arguments.contains("--paginate") && spec.arguments.contains("--jq") && !spec.arguments.contains("--slurp"))
+            #expect(!spec.arguments.contains("release") && !spec.arguments.contains("POST"))
+        }
+    }
+
+    @Test("draft notes synchronize before publishing while public notes require a decision")
+    func notesAreVerified() throws {
+        let policy = ReleaseCompletionPolicy(githubRelease: .publish, notesFile: "notes.md")
+        let draft = GitHubReleasePlanner.plan(task: Self.task(), policy: policy, tag: try Self.tag(),
+            releases: [try Self.release()], notesPath: "/tmp/notes.md", notesText: "Expected notes")
+        #expect(draft.status == "ready" && draft.commands[0].contains("--notes-file"))
+        #expect(!draft.commands[0].contains("--draft=false"))
+        let published = GitHubReleasePlanner.plan(task: Self.task(), policy: policy, tag: try Self.tag(),
+            releases: [try Self.release(draft: false)], notesPath: "/tmp/notes.md", notesText: "Expected notes")
+        #expect(published.status == "blocked" && published.commands.isEmpty)
+    }
+}
+
+extension SourceVersionTests {
+    @Test("source persistence gates a pending archive, not an already archived legacy run")
+    func legacyArchivedRunCanResume() throws {
+        let plan = try ReviewLoginSetupTests.plan(demoAccount: false)
+        let archive = try #require(plan.steps.first { $0.kind == .archive })
+        let started = try ReleaseJournalEvent.make(sequence: 0, runID: ReleaseTagSafetyTests.runB,
+            planHash: plan.planHash, occurredAt: Date(), kind: .runStarted)
+        let pending = try ReleaseJournal(events: [started])
+        #expect(SourceVersionCheck.requiresSourceBuild(plan: plan, journal: pending))
+        let observed = try ReleaseJournalEvent.make(sequence: 1, runID: started.runID, planHash: plan.planHash,
+            occurredAt: Date(), kind: .stepObserved, stepID: archive.id, previousEventHash: started.eventHash)
+        #expect(SourceVersionCheck.requiresSourceBuild(plan: plan, journal: try ReleaseJournal(events: [started, observed])))
+        let succeeded = try ReleaseJournalEvent.make(sequence: 1, runID: started.runID, planHash: plan.planHash,
+            occurredAt: Date(), kind: .stepSucceeded, stepID: archive.id, previousEventHash: started.eventHash)
+        #expect(!SourceVersionCheck.requiresSourceBuild(plan: plan, journal: try ReleaseJournal(events: [started, succeeded])))
+    }
+}
+
+
+extension ReleaseCompletionTests {
+    @Test("long release notes remain observable without returning unrelated release bodies")
+    func longReleaseNotesAreObservable() async throws {
+        let body = String(repeating: "line of release notes\n", count: 8_000)
+        let object: [String: Any] = ["tag_name": "v99.0", "draft": true, "prerelease": false,
+            "html_url": "https://github.com/example/sample/releases/tag/v99.0", "assets": [], "body": body]
+        let output = String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+        #expect(output.utf8.count > 65_536)
+        let runner = CompletionReadSpy(output)
+        let releases = await ReleaseCompletionCheck(runner: runner, checkout: "/tmp")
+            .releases(repository: try! RepositoryIdentity(host: "github.com", path: "example/sample"), tagName: "v99.0")
+        #expect(releases?.first?.body == body)
+        let spec = try #require(await runner.commands.first)
+        let filter = try #require(spec.arguments.last)
+        #expect(filter.contains("select(.tag_name == \"v99.0\")"))
+        #expect(spec.lineLimitBytes >= 6 * 1_048_576 && spec.outputLimitBytes >= spec.lineLimitBytes)
+    }
+}
+
+extension SourceVersionTests {
+    @Test("source planning and sealing reject stale or missing embedded-target versions")
+    func embeddedTargetVersionsMustMatch() throws {
+        func probe(extensionBuild: String?, extensionVersion: String? = "1.2.0") throws -> XcodeIdentity {
+            var extensionSettings: [String: String] = ["WRAPPER_EXTENSION": "appex", "PRODUCT_BUNDLE_IDENTIFIER": "com.example.sample.widget"]
+            extensionSettings["CURRENT_PROJECT_VERSION"] = extensionBuild
+            extensionSettings["MARKETING_VERSION"] = extensionVersion
+            let entries: [[String: Any]] = [
+                ["target": "Sample", "buildSettings": ["WRAPPER_EXTENSION": "app", "PRODUCT_NAME": "Sample",
+                    "DEVELOPMENT_TEAM": "TEAM123456", "MARKETING_VERSION": "1.2.0", "CURRENT_PROJECT_VERSION": "14",
+                    "PRODUCT_BUNDLE_IDENTIFIER": "com.example.sample"]],
+                ["target": "Widget", "buildSettings": extensionSettings],
+                ["target": "Dependency", "buildSettings": ["WRAPPER_EXTENSION": "framework", "CURRENT_PROJECT_VERSION": "1"]],
+            ]
+            return try XcodeBuildIdentityProbe.identity(fromShowBuildSettingsJSON: String(decoding:
+                JSONSerialization.data(withJSONObject: entries), as: UTF8.self))
+        }
+        for (build, version) in [("13", "1.2.0"), (nil, "1.2.0"), ("14", nil), ("14", "1.1.0")] as [(String?, String?)] {
+            let identity = try probe(extensionBuild: build, extensionVersion: version)
+            let proposal = SourceVersionCheck.proposal(identity: identity, nextBuild: "12")
+            #expect(proposal["sourceUpdateRequired"] == true)
+            #expect(proposal["build"] == "14")
+            guard case .array(let targets)? = proposal["mismatchedTargets"] else { Issue.record("Expected target evidence"); continue }
+            #expect(targets.count == 1)
+            #expect(throws: OpsError.self) { _ = try SourceVersionCheck.require(identity: identity, minimum: "12") }
+            #expect(throws: OpsError.self) { try SourceVersionCheck.requireSealed(identity, build: "14") }
+        }
+        let synchronized = try probe(extensionBuild: "14")
+        #expect(try SourceVersionCheck.require(identity: synchronized, minimum: "12") == "14")
+        try SourceVersionCheck.requireSealed(synchronized, build: "14")
+        #expect(SourceVersionCheck.proposal(identity: synchronized, nextBuild: "12")["sourceUpdateRequired"] == false)
+    }
+}

@@ -1,0 +1,12 @@
+.build/
+.swiftpm/
+.DS_Store
+__pycache__/
+*.pyc
+*.p8
+*.pem
+*.key
+.env
+config.json
+release-output/
+local/

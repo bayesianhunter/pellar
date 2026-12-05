@@ -1,0 +1,464 @@
+{
+  "attributes": {
+    "displayClasses": [
+      {
+        "deviceFamily": "APPLE_WATCH",
+        "displayClassId": "WATCH_ULTRA",
+        "screenDimensions": [
+          "49"
+        ]
+      },
+      {
+        "deviceFamily": "IPHONE",
+        "displayClassId": "IPHONE_DYNAMIC_ISLAND_LARGE_DISPLAY",
+        "screenDimensions": [
+          "2736x1260",
+          "2796x1290",
+          "2868x1320"
+        ]
+      },
+      {
+        "deviceFamily": "IPHONE",
+        "displayClassId": "IPHONE_DYNAMIC_ISLAND_MEDIUM_DISPLAY",
+        "screenDimensions": [
+          "2556x1179",
+          "2622x1206"
+        ]
+      }
+    ],
+    "features": [
+      {
+        "featureId": "APP_STORE_VERSIONS",
+        "placementPolicies": [
+          {
+            "groupLimits": [
+              {
+                "groupIds": [
+                  "WATCH_ULTRA_PROFILE",
+                  "IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE",
+                  "IPHONE_DYNAMIC_ISLAND_MEDIUM_PROFILE"
+                ],
+                "maxCount": 10
+              }
+            ],
+            "placementType": "APP_SCREENSHOT"
+          }
+        ]
+      },
+      {
+        "featureId": "CUSTOM_PRODUCT_PAGES",
+        "placementPolicies": [
+          {
+            "groupLimits": [
+              {
+                "groupIds": [
+                  "IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE",
+                  "IPHONE_DYNAMIC_ISLAND_MEDIUM_PROFILE"
+                ],
+                "maxCount": 10
+              }
+            ],
+            "placementType": "APP_SCREENSHOT"
+          }
+        ]
+      },
+      {
+        "featureId": "PRODUCT_PAGE_OPTIMIZATIONS",
+        "placementPolicies": [
+          {
+            "groupLimits": [
+              {
+                "groupIds": [
+                  "IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE",
+                  "IPHONE_DYNAMIC_ISLAND_MEDIUM_PROFILE"
+                ],
+                "maxCount": 10
+              }
+            ],
+            "placementType": "APP_SCREENSHOT"
+          }
+        ]
+      }
+    ],
+    "imageSpecs": [
+      {
+        "alphaAllowed": false,
+        "aspectRatio": "13:6",
+        "compatiblePlacementTypes": [
+          "APP_SCREENSHOT",
+          "IMESSAGE_APP_SCREENSHOT"
+        ],
+        "dimensions": {
+          "maxHeight": 1290,
+          "maxWidth": 2796,
+          "minHeight": 1290,
+          "minWidth": 2796
+        },
+        "fileExtensions": [
+          ".jpg",
+          ".jpeg",
+          ".png"
+        ],
+        "maxFileSize": 524288000,
+        "mimeTypes": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "shortName": "i2796x1290a0",
+        "specId": "e00744ec-5f5d-5017-b97a-84f5c761c2b7",
+        "universalAsset": false
+      },
+      {
+        "alphaAllowed": false,
+        "aspectRatio": "6:13",
+        "compatiblePlacementTypes": [
+          "APP_SCREENSHOT",
+          "IMESSAGE_APP_SCREENSHOT"
+        ],
+        "dimensions": {
+          "maxHeight": 2796,
+          "maxWidth": 1290,
+          "minHeight": 2796,
+          "minWidth": 1290
+        },
+        "fileExtensions": [
+          ".jpg",
+          ".jpeg",
+          ".png"
+        ],
+        "maxFileSize": 524288000,
+        "mimeTypes": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "shortName": "i1290x2796a0",
+        "specId": "f56c777c-99ea-5760-97ae-27c5f8cbb884",
+        "universalAsset": false
+      },
+      {
+        "alphaAllowed": false,
+        "aspectRatio": "13:6",
+        "compatiblePlacementTypes": [
+          "APP_SCREENSHOT",
+          "IMESSAGE_APP_SCREENSHOT"
+        ],
+        "dimensions": {
+          "maxHeight": 1320,
+          "maxWidth": 2868,
+          "minHeight": 1320,
+          "minWidth": 2868
+        },
+        "fileExtensions": [
+          ".jpg",
+          ".jpeg",
+          ".png"
+        ],
+        "maxFileSize": 524288000,
+        "mimeTypes": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "shortName": "i2868x1320a0",
+        "specId": "38e4b05b-3e42-563f-83ed-58f9ac76069e",
+        "universalAsset": false
+      },
+      {
+        "alphaAllowed": false,
+        "aspectRatio": "6:13",
+        "compatiblePlacementTypes": [
+          "APP_SCREENSHOT",
+          "IMESSAGE_APP_SCREENSHOT"
+        ],
+        "dimensions": {
+          "maxHeight": 2868,
+          "maxWidth": 1320,
+          "minHeight": 2868,
+          "minWidth": 1320
+        },
+        "fileExtensions": [
+          ".jpg",
+          ".jpeg",
+          ".png"
+        ],
+        "maxFileSize": 524288000,
+        "mimeTypes": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "shortName": "i1320x2868a0",
+        "specId": "bd402f1a-26ee-5b83-9dd7-972c60c43d47",
+        "universalAsset": false
+      },
+      {
+        "alphaAllowed": false,
+        "aspectRatio": "13:6",
+        "compatiblePlacementTypes": [
+          "APP_SCREENSHOT",
+          "IMESSAGE_APP_SCREENSHOT"
+        ],
+        "dimensions": {
+          "maxHeight": 1260,
+          "maxWidth": 2736,
+          "minHeight": 1260,
+          "minWidth": 2736
+        },
+        "fileExtensions": [
+          ".jpg",
+          ".jpeg",
+          ".png"
+        ],
+        "maxFileSize": 524288000,
+        "mimeTypes": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "shortName": "i2736x1260a0",
+        "specId": "93045d7c-dd57-5cec-9b67-db770ab51a59",
+        "universalAsset": false
+      },
+      {
+        "alphaAllowed": false,
+        "aspectRatio": "6:13",
+        "compatiblePlacementTypes": [
+          "APP_SCREENSHOT",
+          "IMESSAGE_APP_SCREENSHOT"
+        ],
+        "dimensions": {
+          "maxHeight": 2736,
+          "maxWidth": 1260,
+          "minHeight": 2736,
+          "minWidth": 1260
+        },
+        "fileExtensions": [
+          ".jpg",
+          ".jpeg",
+          ".png"
+        ],
+        "maxFileSize": 524288000,
+        "mimeTypes": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "shortName": "i1260x2736a0",
+        "specId": "1cac3bef-0c30-5432-bd89-cb98946a1441",
+        "universalAsset": false
+      },
+      {
+        "alphaAllowed": false,
+        "aspectRatio": "13:6",
+        "compatiblePlacementTypes": [
+          "APP_SCREENSHOT",
+          "IMESSAGE_APP_SCREENSHOT"
+        ],
+        "dimensions": {
+          "maxHeight": 1179,
+          "maxWidth": 2556,
+          "minHeight": 1179,
+          "minWidth": 2556
+        },
+        "fileExtensions": [
+          ".jpg",
+          ".jpeg",
+          ".png"
+        ],
+        "maxFileSize": 524288000,
+        "mimeTypes": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "shortName": "i2556x1179a0",
+        "specId": "1af5362e-e294-5121-a5cf-bfcf2ae689e6",
+        "universalAsset": false
+      },
+      {
+        "alphaAllowed": false,
+        "aspectRatio": "6:13",
+        "compatiblePlacementTypes": [
+          "APP_SCREENSHOT",
+          "IMESSAGE_APP_SCREENSHOT"
+        ],
+        "dimensions": {
+          "maxHeight": 2556,
+          "maxWidth": 1179,
+          "minHeight": 2556,
+          "minWidth": 1179
+        },
+        "fileExtensions": [
+          ".jpg",
+          ".jpeg",
+          ".png"
+        ],
+        "maxFileSize": 524288000,
+        "mimeTypes": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "shortName": "i1179x2556a0",
+        "specId": "e7fa0507-9f95-5a32-865a-e89c94bff2a6",
+        "universalAsset": false
+      },
+      {
+        "alphaAllowed": false,
+        "aspectRatio": "13:6",
+        "compatiblePlacementTypes": [
+          "APP_SCREENSHOT",
+          "IMESSAGE_APP_SCREENSHOT"
+        ],
+        "dimensions": {
+          "maxHeight": 1206,
+          "maxWidth": 2622,
+          "minHeight": 1206,
+          "minWidth": 2622
+        },
+        "fileExtensions": [
+          ".jpg",
+          ".jpeg",
+          ".png"
+        ],
+        "maxFileSize": 524288000,
+        "mimeTypes": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "shortName": "i2622x1206a0",
+        "specId": "d71c12c6-b7ea-5c37-a04f-9d787c84a593",
+        "universalAsset": false
+      },
+      {
+        "alphaAllowed": false,
+        "aspectRatio": "6:13",
+        "compatiblePlacementTypes": [
+          "APP_SCREENSHOT",
+          "IMESSAGE_APP_SCREENSHOT"
+        ],
+        "dimensions": {
+          "maxHeight": 2622,
+          "maxWidth": 1206,
+          "minHeight": 2622,
+          "minWidth": 1206
+        },
+        "fileExtensions": [
+          ".jpg",
+          ".jpeg",
+          ".png"
+        ],
+        "maxFileSize": 524288000,
+        "mimeTypes": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "shortName": "i1206x2622a0",
+        "specId": "5a7a65df-8822-5e32-bd47-cfbc4ef99663",
+        "universalAsset": false
+      },
+      {
+        "alphaAllowed": false,
+        "aspectRatio": "3:4",
+        "compatiblePlacementTypes": [
+          "APP_SCREENSHOT"
+        ],
+        "dimensions": {
+          "maxHeight": 502,
+          "maxWidth": 410,
+          "minHeight": 502,
+          "minWidth": 410
+        },
+        "fileExtensions": [
+          ".jpg",
+          ".jpeg",
+          ".png"
+        ],
+        "maxFileSize": 524288000,
+        "mimeTypes": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "shortName": "i410x502a0",
+        "specId": "fc7a939d-2318-525f-91b9-f294a547e77e",
+        "universalAsset": false
+      },
+      {
+        "alphaAllowed": false,
+        "aspectRatio": "3:4",
+        "compatiblePlacementTypes": [
+          "APP_SCREENSHOT"
+        ],
+        "dimensions": {
+          "maxHeight": 514,
+          "maxWidth": 422,
+          "minHeight": 514,
+          "minWidth": 422
+        },
+        "fileExtensions": [
+          ".jpg",
+          ".jpeg",
+          ".png"
+        ],
+        "maxFileSize": 524288000,
+        "mimeTypes": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "shortName": "i422x514a0",
+        "specId": "0cf4925d-6afa-59f2-963a-8ac25b773c61",
+        "universalAsset": false
+      }
+    ],
+    "placementProfileGroups": [
+      {
+        "displayClassId": "WATCH_ULTRA",
+        "placementProfileGroupId": "WATCH_ULTRA_PROFILE",
+        "platform": "WATCH_APP_STORE"
+      },
+      {
+        "displayClassId": "IPHONE_DYNAMIC_ISLAND_LARGE_DISPLAY",
+        "placementProfileGroupId": "IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE",
+        "platform": "IPHONE_APP_STORE"
+      },
+      {
+        "displayClassId": "IPHONE_DYNAMIC_ISLAND_MEDIUM_DISPLAY",
+        "placementProfileGroupId": "IPHONE_DYNAMIC_ISLAND_MEDIUM_PROFILE",
+        "platform": "IPHONE_APP_STORE"
+      }
+    ],
+    "placementTypes": [
+      {
+        "acceptsAssetCategories": [
+          "APP_SCREENSHOTS_AND_PREVIEWS"
+        ],
+        "placementTypeId": "APP_SCREENSHOT",
+        "specMappings": [
+          {
+            "placementGroupId": "IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE",
+            "specs": [
+              "e00744ec-5f5d-5017-b97a-84f5c761c2b7",
+              "f56c777c-99ea-5760-97ae-27c5f8cbb884",
+              "38e4b05b-3e42-563f-83ed-58f9ac76069e",
+              "bd402f1a-26ee-5b83-9dd7-972c60c43d47",
+              "93045d7c-dd57-5cec-9b67-db770ab51a59",
+              "1cac3bef-0c30-5432-bd89-cb98946a1441"
+            ]
+          },
+          {
+            "placementGroupId": "IPHONE_DYNAMIC_ISLAND_MEDIUM_PROFILE",
+            "specs": [
+              "1af5362e-e294-5121-a5cf-bfcf2ae689e6",
+              "e7fa0507-9f95-5a32-865a-e89c94bff2a6",
+              "d71c12c6-b7ea-5c37-a04f-9d787c84a593",
+              "5a7a65df-8822-5e32-bd47-cfbc4ef99663"
+            ]
+          },
+          {
+            "placementGroupId": "WATCH_ULTRA_PROFILE",
+            "specs": [
+              "fc7a939d-2318-525f-91b9-f294a547e77e",
+              "0cf4925d-6afa-59f2-963a-8ac25b773c61"
+            ]
+          }
+        ]
+      }
+    ],
+    "videoSpecs": []
+  },
+  "id": "1"
+}

@@ -1,0 +1,19 @@
+{
+  "schemaVersion": "pellar/1.0.0",
+  "profiles": {
+    "sample-release": {
+      "identity": {
+        "kind": "team",
+        "issuerID": "11111111-2222-4333-8444-555555555555",
+        "keyID": "SYNTHKEY01"
+      },
+      "privateKeyPath": "/absolute/private/keys/AuthKey_SYNTHKEY01.p8"
+    }
+  },
+  "defaultProfile": "sample-release",
+  "capabilityProfiles": {},
+  "projects": {},
+  "registryDirectories": [
+    "/absolute/private/registry"
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "schemaVersion": "pellar/1.0.0",
+  "id": "sample-app",
+  "repository": {
+    "host": "github.com",
+    "path": "example-owner/sample-app"
+  },
+  "xcode": {
+    "kind": "project",
+    "path": "SampleApp.xcodeproj",
+    "scheme": "SampleApp",
+    "configuration": "Release"
+  },
+  "expectedBundleIdentifier": "com.example.SampleApp",
+  "expectedTeamID": "EXAMPLE123",
+  "sourcePolicy": "AGENTS.md",
+  "releaseEnabled": false,
+  "note": "Synthetic template only. Replace every identity and review the hold before any real operation."
+}

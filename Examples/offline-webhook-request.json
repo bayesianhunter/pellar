@@ -1,0 +1,5 @@
+{
+  "operationID": "webhooks_updateInstance",
+  "path": {"id": "synthetic-hook"},
+  "body": {"data": {"type": "webhooks", "id": "synthetic-hook", "attributes": {"name": "Synthetic offline fixture"}}}
+}

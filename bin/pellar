@@ -1,0 +1,4 @@
+#!/bin/bash
+set -euo pipefail
+package_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+exec swift run --quiet --package-path "$package_root" pellar "$@"
