@@ -1,0 +1,96 @@
+name: Apple upstream compatibility
+
+on:
+  schedule:
+    - cron: '17 */4 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/apple-upstream.yml'
+      - '.github/scripts/apple-upstream.py'
+      - '.github/scripts/test_apple_upstream.py'
+      - 'Vendor/apple-upstream-release.sha256'
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: apple-upstream-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    if: >-
+      github.repository == 'bayesianhunter/pellar' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Verify public evidence boundaries and locked dependencies
+        run: |
+          python3 -B -m unittest discover -s .github/scripts -p test_apple_upstream.py
+          swift package resolve
+          git diff --exit-code -- Package.resolved
+
+      - name: Inspect official Apple sources
+        id: upstream
+        shell: bash
+        run: |
+          private="$RUNNER_TEMP/pellar-upstream"
+          if ! swift run --disable-automatic-resolution pellar-dev upstream --output-directory "$private" > "$private.log" 2>&1; then
+            echo '::error::Apple upstream inspection failed. Reproduce locally with pellar-dev upstream for details.'
+            exit 1
+          fi
+          python3 .github/scripts/apple-upstream.py summarize "$private/report.json" \
+            Vendor/apple-upstream-release.sha256 "$RUNNER_TEMP/upstream-summary.md" "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/upstream-summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open one draft per changed OpenAPI snapshot
+        if: github.ref == 'refs/heads/main' && steps.upstream.outputs.spec_digest != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SPEC_DIGEST: ${{ steps.upstream.outputs.spec_digest }}
+        run: |
+          [[ "$SPEC_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          branch="automation/apple-openapi-$SPEC_DIGEST"
+          if [[ "$(gh pr list --state all --head "$branch" --json number --jq length)" != 0 ]]; then
+            exit 0
+          fi
+
+          private="$RUNNER_TEMP/pellar-upstream"
+          body="$RUNNER_TEMP/upstream-summary.md"
+          existing=$(git ls-remote --heads origin "refs/heads/$branch")
+          if [[ -n "$existing" ]]; then
+            git fetch --no-tags --depth=2 origin "refs/heads/$branch"
+            python3 .github/scripts/apple-upstream.py validate "$SPEC_DIGEST" "$(git rev-parse FETCH_HEAD)"
+            printf '\nCatalog and offline Swift checks passed before the candidate branch was pushed.\n' >> "$body"
+          else
+            if ! (
+              swift run --disable-automatic-resolution pellar-dev upstream --prepare \
+                --spec-path "$private/openapi.json" --help-html "$private/help.html" \
+                --release-feed "$private/releases.rss" --output-directory "$RUNNER_TEMP/upstream-prepared" &&
+              mv Vendor/apple-upstream-review.json "$private/candidate-review.json" &&
+              swift run --disable-automatic-resolution pellar-dev catalog --spec-path "$private/openapi.json" &&
+              swift run --disable-automatic-resolution pellar-dev catalog --check --spec-path "$private/openapi.json" &&
+              swift run --disable-automatic-resolution pellar-dev check &&
+              PELLAR_OPENAPI_SPEC_PATH="$private/openapi.json" swift test --disable-automatic-resolution --no-parallel
+            ) > "$RUNNER_TEMP/upstream-validation.log" 2>&1; then
+              echo '::error::Apple catalog candidate failed validation. Reproduce locally to review the upstream impact.'
+              exit 1
+            fi
+            python3 .github/scripts/apple-upstream.py stage "$SPEC_DIGEST"
+            git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              -c commit.gpgsign=false commit -qm 'Update the pinned Apple OpenAPI catalog'
+            gh auth setup-git --hostname github.com
+            git push origin "HEAD:refs/heads/$branch"
+            printf '\nCatalog and offline Swift checks passed.\n' >> "$body"
+          fi
+          printf '\nReview compatibility and any affected live ASC workflows before merging.\n' >> "$body"
+          gh pr create --draft --base main --head "$branch" --title 'Update the pinned Apple OpenAPI catalog' --body-file "$body"

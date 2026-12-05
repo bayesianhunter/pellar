@@ -63,6 +63,17 @@ The plain check verifies source fingerprints and packaged metadata without a
 schema; exact regeneration needs the pinned input. Schema-dependent tests run
 with `PELLAR_OPENAPI_SPEC_PATH` set to the locked JSON; tests never fetch it.
 
+The scheduled Apple upstream workflow compares the official specification, help
+page and release feed. It reports change counts in the Actions run summary.
+The release-note comparison uses the digest in
+`Vendor/apple-upstream-release.sha256`. Update that digest after reviewing a
+new announcement.
+
+An OpenAPI snapshot change can open one draft PR with regenerated catalog
+files after validation. Help and release-note changes appear in the summary.
+The workflow keeps downloaded files and detailed inspection reports in runner
+temporary storage.
+
 Rules the generator enforces:
 
 - Policy collections must have their declared object-array or string-array
