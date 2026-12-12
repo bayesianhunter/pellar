@@ -1,3 +1,4 @@
+import Darwin
 import PellarCore
 import Foundation
 
@@ -305,13 +306,16 @@ public struct XcodeReleaseBuildArtifactInspector: ReleaseBuildArtifactInspecting
         if requiresIPA && !ipaExists {
             throw ReleasePlanValidationError(issues: ["IPA is missing at \(ipaURL.path)"])
         }
+        let archiveSHA256 = try ArtifactHashing.sha256Tree(of: archiveURL)
         let archiveIdentity = (
             bundleIdentifier: try requiredString("CFBundleIdentifier"),
             marketingVersion: try requiredString("CFBundleShortVersionString"),
             build: try requiredString("CFBundleVersion")
         )
+        try Self.validateArchivedBundles(at: archiveURL, applicationPath: properties["ApplicationPath"], build: plan.release.build)
         if requiresIPA {
-            let ipaIdentity = try await inspectIPA(at: ipaURL, workingDirectory: archiveURL.deletingLastPathComponent().path)
+            let ipaIdentity = try await inspectIPA(at: ipaURL, workingDirectory: archiveURL.deletingLastPathComponent().path,
+                                                   build: plan.release.build)
             guard ipaIdentity.bundleIdentifier == archiveIdentity.bundleIdentifier,
                 ipaIdentity.marketingVersion == archiveIdentity.marketingVersion,
                 ipaIdentity.build == archiveIdentity.build
@@ -321,7 +325,6 @@ public struct XcodeReleaseBuildArtifactInspector: ReleaseBuildArtifactInspecting
                 ])
             }
         }
-        let archiveSHA256 = try ArtifactHashing.sha256Tree(of: archiveURL)
         let provenance = try Self.readProvenance(for: archiveURL)
         guard provenance.schemaVersion == PellarSchemaVersion.v1,
             provenance.planHash == plan.planHash,
@@ -378,6 +381,16 @@ public struct XcodeReleaseBuildArtifactInspector: ReleaseBuildArtifactInspecting
         }
     }
 
+    static func matchesArchiveAttempt(plan: ReleasePlan, attemptID: String) -> Bool {
+        let archive = URL(fileURLWithPath: plan.archive.path)
+        guard let provenance = try? readProvenance(for: archive), provenance.attemptID == attemptID,
+              let digest = try? ArtifactHashing.sha256Tree(of: archive),
+              let expected = try? Provenance(plan: plan, archiveSHA256: digest, attemptID: attemptID) else {
+            return false
+        }
+        return provenance == expected
+    }
+
     static func recoverCleanBuildProvenance(plan: ReleasePlan, attemptID: String, archiveSHA256: String) throws {
         let archiveURL = URL(fileURLWithPath: plan.archive.path)
         guard try ArtifactHashing.sha256Tree(of: archiveURL) == archiveSHA256 else {
@@ -417,11 +430,11 @@ public struct XcodeReleaseBuildArtifactInspector: ReleaseBuildArtifactInspecting
     private static let maximumPropertyListBytes = 1_024 * 1_024
 
     /// The archive and export options are operator paths that xcodebuild and the evidence hashes follow.
-    private static func propertyList(at url: URL, subject: String) throws -> Any {
+    private static func propertyList(at url: URL, subject: String, followsSymlink: Bool = true) throws -> Any {
         let data: Data
         do {
             data = try SecureLocalFile.readBoundedRegularFile(
-                at: url.path, maximumBytes: maximumPropertyListBytes, followsSymlink: true, subject: subject
+                at: url.path, maximumBytes: maximumPropertyListBytes, followsSymlink: followsSymlink, subject: subject
             )
         } catch let error as SecureLocalFile.Error {
             throw ReleasePlanValidationError(issues: [error.message])
@@ -438,11 +451,12 @@ public struct XcodeReleaseBuildArtifactInspector: ReleaseBuildArtifactInspecting
 
     private func inspectIPA(
         at ipaURL: URL,
-        workingDirectory: String
+        workingDirectory: String,
+        build: String
     ) async throws -> (bundleIdentifier: String, marketingVersion: String, build: String) {
         let listing = await runner.run(try CommandSpec(
             executable: .absolutePath("/usr/bin/unzip"),
-            arguments: ["-Z1", ipaURL.path],
+            arguments: ["-lqq", ipaURL.path],
             workingDirectory: workingDirectory,
             outputLimitBytes: 8 * 1_024 * 1_024,
             lineLimitBytes: 512 * 1_024,
@@ -451,16 +465,61 @@ public struct XcodeReleaseBuildArtifactInspector: ReleaseBuildArtifactInspecting
         guard listing.succeeded else {
             throw ReleasePlanValidationError(issues: ["could not enumerate exported IPA"])
         }
-        let candidates = listing.standardOutput.split(separator: "\n").map(String.init).filter {
-            let components = $0.split(separator: "/", omittingEmptySubsequences: false)
-            return components.count == 3 && components[0] == "Payload"
-                && components[1].hasSuffix(".app") && components[2] == "Info.plist"
+        var bundles = Set<String>()
+        var infoEntries: [String: UInt64] = [:]
+        for line in listing.standardOutput.split(separator: "\n") {
+            // With -lqq, each row contains uncompressed size, date, time and the complete member name.
+            let fields = line.split(maxSplits: 3, whereSeparator: { $0 == " " || $0 == "\t" })
+            guard fields.count == 4, let size = UInt64(fields[0]) else {
+                throw ReleasePlanValidationError(issues: ["could not read exported IPA member listing"])
+            }
+            let entry = String(fields[3].drop(while: { $0 == " " || $0 == "\t" }))
+            let parts = entry.split(separator: "/", omittingEmptySubsequences: false)
+            guard parts.count >= 2, parts[0] == "Payload", parts[1].hasSuffix(".app") else { continue }
+            guard !parts.contains("."), !parts.contains(".."), !parts.dropLast().contains(""),
+                  !entry.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
+                throw ReleasePlanValidationError(issues: ["IPA contains an invalid bundle path"])
+            }
+            var bundleEnd = 1
+            bundles.insert(parts[...bundleEnd].joined(separator: "/"))
+            while bundleEnd + 2 < parts.count {
+                let container = parts[bundleEnd + 1]
+                let child = parts[bundleEnd + 2]
+                let isExtension = (container == "PlugIns" || container == "Extensions") && child.hasSuffix(".appex")
+                let isEmbeddedApp = (container == "Watch" || container == "AppClips") && child.hasSuffix(".app")
+                guard isExtension || isEmbeddedApp else { break }
+                bundleEnd += 2
+                bundles.insert(parts[...bundleEnd].joined(separator: "/"))
+            }
+            if parts.last == "Info.plist", infoEntries.updateValue(size, forKey: entry) != nil {
+                throw ReleasePlanValidationError(issues: ["IPA contains duplicate \(entry)"])
+            }
         }
-        guard candidates.count == 1 else {
-            throw ReleasePlanValidationError(issues: [
-                "IPA must contain exactly one root Payload/*.app/Info.plist"
-            ])
+        let roots = bundles.filter { $0.split(separator: "/").count == 2 }
+        guard roots.count == 1, let root = roots.first else {
+            throw ReleasePlanValidationError(issues: ["IPA must contain exactly one root Payload/*.app"])
         }
+        var rootPlist: [String: Any]?
+        for bundle in bundles.sorted() {
+            let member = bundle + "/Info.plist"
+            guard let size = infoEntries[member] else {
+                throw ReleasePlanValidationError(issues: ["exported IPA is missing \(member)"])
+            }
+            guard size <= Self.maximumPropertyListBytes else {
+                throw ReleasePlanValidationError(issues: ["exported IPA \(member) exceeds the plist size limit"])
+            }
+            let plist = try await extractIPAPlist(at: ipaURL, member: member, workingDirectory: workingDirectory)
+            try Self.validateBuild(plist, at: member, expected: build)
+            if bundle == root { rootPlist = plist }
+        }
+        guard let bundleIdentifier = rootPlist?["CFBundleIdentifier"] as? String, !bundleIdentifier.isEmpty,
+              let marketingVersion = rootPlist?["CFBundleShortVersionString"] as? String, !marketingVersion.isEmpty else {
+            throw ReleasePlanValidationError(issues: ["exported IPA Info.plist is missing identity"])
+        }
+        return (bundleIdentifier, marketingVersion, build)
+    }
+
+    private func extractIPAPlist(at ipaURL: URL, member: String, workingDirectory: String) async throws -> [String: Any] {
         let extractionRoot = FileManager.default.temporaryDirectory
             .appendingPathComponent("pellar-ipa-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(
@@ -468,30 +527,124 @@ public struct XcodeReleaseBuildArtifactInspector: ReleaseBuildArtifactInspecting
             attributes: [.posixPermissions: 0o700]
         )
         defer { try? FileManager.default.removeItem(at: extractionRoot) }
+        // unzip treats member names as patterns. Extract only the literal member into an empty directory.
+        let pattern = member.reduce(into: "") { result, character in
+            if "\\*?[]".contains(character) { result.append("\\") }
+            result.append(character)
+        }
         let extraction = await runner.run(try CommandSpec(
             executable: .absolutePath("/usr/bin/unzip"),
-            arguments: ["-qq", ipaURL.path, candidates[0], "-d", extractionRoot.path],
+            arguments: ["-qqj", ipaURL.path, pattern, "-d", extractionRoot.path],
             workingDirectory: workingDirectory,
             outputLimitBytes: 512 * 1_024,
             lineLimitBytes: 64 * 1_024,
             timeoutSeconds: 60
         ))
-        let extractedInfo = extractionRoot.appendingPathComponent(candidates[0])
+        let extractedInfo = extractionRoot.appendingPathComponent("Info.plist")
         guard extraction.succeeded,
-            extractedInfo.standardizedFileURL.path.hasPrefix(extractionRoot.standardizedFileURL.path + "/"),
             let data = try? SecureLocalFile.readBoundedRegularFile(
                 at: extractedInfo.path, maximumBytes: Self.maximumPropertyListBytes, subject: "exported IPA Info.plist"
             ),
             let plist = try PropertyListSerialization.propertyList(
                 from: data, options: [], format: nil
-            ) as? [String: Any],
-            let bundleIdentifier = plist["CFBundleIdentifier"] as? String,
-            let marketingVersion = plist["CFBundleShortVersionString"] as? String,
-            let build = plist["CFBundleVersion"] as? String,
-            !bundleIdentifier.isEmpty, !marketingVersion.isEmpty, !build.isEmpty
+            ) as? [String: Any]
         else {
-            throw ReleasePlanValidationError(issues: ["exported IPA Info.plist is missing identity"])
+            throw ReleasePlanValidationError(issues: ["could not read exported IPA \(member)"])
         }
-        return (bundleIdentifier, marketingVersion, build)
+        return plist
+    }
+
+    private static func validateBuild(_ plist: [String: Any], at path: String, expected: String) throws {
+        let build = plist["CFBundleVersion"] as? String
+        guard build == expected else {
+            throw ReleasePlanValidationError(issues: ["\(path) CFBundleVersion \(build ?? "(missing)") does not match planned build \(expected)"])
+        }
+    }
+
+    private static let flatEmbeddedContainers: [(directory: String, pathExtension: String)] = [
+        ("PlugIns", "appex"), ("Extensions", "appex"),
+        ("Watch", "app"), ("AppClips", "app"),
+    ]
+    private static let macOSEmbeddedContainers: [(directory: String, pathExtension: String)] = [
+        ("Contents/PlugIns", "appex"), ("Contents/Extensions", "appex"),
+        ("Contents/Library/LoginItems", "app"),
+    ]
+
+    private static func requireDirectory(at url: URL, subject: String) throws {
+        var info = stat()
+        guard lstat(url.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else {
+            throw ReleasePlanValidationError(issues: ["\(subject) is missing or not a directory at \(url.path)"])
+        }
+    }
+
+    private static func validateArchivedBundles(at archive: URL, applicationPath: Any?, build: String) throws {
+        let products = archive.appendingPathComponent("Products")
+        let applications = products.appendingPathComponent("Applications")
+        try requireDirectory(at: products, subject: "archive Products")
+        try requireDirectory(at: applications, subject: "archive Products/Applications")
+        let children: [URL]
+        do {
+            children = try FileManager.default.contentsOfDirectory(at: applications, includingPropertiesForKeys: nil)
+        } catch {
+            throw ReleasePlanValidationError(issues: ["could not enumerate archive Products/Applications"])
+        }
+        let roots = children.filter { $0.pathExtension == "app" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        guard roots.count == 1, let root = roots.first,
+              applicationPath == nil || applicationPath as? String == "Applications/" + root.lastPathComponent else {
+            throw ReleasePlanValidationError(issues: ["archive requires one matching Products/Applications/*.app"])
+        }
+        try validateArchivedBundleTree(root, build: build, depth: 0)
+    }
+
+    private static func validateArchivedBundleTree(_ bundle: URL, build: String, depth: Int) throws {
+        guard depth < 8 else {
+            throw ReleasePlanValidationError(issues: ["archived bundle nesting exceeds limit at \(bundle.path)"])
+        }
+        let values: URLResourceValues
+        do {
+            values = try bundle.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        } catch {
+            throw ReleasePlanValidationError(issues: ["could not inspect archived bundle at \(bundle.path)"])
+        }
+        guard values.isDirectory == true, values.isSymbolicLink != true else {
+            throw ReleasePlanValidationError(issues: ["invalid archived bundle at \(bundle.path)"])
+        }
+        let flatInfo = bundle.appendingPathComponent("Info.plist")
+        var flatStat = stat()
+        let isFlat = lstat(flatInfo.path, &flatStat) == 0
+        let url = isFlat ? flatInfo : bundle.appendingPathComponent("Contents/Info.plist")
+        let plistObject: Any
+        do {
+            plistObject = try propertyList(at: url, subject: "archived bundle \(url.path)", followsSymlink: false)
+        } catch let error as ReleasePlanValidationError {
+            throw error
+        } catch {
+            throw ReleasePlanValidationError(issues: ["invalid archived bundle plist at \(url.path)"])
+        }
+        guard let plist = plistObject as? [String: Any] else {
+            throw ReleasePlanValidationError(issues: ["invalid archived bundle plist at \(url.path)"])
+        }
+        try validateBuild(plist, at: url.path, expected: build)
+        let containers = isFlat ? flatEmbeddedContainers : macOSEmbeddedContainers
+        for (directory, pathExtension) in containers {
+            let container = bundle.appendingPathComponent(directory)
+            var containerStat = stat()
+            if lstat(container.path, &containerStat) != 0 {
+                if errno == ENOENT { continue }
+                throw ReleasePlanValidationError(issues: ["could not inspect archived bundle container at \(container.path)"])
+            }
+            guard (containerStat.st_mode & S_IFMT) == S_IFDIR else {
+                throw ReleasePlanValidationError(issues: ["invalid archived bundle container at \(container.path)"])
+            }
+            let entries: [URL]
+            do {
+                entries = try FileManager.default.contentsOfDirectory(at: container, includingPropertiesForKeys: nil)
+            } catch {
+                throw ReleasePlanValidationError(issues: ["could not enumerate archived bundle container at \(container.path)"])
+            }
+            for child in entries.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) where child.pathExtension == pathExtension {
+                try validateArchivedBundleTree(child, build: build, depth: depth + 1)
+            }
+        }
     }
 }

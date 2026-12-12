@@ -465,7 +465,7 @@ enum WorkflowGuide {
             return .init(
                 purpose: "Build, upload and distribute a TestFlight build with separate evidence for every stage.",
                 reads: [
-                    .init(path: "versions plan", reason: "Read source and ASC build versions; the caller persists and commits the proposed build before preparing a new archive."),
+                    .init(path: "versions plan", reason: "Preview the next archive build from the ASC version train and check source marketing versions."),
                     .init(path: "release", reason: "Aggregate scoped release checks as pass, blocked or unknown; explicit read probes, never write authority.", options: ["--stage", "preflight"]),
                     .init(path: "projects check-build-paths", reason: "Check current local Xcode working-path conflicts without starting Xcode or contacting Apple; unknown coverage is not a pass."),
                     .init(path: "builds list", reason: "Discover existing builds in the intended marketing-version train."),
@@ -479,7 +479,7 @@ enum WorkflowGuide {
                     .init(path: "plan scaffold", reason: "Prepare draft and export options from current facts; local files only."),
                 ],
                 steps: [
-                    "Before a new archive, run versions plan --project --checkout. Apply source_update_required to the project version source and all shipped targets under its rules, commit, then prepare. Routine build increments need no new owner decision within the authorized release task. Preserve marketing version unless the owner or existing project rules select a new one. Promotions reuse the sealed predecessor build and do not bump.",
+                    "Before a new archive, run versions plan --project --checkout. Archive uses the sealed build number without editing source build settings. For source_update_required, align marketing versions across shipped targets before preparing. Preserve marketing version unless the owner or existing project rules select a new one. Promotions reuse the sealed predecessor build and do not bump.",
                     "For a registered app, drive the run with release --project <id> --channel testflight --stage prepare, status, authorization-template, reconcile and resume (--output-directory keeps the run). The steps below are what those stages do; plan and run commands are the low-level equivalents. Both honor the registry release hold.",
                     "First inspect beta-groups setup. Ask the owner about internal/external/both, names, automatic internal access and external access/limit when unresolved. Reuse explicit/default existing IDs; do not create Alpha/Beta or open a public link by default.",
                     "If a group must be created or its public link configured, use beta-groups plan/run with separate direct consent (guide --topic beta-groups). Never route around the missing group through an ad-hoc API script. Group completion is not public build availability.",

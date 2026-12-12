@@ -419,7 +419,7 @@ public struct ReleaseIntentCommand: AsyncParsableCommand {
             buildOverrides: target.xcode.buildOverrides
         ).identity()
         try Self.validateXcodeIdentity(observed, target: target, plan: plan)
-        if SourceVersionCheck.requiresSourceBuild(plan: plan, journal: journal) { try SourceVersionCheck.requireSealed(observed, build: plan.release.build) }
+        if SourceVersionCheck.hasPendingArchive(plan: plan, journal: journal) { try SourceVersionCheck.requireArchiveSource(observed, version: plan.release.marketingVersion) }
     }
 
     private func prepare(
@@ -480,8 +480,7 @@ public struct ReleaseIntentCommand: AsyncParsableCommand {
             "project": try ReleaseProjectRegistry.json(target),
             "channel": .string(channel),
             "sourceCommit": .string(sourceCommit),
-            "sourceVersion": .object(["marketingVersion": .string(identity.marketingVersion), "build": identity.buildNumber.map(JSONValue.string) ?? .null,
-                                      "matchesRelease": .bool(identity.marketingVersion == plan.release.marketingVersion && identity.buildNumber == plan.release.build)]),
+            "sourceVersion": Self.sourceVersion(identity, release: plan.release),
             "marketingVersion": .string(plan.release.marketingVersion),
             "build": .string(plan.release.build),
             "appID": .string(plan.app.id),
@@ -548,6 +547,14 @@ public struct ReleaseIntentCommand: AsyncParsableCommand {
         }
     }
 
+    static func sourceVersion(_ identity: XcodeIdentity, release: ReleasePlan.ReleaseIdentity) -> JSONValue {
+        .object([
+            "marketingVersion": .string(identity.marketingVersion),
+            "build": identity.buildNumber.map(JSONValue.string) ?? .null,
+            "matchesRelease": .bool(identity.marketingVersion == release.marketingVersion && identity.buildNumber == release.build),
+        ])
+    }
+
     static func validateXcodeIdentity(_ identity: XcodeIdentity, target: ReleaseProjectDescriptor, plan: ReleasePlan? = nil) throws {
         guard identity.bundleIdentifier == target.expectedBundleIdentifier else {
             throw OpsError(code: .configurationError,
@@ -590,7 +597,7 @@ public struct ReleaseIntentCommand: AsyncParsableCommand {
             group: groups.isEmpty && channelOption == .testflight ? target.testFlight?.defaultGroups ?? [] : groups,
             metadataAuthoring: channelOption == .appStore ? "enabled" : "disabled",
             appStoreSubmission: channelOption == .appStore ? "submit" : "none",
-            exportCompliance: exportCompliance, whatsNew: whatsNew, copyForwardFrom: copyForwardFrom, requirePersistedSourceBuild: true)
+            exportCompliance: exportCompliance, whatsNew: whatsNew, copyForwardFrom: copyForwardFrom, requireSourceMarketingVersion: true)
     }
 
     static func resolveAppID(

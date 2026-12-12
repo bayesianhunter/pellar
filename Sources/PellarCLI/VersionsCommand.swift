@@ -7,68 +7,93 @@ import PellarExecution
 struct SourceVersionCheck {
     static func proposal(identity: XcodeIdentity, nextBuild: String, marketingVersion: String? = nil) -> [String: JSONValue] {
         let version = marketingVersion ?? identity.marketingVersion
-        let selectedBuild = version == identity.marketingVersion
-            ? persistedBuild(identity.buildNumber, minimum: nextBuild) ?? nextBuild : nextBuild
-        let issues = targetMismatches(identity, version: version, build: selectedBuild)
-        let ready = version == identity.marketingVersion && identity.buildNumber == selectedBuild && issues.isEmpty
+        let issues = targetMismatches(identity, version: version)
+        let buildIssues = buildVersionIssues(identity)
+        let marketingReady = version == identity.marketingVersion && issues.isEmpty
+        let ready = marketingReady && buildIssues.isEmpty
+        let nextAction: String
+        if ready {
+            nextAction = "Prepare the archive from this clean commit using the selected build."
+        } else if !marketingReady && !buildIssues.isEmpty {
+            nextAction = "Align the source marketing version across shipped targets and set CFBundleVersion to $(CURRENT_PROJECT_VERSION) in Info.plist, commit the change, then prepare again."
+        } else if !buildIssues.isEmpty {
+            nextAction = "Set CFBundleVersion to $(CURRENT_PROJECT_VERSION) in each reported target's Info.plist, commit the change, then prepare again."
+        } else {
+            nextAction = "Align the source marketing version across shipped targets, commit the change, then prepare again."
+        }
         return ["status": .string(ready ? "ready" : "source_update_required"),
                 "sourceMarketingVersion": .string(identity.marketingVersion),
                 "sourceBuild": identity.buildNumber.map(JSONValue.string) ?? .null,
                 "marketingVersion": .string(version),
-                "build": .string(selectedBuild),
+                "build": .string(nextBuild),
                 "mismatchedTargets": .array(issues),
+                "buildVersionIssues": .array(buildIssues),
                 "marketingVersionChanged": .bool(version != identity.marketingVersion),
                 "sourceUpdateRequired": .bool(!ready),
-                "nextAction": .string(ready ? "Source version is ready; prepare a plan from this clean commit."
-                    : "Update the project's version source and every shipped target to the returned marketingVersion/build, commit the change, then prepare again. Follow project rules; do not ask the owner to perform a routine build increment."),
+                "nextAction": .string(nextAction),
                 "sourceWrites": false, "remoteWrites": false]
     }
-    static func targetMismatches(_ identity: XcodeIdentity, version: String, build: String) -> [JSONValue] {
+    static func targetMismatches(_ identity: XcodeIdentity, version: String) -> [JSONValue] {
         identity.embeddedTargets.compactMap { target in
-            guard target.marketingVersion != version || target.buildNumber != build else { return nil }
+            guard target.marketingVersion != version else { return nil }
             return .object(["target": .string(target.target),
                             "bundleIdentifier": target.bundleIdentifier.map(JSONValue.string) ?? .null,
                             "marketingVersion": target.marketingVersion.map(JSONValue.string) ?? .null,
                             "build": target.buildNumber.map(JSONValue.string) ?? .null])
         }
     }
-    static func persistedBuild(_ value: String?, minimum: String) -> String? {
-        guard let value, let build = Int(value), let next = Int(minimum), build >= next, build > 0,
-              String(build) == value else { return nil }
-        return value
-    }
-    static func require(identity: XcodeIdentity?, minimum: String) throws -> String {
-        guard let identity else { throw OpsError(code: .configurationError, message: "Observe the source Xcode build number before preparing an archive.") }
-        guard let value = persistedBuild(identity.buildNumber, minimum: minimum),
-              targetMismatches(identity, version: identity.marketingVersion, build: value).isEmpty else {
-            throw OpsError(code: .configurationError, message: "Source build number must be updated and committed before sealing a new archive plan.",
-                           details: ["sourceVersion": .object(proposal(identity: identity, nextBuild: minimum)), "needsDecision": false])
+    static func buildVersionIssues(_ identity: XcodeIdentity) -> [JSONValue] {
+        var issues: [JSONValue] = []
+        if let issue = identity.buildVersionIssue {
+            issues.append(.object(["target": .string(identity.productName),
+                                   "bundleIdentifier": .string(identity.bundleIdentifier),
+                                   "issue": .string(issue)]))
         }
-        return value
+        for target in identity.embeddedTargets {
+            if let issue = target.buildVersionIssue {
+                issues.append(.object(["target": .string(target.target),
+                                       "bundleIdentifier": target.bundleIdentifier.map(JSONValue.string) ?? .null,
+                                       "issue": .string(issue)]))
+            }
+        }
+        return issues
     }
-    static func requiresSourceBuild(plan: ReleasePlan, journal: ReleaseJournal?) -> Bool {
+    static func hasPendingArchive(plan: ReleasePlan, journal: ReleaseJournal?) -> Bool {
         guard !plan.isPromotion, plan.remoteBuild == nil, let archive = plan.steps.first(where: { $0.kind == .archive }) else { return false }
         return journal?.events.contains { $0.kind == .stepSucceeded && $0.stepID == archive.id } != true
     }
-    static func requireSealed(_ identity: XcodeIdentity, build: String) throws {
-        let issues = targetMismatches(identity, version: identity.marketingVersion, build: build)
-        guard identity.buildNumber == build, issues.isEmpty else {
-            throw OpsError(code: .configurationError, message: "Source CURRENT_PROJECT_VERSION differs from the sealed build. Commit the version update and prepare a new plan; never edit the sealed plan.",
-                           details: ["sourceBuild": identity.buildNumber.map(JSONValue.string) ?? .null, "sealedBuild": .string(build), "mismatchedTargets": .array(issues)])
+    static func requireArchiveSource(_ identity: XcodeIdentity, version: String) throws {
+        let issues = targetMismatches(identity, version: version)
+        let buildIssues = buildVersionIssues(identity)
+        let marketingMatches = identity.marketingVersion == version && issues.isEmpty
+        guard marketingMatches, buildIssues.isEmpty else {
+            let message: String
+            if !marketingMatches && !buildIssues.isEmpty {
+                message = "Align the source marketing version across shipped targets and set CFBundleVersion to $(CURRENT_PROJECT_VERSION) in Info.plist before archiving."
+            } else if !buildIssues.isEmpty {
+                message = "Set CFBundleVersion to $(CURRENT_PROJECT_VERSION) in Info.plist before archiving so Archive applies the sealed build number."
+            } else {
+                message = "Align the source marketing version across shipped targets before archiving."
+            }
+            throw OpsError(code: .configurationError, message: message,
+                           details: ["sourceMarketingVersion": .string(identity.marketingVersion),
+                                     "marketingVersion": .string(version),
+                                     "mismatchedTargets": .array(issues),
+                                     "buildVersionIssues": .array(buildIssues)])
         }
     }
 }
 
 public struct VersionsCommand: ParsableCommand {
     public static let configuration = CommandConfiguration(commandName: "versions",
-        abstract: "Plan source version updates before sealing a new archive; never silently bump marketing versions.",
+        abstract: "Plan the archive build number and any marketing version update.",
         subcommands: [VersionsPlanCommand.self])
     @OptionGroup public var global: GlobalOptions
     public init() {}
 }
 
 public struct VersionsPlanCommand: AsyncParsableCommand {
-    public static let configuration = CommandConfiguration(commandName: "plan", abstract: "Read source settings and ASC builds, then return the version update the caller must commit.")
+    public static let configuration = CommandConfiguration(commandName: "plan", abstract: "Read source settings and select the next archive build from the ASC marketing-version train.")
     @OptionGroup public var global: GlobalOptions
     @OptionGroup var credentials: ASCCredentialOptions
     @Option(name: .customLong("project"), help: "Exact registered project ID.") var project: String
@@ -91,12 +116,13 @@ public struct VersionsPlanCommand: AsyncParsableCommand {
         let client = try ASCCommandSupport.makeClient(credentials: credentials, project: target.id)
         let app = try await ReleaseIntentCommand.resolveAppID(client: client, expectedBundle: target.expectedBundleIdentifier, explicit: target.ascAppID)
         let builds = try await SourceVersionBuilds.read(client: client, app: app, version: version)
-        var data = try SourceVersionCheck.proposal(identity: identity, nextBuild: PlanScaffoldSupport.nextBuildNumber(fromRemoteVersions: builds.map(Optional.some)), marketingVersion: version)
+        let build = try PlanScaffoldSupport.nextBuildNumber(fromRemoteVersions: builds.map(Optional.some))
+        var data = SourceVersionCheck.proposal(identity: identity, nextBuild: build, marketingVersion: version)
         data["projectID"] = .string(project); data["sourceCommit"] = .string(commit)
-        let selectedBuild = if case .string(let value)? = data["build"] { value } else { "unknown" }
+        let nextAction = if case .string(let value)? = data["nextAction"] { value } else { "" }
         ASCCommandSupport.emit(subcommand: "versions plan", data: data,
             human: ["source: \(identity.marketingVersion) (\(identity.buildNumber ?? "unknown"))",
-                    "release: \(version) (\(selectedBuild))", "Commit any returned source version update before preparing the release."])
+                    "release: \(version) (\(build))", nextAction])
     }
 }
 

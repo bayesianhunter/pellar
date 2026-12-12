@@ -1,6 +1,6 @@
 # Pellar Agent Contract
 
-This is Pellar's machine contract (`contractVersion` **0.66.0**). Code and tests
+This is Pellar's machine contract (`contractVersion` **0.66.1**). Code and tests
 conform to it; a machine-behavior change lands here first (see
 [Versioning](#22-versioning-capabilities-and-verification)). Engine semantics
 (`observe`/`apply` results, precondition ownership, authorization hierarchy,
@@ -166,9 +166,9 @@ commit.
 {
   "ok": true,
   "command": "pellar version",
-  "data": { "tool": "pellar", "version": "0.66.0", "capabilities": { "apiCatalog": "implemented", "apiMutations": "implemented", "apiProtectedPreparation": "implemented", "apiRead": "implemented", "apiValidation": "implemented", "testflight": "implemented", "appStore": "implemented", "assetLibrary": "implemented", "betaDescriptions": "implemented", "betaGroupManagement": "implemented", "customProductPages": "implemented", "productPageExperiments": "implemented", "productReview": "implemented", "retentionMessaging": "implemented", "performance": "implemented", "phasedReleases": "implemented", "availability": "implemented", "subscriptionMarkets": "implemented", "reports": "implemented", "subscriptionReportDiscovery": "implemented" } },
+  "data": { "tool": "pellar", "version": "0.66.1", "capabilities": { "apiCatalog": "implemented", "apiMutations": "implemented", "apiProtectedPreparation": "implemented", "apiRead": "implemented", "apiValidation": "implemented", "testflight": "implemented", "appStore": "implemented", "assetLibrary": "implemented", "betaDescriptions": "implemented", "betaGroupManagement": "implemented", "customProductPages": "implemented", "productPageExperiments": "implemented", "productReview": "implemented", "retentionMessaging": "implemented", "performance": "implemented", "phasedReleases": "implemented", "availability": "implemented", "subscriptionMarkets": "implemented", "reports": "implemented", "subscriptionReportDiscovery": "implemented" } },
   "error": null,
-  "contractVersion": "0.66.0"
+  "contractVersion": "0.66.1"
 }
 ```
 
@@ -178,7 +178,7 @@ commit.
   "command": "pellar builds list",
   "data": null,
   "error": { "code": "rate_limited", "message": "App Store Connect rate limit hit (HTTP 429). Retry after 30s.", "details": { "httpStatus": 429, "retryAfterSeconds": 30, "path": "/v1/builds" } },
-  "contractVersion": "0.66.0"
+  "contractVersion": "0.66.1"
 }
 ```
 
@@ -1296,9 +1296,15 @@ required, dSYMs, export-options plist, source commit, bundle/version/build and
 - A clean archive gets a hash-bound `.pellar-provenance.json` (schema
   `pellar/1.0.0`) only after source verification and `xcodebuild` success;
   prebuilt adoption requires it (failed publication: engine.md A-5.1). Archive
-  observation ignores any unverified IPA from a later export.
+  observation ignores any unverified IPA from a later export. Build mismatch
+  recovery points to source settings only when the archive digest and provenance
+  match the current plan and archive attempt. Otherwise it requests a check of
+  the existing archive and its provenance.
 - Export options must not enable `manageAppVersionAndBuildNumber`; the IPA's
   unique root `Payload/*.app/Info.plist` must match archive and plan identity.
+  Inspect the build number of the main app and standard embedded app and
+  extension containers (`PlugIns`, `Extensions`, `Watch`, `AppClips`, and macOS
+  equivalents) in the archive and IPA against the sealed build.
   Export options and each `Info.plist` are read up to 1 MiB.
 - Enumeration errors fail closed. Symlinks must resolve inside the artifact
   root, and their root-relative target enters the tree hash; dangling or
@@ -3137,27 +3143,30 @@ permission. A missing choice, conflict or permission sets `needsDecision`;
 ready commands and unknown reads do not. `complete` covers configured
 follow-ups only.
 
-### 19.5 Source version persistence
+### 19.5 Archive build selection
 
-`versions plan` reads the Xcode identity and ASC builds (at most 25 pages) of
-the marketing-version train and returns source/selected version and build,
-`sourceUpdateRequired`, `marketingVersionChanged` and `nextAction`, without
-editing source. The source marketing version is kept unless another is
-selected. An unused positive integer source build at
-or above ASC's minimum is kept; otherwise the proposal is ASC max+1, or 1 for a
-new train. Missing/invalid builds, overflow and incomplete pagination block
-allocation.
+`versions plan` reads the Xcode identity and ASC builds (at most 25 pages)
+of the selected marketing-version train. It returns source and selected
+versions and builds, `sourceUpdateRequired`, `marketingVersionChanged`,
+`mismatchedTargets`, `buildVersionIssues` and `nextAction`. The archive build
+is ASC max+1, or 1 for an empty train. Missing or invalid remote build values,
+overflow and incomplete pagination block allocation. Preparation reads the
+train again before sealing the build.
 
-Preparation requires the source marketing version/build, and those of every
-reported embedded extension target, to match the new archive plan before
-sealing or resuming an unfinished archive; mismatches list targets in
-`mismatchedTargets` (an unused main-app build is not lowered). A stale/missing
-source build is `configuration_error` with `details.sourceVersion` and
-`needsDecision:false`. After a sealed archive success, resume needs no source
-change. Repeated TestFlight delivery never bumps the patch version. Promotion
-and remote-build selection reuse their sealed build without source bumping or
-invented provenance. Workflow:
-[completion](../Skills/pellar/references/completion.md).
+Source build numbers are informational. Archive supplies the sealed
+`CURRENT_PROJECT_VERSION` to Xcode. Before sealing or resuming a pending
+archive, the app and embedded targets must match the planned marketing version
+in source, and any checked-in `Info.plist` declaring `CFBundleVersion` must
+allow the archive build override. Preflight rejects fixed literals in ordinary
+plists. With `INFOPLIST_PREPROCESS=YES`, Pellar checks the resulting build
+number in the archive and exported IPA after Xcode expands the macros.
+The prepare response reports `sourceVersion.matchesRelease`
+as true only when the source marketing version and build both match the plan.
+Marketing-version mismatches in embedded targets are reported in
+`mismatchedTargets`; `Info.plist` build-version issues are reported in
+`buildVersionIssues`. Repeated TestFlight delivery preserves the marketing
+version. Promotion and remote-build selection reuse the selected build.
+Workflow: [completion](../Skills/pellar/references/completion.md).
 
 ## 20. Observed App Store Connect semantics
 

@@ -174,6 +174,7 @@ struct ReleasePreflight {
                 report.add("xcode_paths", .unknown, "No valid checkout path is available for local path checks.")
             }
             if probeXcode, sourceVerified, pathsVerified, let directory, let container {
+                var observedIdentity: XcodeIdentity?
                 do {
                     let identity = try await XcodeBuildIdentityProbe(runner: runner, projectDirectory: directory,
                         container: container, scheme: target.xcode.scheme, configuration: target.xcode.configuration,
@@ -181,12 +182,26 @@ struct ReleasePreflight {
                     try ReleaseIntentCommand.validateXcodeIdentity(identity, target: target, plan: plan)
                     report.add("xcode_identity", .pass, "Observed Xcode bundle ID and signing team match the registry.",
                         evidence: ["marketingVersion": .string(identity.marketingVersion), "build": identity.buildNumber.map(JSONValue.string) ?? .null])
-                    if let plan, SourceVersionCheck.requiresSourceBuild(plan: plan, journal: journal) { try SourceVersionCheck.requireSealed(identity, build: plan.release.build) }
-                    report.add("source_version", identity.buildNumber == nil ? .unknown : .pass,
-                        "Source version observed; a new archive plan also checks the build against ASC before sealing.",
-                        evidence: ["sourceBuild": identity.buildNumber.map(JSONValue.string) ?? .null])
+                    observedIdentity = identity
                 } catch {
                     report.record("xcode_identity", error: error, summary: "Xcode identity was not verified.", next: "Inspect Xcode availability and the selected scheme; resolve any identity mismatch.")
+                }
+                if let identity = observedIdentity {
+                    do {
+                        if let plan {
+                            if SourceVersionCheck.hasPendingArchive(plan: plan, journal: journal) {
+                                try SourceVersionCheck.requireArchiveSource(identity, version: plan.release.marketingVersion)
+                            }
+                        } else {
+                            try SourceVersionCheck.requireArchiveSource(identity, version: identity.marketingVersion)
+                        }
+                        report.add("source_version", .pass,
+                            "Observed the source marketing version and build-version settings. New archives use the build number selected from ASC.",
+                            evidence: ["sourceBuild": identity.buildNumber.map(JSONValue.string) ?? .null])
+                    } catch {
+                        report.record("source_version", error: error, summary: "Source version settings are not ready for archiving.",
+                            next: "Align marketing versions across shipped targets and ensure Info.plist sets CFBundleVersion to $(CURRENT_PROJECT_VERSION), commit, then retry.")
+                    }
                 }
             } else {
                 report.add("xcode_identity", .unknown, probeXcode ? "Xcode was not probed because a local prerequisite was not accepted." : "Xcode was not started in local-only mode.", next: "Use --probe-xcode to read real build settings; it may resolve packages and update build caches.")

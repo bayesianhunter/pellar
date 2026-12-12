@@ -149,7 +149,7 @@ date rather than guessing.
 
 ## Versions and milestone completion
 
-Before a new archive, run `versions plan` and commit any source build update.
+Before a new archive, run `versions plan` to preview the archive build number. Keep the checked-in build settings.
 Completion policy is chosen once per project; follow `completionCheck`
 automatically and ask only for missing decisions or real blockers. See
 [completion.md](references/completion.md).

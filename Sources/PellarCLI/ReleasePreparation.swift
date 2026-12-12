@@ -26,7 +26,7 @@ struct ReleasePreparation {
     var whatsNew: [String] = []
     /// An earlier marketing version whose live copy is read and sealed.
     var copyForwardFrom: String?
-    var requirePersistedSourceBuild = false
+    var requireSourceMarketingVersion = false
 
     func prepare(
         runner: any CommandRunning = SwiftSubprocessCommandRunner(),
@@ -47,6 +47,21 @@ struct ReleasePreparation {
         }
 
         var sourceIdentity = observedIdentity
+        func probeIdentity() async throws -> XcodeIdentity {
+            if let sourceIdentity { return sourceIdentity }
+            let probed = try await XcodeBuildIdentityProbe(
+                runner: runner,
+                projectDirectory: projectDirectory,
+                container: try XcodeBuildAdapterConfiguration.resolveContainer(
+                    projectDirectory: projectDirectory,
+                    explicitWorkspacePath: workspace, explicitProjectPath: projectPath
+                ),
+                scheme: scheme,
+                configuration: configuration
+            ).identity()
+            sourceIdentity = probed
+            return probed
+        }
         let inputs = try await PlanScaffoldInputs(
             app: app,
             scheme: scheme,
@@ -64,21 +79,7 @@ struct ReleasePreparation {
             appStoreSubmission: appStoreSubmission,
             exportCompliance: exportCompliance,
             whatsNew: whatsNew,
-            probeXcodeIdentity: {
-                if let observedIdentity { return observedIdentity }
-                let probed = try await XcodeBuildIdentityProbe(
-                    runner: runner,
-                    projectDirectory: projectDirectory,
-                    container: try XcodeBuildAdapterConfiguration.resolveContainer(
-                        projectDirectory: projectDirectory,
-                        explicitWorkspacePath: workspace, explicitProjectPath: projectPath
-                    ),
-                    scheme: scheme,
-                    configuration: configuration
-                ).identity()
-                sourceIdentity = probed
-                return probed
-            }
+            probeXcodeIdentity: probeIdentity
         )
 
         let client = try makeClient()
@@ -96,19 +97,11 @@ struct ReleasePreparation {
             authorsAppStoreMetadata: inputs.authoring.authoring == .enabled
         )
 
-        let proposedBuild = try remoteBuild?.build ?? Self.build(facts: facts, inputs: inputs, predecessor: predecessor)
-        let build: String
-        if requirePersistedSourceBuild, predecessor == nil, remoteBuild == nil {
-            if sourceIdentity == nil {
-                sourceIdentity = try await XcodeBuildIdentityProbe(runner: runner, projectDirectory: projectDirectory,
-                    container: XcodeBuildAdapterConfiguration.resolveContainer(projectDirectory: projectDirectory,
-                        explicitWorkspacePath: workspace, explicitProjectPath: projectPath), scheme: scheme, configuration: configuration).identity()
-            }
-            guard sourceIdentity?.marketingVersion == inputs.marketingVersion else {
-                throw OpsError(code: .configurationError, message: "Persist the intended marketing version in the source before preparing a new archive.")
-            }
-            build = try SourceVersionCheck.require(identity: sourceIdentity, minimum: proposedBuild)
-        } else { build = proposedBuild }
+        let build = try remoteBuild?.build ?? Self.build(facts: facts, inputs: inputs, predecessor: predecessor)
+        if requireSourceMarketingVersion, predecessor == nil, remoteBuild == nil {
+            let identity = try await probeIdentity()
+            try SourceVersionCheck.requireArchiveSource(identity, version: inputs.marketingVersion)
+        }
         var copyForward: AppStoreCopyForward?
         if let copyForwardFrom {
             guard inputs.authoring.authoring == .enabled else {

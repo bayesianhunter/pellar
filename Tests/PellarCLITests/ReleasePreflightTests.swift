@@ -34,18 +34,25 @@ private actor PreflightRunner: CommandRunning {
     let xcodeFails: Bool
     let bundle: String
     let version: String
+    let extensionVersion: String?
     private var commands: [CommandSpec] = []
     init(directory: String, dirty: Bool = false, gitFails: Bool = false,
-         xcodeFails: Bool = false, bundle: String = "com.example.PellarSample", version: String = "1.8.0") {
+         xcodeFails: Bool = false, bundle: String = "com.example.PellarSample", version: String = "1.8.0",
+         extensionVersion: String? = nil) {
         self.directory = directory; self.dirty = dirty; self.gitFails = gitFails
         self.xcodeFails = xcodeFails; self.bundle = bundle; self.version = version
+        self.extensionVersion = extensionVersion
     }
     func run(_ spec: CommandSpec) async -> CommandResult {
         commands.append(spec)
         let output: String
         if spec.arguments.contains("-showBuildSettings") {
             if xcodeFails { return .init(exitCode: 1, durationMilliseconds: 1, terminationReason: .exited) }
-            output = "[{\"buildSettings\":{\"WRAPPER_EXTENSION\":\"app\",\"PRODUCT_NAME\":\"PellarSample\",\"DEVELOPMENT_TEAM\":\"TEAM123456\",\"MARKETING_VERSION\":\"\(version)\",\"CURRENT_PROJECT_VERSION\":\"12\",\"PRODUCT_BUNDLE_IDENTIFIER\":\"\(bundle)\"}}]"
+            var entries = ["{\"buildSettings\":{\"WRAPPER_EXTENSION\":\"app\",\"PRODUCT_NAME\":\"PellarSample\",\"DEVELOPMENT_TEAM\":\"TEAM123456\",\"MARKETING_VERSION\":\"\(version)\",\"CURRENT_PROJECT_VERSION\":\"12\",\"PRODUCT_BUNDLE_IDENTIFIER\":\"\(bundle)\"}}"]
+            if let extensionVersion {
+                entries.append("{\"target\":\"Widget\",\"buildSettings\":{\"WRAPPER_EXTENSION\":\"appex\",\"MARKETING_VERSION\":\"\(extensionVersion)\",\"CURRENT_PROJECT_VERSION\":\"1\",\"PRODUCT_BUNDLE_IDENTIFIER\":\"\(bundle).widget\"}}")
+            }
+            output = "[\(entries.joined(separator: ","))]"
         } else {
             if gitFails { return .init(exitCode: 128, durationMilliseconds: 1, terminationReason: .exited) }
             if spec.arguments.contains("--show-toplevel") { output = directory }
@@ -414,5 +421,15 @@ extension ReleasePreflightTests {
         let report = await f.evaluate(runner: PreflightRunner(directory: f.checkout.path), plan: true, xcode: true, online: { _ in "6400000001" })
         #expect(state(report, "crash_symbols_access") == nil)
         #expect(report.status == .pass)
+    }
+
+    @Test("embedded marketing-version drift blocks source_version without duplicating xcode_identity", arguments: [false, true])
+    func embeddedDriftBlocksSourceVersion(withPlan: Bool) async throws {
+        let f = try PreflightFixture(); defer { f.remove() }
+        if withPlan { try f.sealPlan() }
+        let report = await f.evaluate(runner: PreflightRunner(directory: f.checkout.path, extensionVersion: "1.7.0"), plan: withPlan, xcode: true)
+        #expect(report.status == .blocked)
+        #expect(report.checks.filter { $0.id == "xcode_identity" }.map(\.status) == [.pass])
+        #expect(report.checks.filter { $0.id == "source_version" }.map(\.status) == [.blocked])
     }
 }

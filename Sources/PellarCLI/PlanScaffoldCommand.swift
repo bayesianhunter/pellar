@@ -149,7 +149,7 @@ public struct PlanScaffoldCommand: AsyncParsableCommand {
             workspace: workspace, projectPath: projectPath,
             betaReview: betaReview.rawValue, whatToTest: whatToTest, group: group,
             metadataAuthoring: metadataAuthoring.rawValue, appStoreSubmission: appStoreSubmission.rawValue,
-            exportCompliance: exportCompliance, whatsNew: whatsNew, requirePersistedSourceBuild: true)
+            exportCompliance: exportCompliance, whatsNew: whatsNew, requireSourceMarketingVersion: true)
     }
 
     public func run() async throws {

@@ -208,7 +208,7 @@ public struct XcodeBuildExecutionAdapter: ReleaseExecutionAdapter, ReleaseLocalO
     ) async throws -> ReleaseStepObservation {
         switch step.kind {
         case .archive:
-            return await observeArchive(plan: plan)
+            return await observeArchive(plan: plan, attemptID: context.attemptID)
         case .export:
             return await observeExport(plan: plan, context: context)
         case .validateArtifact:
@@ -420,7 +420,7 @@ public struct XcodeBuildExecutionAdapter: ReleaseExecutionAdapter, ReleaseLocalO
         )
     }
 
-    private func observeArchive(plan: ReleasePlan) async -> ReleaseStepObservation {
+    private func observeArchive(plan: ReleasePlan, attemptID: String?) async -> ReleaseStepObservation {
         do {
             let evidence = try await inspector.inspect(
                 plan: plan,
@@ -445,9 +445,18 @@ public struct XcodeBuildExecutionAdapter: ReleaseExecutionAdapter, ReleaseLocalO
                 )
             }
             guard Self.artifactPresent(at: plan.archive.path) == false else {
+                let isBuildMismatch = (error as? ReleasePlanValidationError)?.issues.contains {
+                    $0 == "archive build does not match plan"
+                        || ($0.contains(" CFBundleVersion ") && $0.hasSuffix("does not match planned build \(plan.release.build)"))
+                } == true
+                var recovery = Self.archivePathRecovery
+                if isBuildMismatch, let attemptID,
+                   XcodeReleaseBuildArtifactInspector.matchesArchiveAttempt(plan: plan, attemptID: attemptID) {
+                    recovery = Self.archiveBuildMismatchRecovery
+                }
                 return .init(state: .unknown, confidence: .unknown,
                     message: "The planned archive could not be verified: \(Self.describe(error))",
-                    recoverySuggestion: Self.archivePathRecovery)
+                    recoverySuggestion: recovery)
             }
             do {
                 _ = try XcodeLocalExportOptions(plan: plan)
@@ -675,6 +684,8 @@ public struct XcodeBuildExecutionAdapter: ReleaseExecutionAdapter, ReleaseLocalO
     private static let commandNotDispatched: [String: JSONValue] = ["command_dispatched": .bool(false)]
     private static let archivePathRecovery =
         "Check that the archive path is accessible and inspect any existing archive and its provenance. Move confirmed stale output and its sidecar aside, preserve possible output of an unresolved attempt, then reconcile and resume."
+    private static let archiveBuildMismatchRecovery =
+        "The archived bundle's CFBundleVersion does not match the sealed plan build. Check how the reported target produces CFBundleVersion and ensure it follows $(CURRENT_PROJECT_VERSION) during Archive. Commit the correction and prepare a fresh release plan; do not resume this run."
     private static let sourceRecovery =
         "Restore the planned repository, commit and clean worktree, then resume the same run; Xcode was not started."
 
