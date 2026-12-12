@@ -26,6 +26,12 @@ public struct DistributionBuilder {
             let version = try Self.offline(binary: binary, arguments: ["version"])
             guard let versionName = version["version"] as? String, version["tool"] as? String == "pellar" else { throw DevelopmentError("Executable identity mismatch") }
             try DevelopmentIO.require(versionName.range(of: "^[0-9A-Za-z.+-]+$", options: .regularExpression) != nil, "Invalid release version")
+            if signingIdentity != nil {
+                let changelog = try DevelopmentIO.read(root.appendingPathComponent("CHANGELOG.md"))
+                if !Self.hasReleaseDate(String(decoding: changelog, as: UTF8.self), version: versionName) {
+                    FileHandle.standardError.write(Data("warning: Before publishing, date the first CHANGELOG.md entry as ## \(versionName) (YYYY-MM-DD) and rebuild the package.\n".utf8))
+                }
+            }
             let summary = try Self.offline(binary: binary, arguments: ["api", "summary"])
             let source = try DevelopmentIO.object(DevelopmentIO.read(root.appendingPathComponent("Sources/PellarCore/Resources/OfficialAPI/coverage.json")))
             try DevelopmentIO.require(summary["credentialAccess"] as? Bool == false && summary["networkRequests"] as? Bool == false && (summary["official"] as? NSDictionary)?.isEqual(to: source["metadata"] as? [String: Any] ?? [:]) == true, "Packaged catalog differs from source or claims external access")
@@ -34,6 +40,14 @@ public struct DistributionBuilder {
             try assemble(binary: binary, output: output, name: "pellar-\(versionName)-darwin-\(architecture)",
                          official: summary["official"] ?? [:], signing: signing)
         }
+    }
+
+    static func hasReleaseDate(_ changelog: String, version: String) -> Bool {
+        let heading = changelog.split(whereSeparator: \.isNewline).first { $0.hasPrefix("## ") }
+        let format = Date.ISO8601FormatStyle().year().month().day()
+        guard let match = heading?.wholeMatch(of: /## ([0-9]+\.[0-9]+\.[0-9]+) \(([0-9]{4}-[0-9]{2}-[0-9]{2})\)/),
+              match.1 == version, let day = try? format.parse(String(match.2)) else { return false }
+        return format.format(day) == match.2
     }
 
     private static func sign(_ binary: URL, identity: String?) throws -> String {

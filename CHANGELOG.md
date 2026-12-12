@@ -4,12 +4,12 @@ Pellar has one version number, reported as `version` and as `contractVersion`
 in every JSON envelope. See [docs/contract.md](docs/contract.md) §22 for the
 versioning rules.
 
-## 0.66.1 (unreleased)
+## 0.66.1 (2026-12-12)
 
 - Assign new archive build numbers from the App Store Connect version train.
   The app and its extensions can keep their checked-in build settings.
 
-## 0.66.0 (unreleased)
+## 0.66.0 (2026-12-05)
 
 First public release of Pellar.
 

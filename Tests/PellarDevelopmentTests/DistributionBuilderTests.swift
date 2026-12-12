@@ -17,7 +17,16 @@ import Testing
             try body(temporary, binary, DistributionBuilder(root: root))
         }
     }
-    @Test("documented standalone install and uninstall work in the user's shell",
+    @Test("only a dated first changelog entry for the packaged version is ready for release")
+    func releaseDates() {
+        let dated = "## 1.2.3 (2024-02-29)"
+        #expect(DistributionBuilder.hasReleaseDate("# Changelog\n\n\(dated)", version: "1.2.3"))
+        for heading in ["## 1.2.3 (unreleased)", "## 1.2.3 (2025-02-29)", "## 1.2.4 (2025-02-28)"] {
+            #expect(!DistributionBuilder.hasReleaseDate("\(heading)\n\(dated)", version: "1.2.3"))
+        }
+    }
+
+    @Test("documented standalone download, install and uninstall work in the user's shell",
           arguments: ["clean", "replacement", "failed-launch"], ["sh", "zsh"])
     func documentedUninstall(scenario: String, shell: String) throws {
         let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -27,11 +36,12 @@ import Testing
             let section = try #require(instructions.components(separatedBy: marker).last)
             return try #require(section.components(separatedBy: "```sh\n").dropFirst().first?.components(separatedBy: "```").first)
         }
+        let downloadBlock = try block(after: "## Use a distribution")
         let installBlock = try block(after: "Then verify the archive, install it")
         let uninstallBlock = try block(after: "For a standalone installation,")
         try DevelopmentIO.temporary { root in
             let fm = FileManager.default
-            let name = "pellar-0.66.0-darwin-arm64"
+            let name = "pellar-12.3.4-darwin-arm64"
             let package = root.appendingPathComponent(name)
             let share = root.appendingPathComponent(".local/share/pellar")
             let install = share.appendingPathComponent(name)
@@ -66,7 +76,23 @@ import Testing
                 return try DevelopmentIO.command("/bin/sh", ["-c", "exec /bin/zsh -fi < \"$1\"", "sh", input.path],
                                                  directory: root, environment: environment, check: false)
             }
-            let installation = try pasted(installBlock)
+            let stubs = #"""
+                unset package
+                uname() { echo arm64; }
+                curl() {
+                  echo "$2" >> requests
+                  if [ "$2" = https://api.github.com/repos/bayesianhunter/pellar/releases/latest ]; then
+                    echo '{"tag_name":"v12.3.4"}'
+                  fi
+                }
+                """#
+            let installation = try pasted(stubs + "\n" + downloadBlock + "\n" + installBlock)
+            let base = "https://github.com/bayesianhunter/pellar/releases/download/v12.3.4"
+            let requests = try String(contentsOf: root.appendingPathComponent("requests"), encoding: .utf8)
+            #expect(requests.split(separator: "\n").map(String.init) == [
+                "https://api.github.com/repos/bayesianhunter/pellar/releases/latest",
+                "\(base)/\(archive)", "\(base)/SHA256SUMS",
+            ])
             if scenario == "failed-launch" {
                 #expect(installation.status == 137)
                 #expect(try fm.contentsOfDirectory(atPath: bin.path).isEmpty)
