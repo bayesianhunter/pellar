@@ -10,11 +10,13 @@ struct XcodeIdentity: Equatable {
     let marketingVersion: String
     let bundleIdentifier: String
     var buildNumber: String? = nil
+    var buildVersionIssue: String? = nil
     struct EmbeddedTargetVersion: Equatable {
         let target: String
         let bundleIdentifier: String?
         let marketingVersion: String?
         let buildNumber: String?
+        var buildVersionIssue: String? = nil
     }
     var embeddedTargets: [EmbeddedTargetVersion] = []
 
@@ -189,7 +191,8 @@ struct XcodeBuildIdentityProbe {
                             ?? settings["PRODUCT_NAME"] as? String ?? "unidentified extension",
                          bundleIdentifier: settings["PRODUCT_BUNDLE_IDENTIFIER"] as? String,
                          marketingVersion: marketingVersion(settings),
-                         buildNumber: settings["CURRENT_PROJECT_VERSION"] as? String)
+                         buildNumber: settings["CURRENT_PROJECT_VERSION"] as? String,
+                         buildVersionIssue: buildVersionIssue(settings))
         }
         let resolution = marketingVersionResolution(settings)
         guard let version = resolution.version else {
@@ -201,6 +204,7 @@ struct XcodeBuildIdentityProbe {
             marketingVersion: version,
             bundleIdentifier: try value("PRODUCT_BUNDLE_IDENTIFIER"),
             buildNumber: settings["CURRENT_PROJECT_VERSION"] as? String,
+            buildVersionIssue: buildVersionIssue(settings),
             embeddedTargets: embeddedTargets
         )
     }
@@ -211,6 +215,45 @@ struct XcodeBuildIdentityProbe {
         marketingVersionResolution(settings).version
     }
 
+    // Xcode reports expanded settings, so an indirect reference can only be
+    // verified against the sealed build in the finished bundle.
+    static func buildVersionIssue(_ settings: [String: Any]) -> String? {
+        func nonBlank(_ value: Any?) -> String? {
+            guard let raw = value as? String, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return raw
+        }
+        // Preprocessing can supply keys and expand bare macros before Xcode writes the bundle plist.
+        if let preprocess = settings["INFOPLIST_PREPROCESS"] as? String,
+           ["YES", "TRUE", "1"].contains(preprocess.uppercased()) { return nil }
+        guard let plist = infoPlist(for: settings) else { return nil }
+        guard let raw = plist["CFBundleVersion"] else {
+            return (settings["GENERATE_INFOPLIST_FILE"] as? String)?.uppercased() == "NO"
+                ? "Info.plist has no CFBundleVersion"
+                : nil
+        }
+        guard let declared = nonBlank(raw) else {
+            return "Info.plist CFBundleVersion is empty or non-string"
+        }
+        let trimmed = declared.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.contains(/\$\([^)]+\)|\$\{[^}]+\}/) else {
+            return "Info.plist CFBundleVersion is \"\(trimmed)\" and does not reference a build setting"
+        }
+        return nil
+    }
+
+    private static func infoPlist(for settings: [String: Any]) -> [String: Any]? {
+        func nonBlank(_ value: Any?) -> String? {
+            guard let raw = value as? String, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return raw
+        }
+        guard let file = nonBlank(settings["INFOPLIST_FILE"]),
+              let root = file.hasPrefix("/") ? "/" : nonBlank(settings["SRCROOT"]) ?? nonBlank(settings["PROJECT_DIR"]),
+              let data = FileManager.default.contents(atPath: URL(fileURLWithPath: file, relativeTo: URL(fileURLWithPath: root)).standardized.path),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        else { return nil }
+        return plist
+    }
+
     /// `missing` completes the sentence that explains why no version was found.
     private static func marketingVersionResolution(_ settings: [String: Any]) -> (version: String?, missing: String) {
         func nonBlank(_ value: Any?) -> String? {
@@ -219,10 +262,7 @@ struct XcodeBuildIdentityProbe {
         }
         let absent = "its Info.plist has no CFBundleShortVersionString."
         if let version = nonBlank(settings["MARKETING_VERSION"]) { return (version, "") }
-        guard let file = nonBlank(settings["INFOPLIST_FILE"]),
-              let root = file.hasPrefix("/") ? "/" : nonBlank(settings["SRCROOT"]) ?? nonBlank(settings["PROJECT_DIR"]),
-              let data = FileManager.default.contents(atPath: URL(fileURLWithPath: file, relativeTo: URL(fileURLWithPath: root)).standardized.path),
-              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+        guard let plist = infoPlist(for: settings),
               let declared = nonBlank(plist["CFBundleShortVersionString"]) else { return (nil, absent) }
         let version = (try? #/\$[({]([A-Za-z0-9_]+)[)}]/#.wholeMatch(in: declared))
             .map { nonBlank(settings[String($0.output.1)]) ?? declared } ?? declared

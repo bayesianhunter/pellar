@@ -203,19 +203,44 @@ struct ReleasePreparationTests {
         }
     }
 
-    @Test("source persistence blocks a stale build before preparation files exist")
-    func sourcePersistenceStopsStaleBuild() async throws {
+    @Test("release preparation selects ASC max plus one with source build one")
+    func unchangedSourceBuild() async throws {
         let root = try directory()
         defer { try? FileManager.default.removeItem(at: root) }
         let request = ReleasePreparation(app: "app", scheme: "Example", projectDirectory: root.path,
-            outputDirectory: root.appendingPathComponent("output").path, requirePersistedSourceBuild: true)
+            outputDirectory: root.appendingPathComponent("output").path, requireSourceMarketingVersion: true)
         let observed = XcodeIdentity(productName: "Example", teamID: "TEAM123456", marketingVersion: "2.0",
             bundleIdentifier: "com.example.Third", buildNumber: "1")
-        await #expect {
-            _ = try await request.prepare(runner: PreparationRunner(), observedIdentity: observed,
-                makeClient: { ASCClient(transport: PreparationTransport()) })
-        } throws: { ($0 as? OpsError)?.details?["needsDecision"] == false }
+        let prepared = try await request.prepare(runner: PreparationRunner(), observedIdentity: observed,
+            makeClient: { ASCClient(transport: PreparationTransport()) })
+        #expect(prepared.draft.release.build == "8")
         #expect(!FileManager.default.fileExists(atPath: request.outputDirectory))
+    }
+
+    @Test("source marketing version mismatch or fixed Info.plist CFBundleVersion blocks preparation before creating outputs")
+    func sourceArchiveIssuesBlockPreparation() async throws {
+        let root = try directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let mismatchRequest = ReleasePreparation(app: "app", scheme: "Example", projectDirectory: root.path,
+            outputDirectory: root.appendingPathComponent("output-version").path, marketingVersion: "2.0", requireSourceMarketingVersion: true)
+        let wrongVersion = XcodeIdentity(productName: "Example", teamID: "TEAM123456", marketingVersion: "1.9",
+            bundleIdentifier: "com.example.Third", buildNumber: "1")
+        await #expect {
+            _ = try await mismatchRequest.prepare(runner: PreparationRunner(), observedIdentity: wrongVersion,
+                makeClient: { ASCClient(transport: PreparationTransport()) })
+        } throws: { ($0 as? OpsError)?.details?["sourceMarketingVersion"] == .string("1.9") }
+        #expect(!FileManager.default.fileExists(atPath: mismatchRequest.outputDirectory))
+
+        let fixedBuildRequest = ReleasePreparation(app: "app", scheme: "Example", projectDirectory: root.path,
+            outputDirectory: root.appendingPathComponent("output-build").path, requireSourceMarketingVersion: true)
+        let fixedBuild = XcodeIdentity(productName: "Example", teamID: "TEAM123456", marketingVersion: "2.0",
+            bundleIdentifier: "com.example.Third", buildNumber: "1",
+            buildVersionIssue: "Info.plist CFBundleVersion is \"1\" instead of \"$(CURRENT_PROJECT_VERSION)\"")
+        await #expect {
+            _ = try await fixedBuildRequest.prepare(runner: PreparationRunner(), observedIdentity: fixedBuild,
+                makeClient: { ASCClient(transport: PreparationTransport()) })
+        } throws: { ($0 as? OpsError)?.message.contains("$(CURRENT_PROJECT_VERSION)") == true }
+        #expect(!FileManager.default.fileExists(atPath: fixedBuildRequest.outputDirectory))
     }
 
     @Test("a dirty checkout stops before the Xcode probe or credential loading")

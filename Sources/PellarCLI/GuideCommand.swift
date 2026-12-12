@@ -29,7 +29,7 @@ public struct GuideCommand: ParsableCommand {
     }
 
     private static let principles: [String] = [
-        "Query before asking the user. Build numbers, group IDs, current store copy and accepted screenshot sizes are all readable. Read the minimum unused build from App Store Connect, persist it in the source version settings and commit before sealing a new archive plan. Preserve the marketing version unless explicitly changed.",
+        "Query before asking the user. Build numbers, group IDs, current store copy and accepted screenshot sizes are all readable. Seal the next build number from the App Store Connect version train and apply it during Archive. Preserve the marketing version unless explicitly changed.",
         "For a normal TestFlight delivery, show What to Test and the exact plan/run scope once, then proceed under that recorded confirmation. Each write still needs its own exact grant. App Store actions, changed scope and future builds are outside this delivery approval; see guide --topic testflight.",
         "run reconcile observes remote state and may append local journal observations; it never applies a remote write.",
         "unknown is not failure. It means the remote effect is undetermined. Observe the real state instead of repeating the write.",

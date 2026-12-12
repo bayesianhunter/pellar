@@ -168,8 +168,14 @@ private struct LocalRetryFixture {
             try FileManager.default.createDirectory(at: dSYMs, withIntermediateDirectories: true)
             let app = ["CFBundleIdentifier": plan.app.bundleIdentifier,
                        "CFBundleShortVersionString": plan.release.marketingVersion, "CFBundleVersion": plan.release.build]
-            let info = try PropertyListSerialization.data(fromPropertyList: ["ApplicationProperties": app], format: .xml, options: 0)
+            var properties = app
+            properties["ApplicationPath"] = "Applications/PellarSample.app"
+            let info = try PropertyListSerialization.data(fromPropertyList: ["ApplicationProperties": properties], format: .xml, options: 0)
             try info.write(to: archive.appendingPathComponent("Info.plist"))
+            let appDir = archive.appendingPathComponent("Products/Applications/PellarSample.app", isDirectory: true)
+            try FileManager.default.createDirectory(at: appDir, withIntermediateDirectories: true)
+            try PropertyListSerialization.data(fromPropertyList: app, format: .xml, options: 0)
+                .write(to: appDir.appendingPathComponent("Info.plist"))
             let options = try PropertyListSerialization.data(fromPropertyList: ["method": "app-store-connect"], format: .xml, options: 0)
             try options.write(to: URL(fileURLWithPath: plan.export.optionsPath))
         }

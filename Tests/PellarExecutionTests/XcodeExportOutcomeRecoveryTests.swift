@@ -25,8 +25,14 @@ struct XcodeExportOutcomeRecoveryTests {
         }
         let app = ["CFBundleIdentifier": plan.app.bundleIdentifier,
                    "CFBundleShortVersionString": plan.release.marketingVersion, "CFBundleVersion": plan.release.build]
-        let archiveInfo = try PropertyListSerialization.data(fromPropertyList: ["ApplicationProperties": app], format: .xml, options: 0)
+        var properties = app
+        properties["ApplicationPath"] = "Applications/PellarSample.app"
+        let archiveInfo = try PropertyListSerialization.data(fromPropertyList: ["ApplicationProperties": properties], format: .xml, options: 0)
         try archiveInfo.write(to: URL(fileURLWithPath: plan.archive.path).appendingPathComponent("Info.plist"))
+        let appDir = URL(fileURLWithPath: plan.archive.path).appendingPathComponent("Products/Applications/PellarSample.app", isDirectory: true)
+        try FileManager.default.createDirectory(at: appDir, withIntermediateDirectories: true)
+        try PropertyListSerialization.data(fromPropertyList: app, format: .xml, options: 0)
+            .write(to: appDir.appendingPathComponent("Info.plist"))
         let content: [String: String] = [
             "IDEDistribution.standard.log": #"Starting export with options: {"destination":"export","method":"app-store-connect","generateAppStoreInformation":false}"#,
             "IDEDistributionPipeline.log": "Processing step: IDEDistributionCreateIPAStep\n/usr/bin/ditto exited with 0\nSkipping step: IDEDistributionAppStoreInformationStep because it said so\n",

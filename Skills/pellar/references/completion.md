@@ -30,23 +30,22 @@ policy on later releases without asking again; changing it needs an explicit
 decision.
 
 Run `versions plan --project <id> --checkout /abs/app` before preparing a new
-archive. The next build number is the minimum unused build in the ASC
-marketing-version train, never a global maximum or `CURRENT_PROJECT_VERSION`.
-For `source_update_required`, update the repository's version source and all
-shipped targets under the project's rules and commit before `release --stage
-prepare`; this is routine work within the authorized release, not an owner
-handoff. Never hide a stale source build with archive-only overrides. Already
-archived runs keep their source and resume without a bump. A concurrent upload
-may require another bump and a fresh plan; never edit a sealed plan.
+archive. Pellar selects one above the highest build in that ASC marketing-version
+train, starting at 1 for an empty train. Archive applies the sealed number to
+the app and its extensions. Leave source build numbers alone, as long as each
+target produces the planned `CFBundleVersion`. This includes Xcode-generated
+plists, build-setting references, and preprocessed plists whose macros expand
+to the planned build. For `source_update_required`, align marketing
+versions across shipped targets or wire `CFBundleVersion` to
+`$(CURRENT_PROJECT_VERSION)` and commit before preparing. If another upload
+takes the selected number, prepare a fresh plan against the updated train.
 
 Keep the source marketing version for repeated TestFlight builds. Choose a new
 marketing version only from explicit owner intent or an established project
 rule. Use `versions plan --marketing-version <version>` to plan that change.
 A promotion or selected existing ASC build reuses its exact build; do not bump
 or claim that a selected remote build's local provenance was verified.
-Report the source marketing version/build, the actual uploaded version/build,
-and whether the source update was committed. Upload success alone does not
-prove a source version update.
+Report the actual uploaded marketing version and build number.
 
 ## Release tag scheme
 

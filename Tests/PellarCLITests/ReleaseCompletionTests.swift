@@ -110,31 +110,22 @@ struct ReleaseCompletionTests {
     }
 }
 
-@Suite("Source version persistence")
+@Suite("Archive build selection")
 struct SourceVersionTests {
     static func identity(build: String?) -> XcodeIdentity {
         .init(productName: "Sample", teamID: "TEAM123456", marketingVersion: "1.2.0", bundleIdentifier: "com.example.sample", buildNumber: build)
     }
-    @Test("repeated TF preserves marketing version, requires source build update, and converges without double increment")
-    func repeatedTestFlight() throws {
-        let old = SourceVersionCheck.proposal(identity: Self.identity(build: "1"), nextBuild: "12")
-        #expect(old["marketingVersion"] == "1.2.0" && old["build"] == "12")
-        #expect(old["marketingVersionChanged"] == false && old["sourceUpdateRequired"] == true)
-        let failure = #expect(throws: OpsError.self) { _ = try SourceVersionCheck.require(identity: Self.identity(build: "1"), minimum: "12") }
-        #expect(failure?.details?["sourceVersion"] != nil)
-        #expect(try SourceVersionCheck.require(identity: Self.identity(build: "12"), minimum: "12") == "12")
-        #expect(SourceVersionCheck.proposal(identity: Self.identity(build: "12"), nextBuild: "12")["sourceUpdateRequired"] == false)
-        #expect(try SourceVersionCheck.require(identity: Self.identity(build: "14"), minimum: "12") == "14")
-        #expect(throws: OpsError.self) { _ = try SourceVersionCheck.require(identity: Self.identity(build: "12"), minimum: "13") }
+    @Test("new archives use the ASC build independent of the checked-in build", arguments: ["1", "12", "14"])
+    func repeatedTestFlight(build: String) {
+        let plan = SourceVersionCheck.proposal(identity: Self.identity(build: build), nextBuild: "12")
+        #expect(plan["marketingVersion"] == "1.2.0" && plan["build"] == "12")
+        #expect(plan["sourceBuild"] == .string(build) && plan["sourceUpdateRequired"] == false)
     }
-    @Test("marketing version changes only with explicit intent and sealed mismatches stop")
-    func explicitVersionAndSealedGate() throws {
+
+    @Test("an explicit marketing version change still requires a source update")
+    func explicitVersion() throws {
         let data = SourceVersionCheck.proposal(identity: Self.identity(build: "12"), nextBuild: "1", marketingVersion: "1.3.0")
         #expect(data["marketingVersionChanged"] == true && data["sourceUpdateRequired"] == true && data["build"] == "1")
-        #expect(throws: OpsError.self) { try SourceVersionCheck.requireSealed(Self.identity(build: "1"), build: "12") }
-        for value in [nil, "", "1.2", "0", "-1", "01"] as [String?] {
-            #expect(SourceVersionCheck.persistedBuild(value, minimum: "1") == nil)
-        }
         #expect(throws: OpsError.self) { _ = try PlanScaffoldSupport.nextBuildNumber(fromRemoteVersions: [String(Int.max)]) }
     }
 }
@@ -180,20 +171,20 @@ extension ReleaseCompletionTests {
 }
 
 extension SourceVersionTests {
-    @Test("source persistence gates a pending archive, not an already archived legacy run")
+    @Test("source marketing version gates a pending archive, not an already archived legacy run")
     func legacyArchivedRunCanResume() throws {
         let plan = try ReviewLoginSetupTests.plan(demoAccount: false)
         let archive = try #require(plan.steps.first { $0.kind == .archive })
         let started = try ReleaseJournalEvent.make(sequence: 0, runID: ReleaseTagSafetyTests.runB,
             planHash: plan.planHash, occurredAt: Date(), kind: .runStarted)
         let pending = try ReleaseJournal(events: [started])
-        #expect(SourceVersionCheck.requiresSourceBuild(plan: plan, journal: pending))
+        #expect(SourceVersionCheck.hasPendingArchive(plan: plan, journal: pending))
         let observed = try ReleaseJournalEvent.make(sequence: 1, runID: started.runID, planHash: plan.planHash,
             occurredAt: Date(), kind: .stepObserved, stepID: archive.id, previousEventHash: started.eventHash)
-        #expect(SourceVersionCheck.requiresSourceBuild(plan: plan, journal: try ReleaseJournal(events: [started, observed])))
+        #expect(SourceVersionCheck.hasPendingArchive(plan: plan, journal: try ReleaseJournal(events: [started, observed])))
         let succeeded = try ReleaseJournalEvent.make(sequence: 1, runID: started.runID, planHash: plan.planHash,
             occurredAt: Date(), kind: .stepSucceeded, stepID: archive.id, previousEventHash: started.eventHash)
-        #expect(!SourceVersionCheck.requiresSourceBuild(plan: plan, journal: try ReleaseJournal(events: [started, succeeded])))
+        #expect(!SourceVersionCheck.hasPendingArchive(plan: plan, journal: try ReleaseJournal(events: [started, succeeded])))
     }
 }
 
@@ -218,7 +209,7 @@ extension ReleaseCompletionTests {
 }
 
 extension SourceVersionTests {
-    @Test("source planning and sealing reject stale or missing embedded-target versions")
+    @Test("embedded marketing versions must match while archive build settings override source builds")
     func embeddedTargetVersionsMustMatch() throws {
         func probe(extensionBuild: String?, extensionVersion: String? = "1.2.0") throws -> XcodeIdentity {
             var extensionSettings: [String: String] = ["WRAPPER_EXTENSION": "appex", "PRODUCT_BUNDLE_IDENTIFIER": "com.example.sample.widget"]
@@ -237,16 +228,92 @@ extension SourceVersionTests {
         for (build, version) in [("13", "1.2.0"), (nil, "1.2.0"), ("14", nil), ("14", "1.1.0")] as [(String?, String?)] {
             let identity = try probe(extensionBuild: build, extensionVersion: version)
             let proposal = SourceVersionCheck.proposal(identity: identity, nextBuild: "12")
-            #expect(proposal["sourceUpdateRequired"] == true)
-            #expect(proposal["build"] == "14")
+            let matches = version == "1.2.0"
+            #expect(proposal["sourceUpdateRequired"] == .bool(!matches))
+            #expect(proposal["build"] == "12")
             guard case .array(let targets)? = proposal["mismatchedTargets"] else { Issue.record("Expected target evidence"); continue }
-            #expect(targets.count == 1)
-            #expect(throws: OpsError.self) { _ = try SourceVersionCheck.require(identity: identity, minimum: "12") }
-            #expect(throws: OpsError.self) { try SourceVersionCheck.requireSealed(identity, build: "14") }
+            #expect(targets.count == (matches ? 0 : 1))
+            if matches {
+                try SourceVersionCheck.requireArchiveSource(identity, version: "1.2.0")
+            } else {
+                #expect(throws: OpsError.self) { try SourceVersionCheck.requireArchiveSource(identity, version: "1.2.0") }
+            }
         }
-        let synchronized = try probe(extensionBuild: "14")
-        #expect(try SourceVersionCheck.require(identity: synchronized, minimum: "12") == "14")
-        try SourceVersionCheck.requireSealed(synchronized, build: "14")
-        #expect(SourceVersionCheck.proposal(identity: synchronized, nextBuild: "12")["sourceUpdateRequired"] == false)
+    }
+
+    @Test("prepare reports a source match only for the exact marketing version and build")
+    func sourceVersionReport() {
+        let release = ReleasePlan.ReleaseIdentity(marketingVersion: "1.2.0", build: "8")
+        for (version, build, matches) in [("1.2.0", "8", true), ("1.2.0", "1", false),
+                                           ("1.1.0", "8", false), ("1.2.0", nil, false)] {
+            let identity = XcodeIdentity(productName: "Sample", teamID: "TEAM123456", marketingVersion: version,
+                                         bundleIdentifier: "com.example.sample", buildNumber: build)
+            #expect(ReleaseIntentCommand.sourceVersion(identity, release: release) == .object([
+                "marketingVersion": .string(version), "build": build.map(JSONValue.string) ?? .null,
+                "matchesRelease": .bool(matches),
+            ]))
+        }
+    }
+
+    @Test("archive preparation defers build-setting references and rejects fixed build numbers")
+    func infoPlistBuildVersionReferences() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("plist-build-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func probe(appPlist: [String: Any]?, extPlist: [String: Any]? = nil, generatePlist: String = "NO",
+                   preprocess: String = "NO") throws -> XcodeIdentity {
+            var appSettings: [String: Any] = ["WRAPPER_EXTENSION": "app", "PRODUCT_NAME": "Sample",
+                "DEVELOPMENT_TEAM": "TEAM123456", "MARKETING_VERSION": "1.2.0", "CURRENT_PROJECT_VERSION": "1",
+                "INFOPLIST_PREPROCESS": preprocess, "APP_BUILD": "1", "PRODUCT_BUNDLE_IDENTIFIER": "com.example.sample",
+                "SRCROOT": root.path, "GENERATE_INFOPLIST_FILE": generatePlist]
+            if let appPlist {
+                try PropertyListSerialization.data(fromPropertyList: appPlist, format: .xml, options: 0)
+                    .write(to: root.appendingPathComponent("App-Info.plist"))
+                appSettings["INFOPLIST_FILE"] = "App-Info.plist"
+            }
+            var entries: [[String: Any]] = [["target": "Sample", "buildSettings": appSettings]]
+            if let extPlist {
+                try PropertyListSerialization.data(fromPropertyList: extPlist, format: .xml, options: 0)
+                    .write(to: root.appendingPathComponent("Widget-Info.plist"))
+                entries.append(["target": "Widget", "buildSettings": ["WRAPPER_EXTENSION": "appex",
+                    "PRODUCT_BUNDLE_IDENTIFIER": "com.example.sample.widget", "MARKETING_VERSION": "1.2.0",
+                    "CURRENT_PROJECT_VERSION": "1", "APP_BUILD": "1", "SRCROOT": root.path, "INFOPLIST_FILE": "Widget-Info.plist",
+                    "GENERATE_INFOPLIST_FILE": generatePlist, "INFOPLIST_PREPROCESS": preprocess]])
+            }
+            return try XcodeBuildIdentityProbe.identity(fromShowBuildSettingsJSON: String(decoding:
+                JSONSerialization.data(withJSONObject: entries), as: UTF8.self))
+        }
+
+        for valid in [
+            try probe(appPlist: ["CFBundleVersion": "$(CURRENT_PROJECT_VERSION)"]),
+            try probe(appPlist: ["CFBundleVersion": "${CURRENT_PROJECT_VERSION}"]),
+            try probe(appPlist: ["CFBundleVersion": "$(APP_BUILD)"], extPlist: ["CFBundleVersion": "${APP_BUILD}"]),
+            try probe(appPlist: ["CFBundleVersion": "APP_BUILD"], extPlist: ["CFBundleVersion": "WIDGET_BUILD"], preprocess: "YES"),
+            try probe(appPlist: ["CFBundleVersion": "APP_BUILD"], preprocess: "true"),
+            try probe(appPlist: ["CFBundleVersion": "APP_BUILD"], preprocess: "1"),
+            try probe(appPlist: [:], generatePlist: "YES"),
+            try probe(appPlist: nil, generatePlist: "YES"),
+        ] {
+            let proposal = SourceVersionCheck.proposal(identity: valid, nextBuild: "8")
+            #expect(proposal["sourceBuild"] == "1" && proposal["build"] == "8")
+            #expect(proposal["sourceUpdateRequired"] == false)
+            #expect(proposal["buildVersionIssues"] == .array([]))
+            try SourceVersionCheck.requireArchiveSource(valid, version: "1.2.0")
+        }
+
+        for invalid in [
+            try probe(appPlist: ["CFBundleVersion": "APP_BUILD"], preprocess: "NO"),
+            try probe(appPlist: ["CFBundleVersion": "1"]),
+            try probe(appPlist: [:], generatePlist: "NO"),
+            try probe(appPlist: ["CFBundleVersion": "$(CURRENT_PROJECT_VERSION)"], extPlist: ["CFBundleVersion": "1"]),
+        ] {
+            let proposal = SourceVersionCheck.proposal(identity: invalid, nextBuild: "8")
+            #expect(proposal["status"] == "source_update_required")
+            #expect(proposal["sourceUpdateRequired"] == true)
+            guard case .array(let issues)? = proposal["buildVersionIssues"] else { Issue.record("Expected buildVersionIssues"); continue }
+            #expect(issues.count == 1)
+            let error = #expect(throws: OpsError.self) { try SourceVersionCheck.requireArchiveSource(invalid, version: "1.2.0") }
+            #expect(error?.message.contains("$(CURRENT_PROJECT_VERSION)") == true)
+        }
     }
 }
