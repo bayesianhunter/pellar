@@ -17,12 +17,20 @@ import Testing
             try body(temporary, binary, DistributionBuilder(root: root))
         }
     }
-    @Test("only a dated first changelog entry for the packaged version is ready for release")
-    func releaseDates() {
-        let dated = "## 1.2.3 (2024-02-29)"
-        #expect(DistributionBuilder.hasReleaseDate("# Changelog\n\n\(dated)", version: "1.2.3"))
-        for heading in ["## 1.2.3 (unreleased)", "## 1.2.3 (2025-02-29)", "## 1.2.4 (2025-02-28)"] {
-            #expect(!DistributionBuilder.hasReleaseDate("\(heading)\n\(dated)", version: "1.2.3"))
+    @Test("only Developer ID packages require a dated first changelog entry matching the binary")
+    func releaseDates() throws {
+        try fixture { _, _, builder in
+            let file = builder.root.appendingPathComponent("CHANGELOG.md")
+            let dated = "## 1.2.3 (2024-02-29)"
+            try DevelopmentIO.write(Data("# Changelog\n\n\(dated)".utf8), file)
+            try builder.checkReleaseDate(version: "1.2.3", developerID: true)
+            for text in ["# Changelog", "## 1.2.3 (unreleased)", "## 1.2.3 (2025-02-29)", "## 1.2.4 (2025-02-28)\n\(dated)"] {
+                try DevelopmentIO.write(Data(text.utf8), file)
+                try builder.checkReleaseDate(version: "1.2.3", developerID: false)
+                #expect(throws: DevelopmentError.self) {
+                    try builder.checkReleaseDate(version: "1.2.3", developerID: true)
+                }
+            }
         }
     }
 

@@ -21,17 +21,12 @@ public struct DistributionBuilder {
         try DevelopmentIO.temporary { temporary in
             let binary = temporary.appendingPathComponent("pellar")
             try Self.copy(URL(fileURLWithPath: productPath).appendingPathComponent("pellar"), binary)
-            _ = try DevelopmentIO.command("/usr/bin/strip", ["-S", "-x", binary.path])
-            let signing = try Self.sign(binary, identity: signingIdentity)
             let version = try Self.offline(binary: binary, arguments: ["version"])
             guard let versionName = version["version"] as? String, version["tool"] as? String == "pellar" else { throw DevelopmentError("Executable identity mismatch") }
             try DevelopmentIO.require(versionName.range(of: "^[0-9A-Za-z.+-]+$", options: .regularExpression) != nil, "Invalid release version")
-            if signingIdentity != nil {
-                let changelog = try DevelopmentIO.read(root.appendingPathComponent("CHANGELOG.md"))
-                if !Self.hasReleaseDate(String(decoding: changelog, as: UTF8.self), version: versionName) {
-                    FileHandle.standardError.write(Data("warning: Before publishing, date the first CHANGELOG.md entry as ## \(versionName) (YYYY-MM-DD) and rebuild the package.\n".utf8))
-                }
-            }
+            try checkReleaseDate(version: versionName, developerID: signingIdentity != nil)
+            _ = try DevelopmentIO.command("/usr/bin/strip", ["-S", "-x", binary.path])
+            let signing = try Self.sign(binary, identity: signingIdentity)
             let summary = try Self.offline(binary: binary, arguments: ["api", "summary"])
             let source = try DevelopmentIO.object(DevelopmentIO.read(root.appendingPathComponent("Sources/PellarCore/Resources/OfficialAPI/coverage.json")))
             try DevelopmentIO.require(summary["credentialAccess"] as? Bool == false && summary["networkRequests"] as? Bool == false && (summary["official"] as? NSDictionary)?.isEqual(to: source["metadata"] as? [String: Any] ?? [:]) == true, "Packaged catalog differs from source or claims external access")
@@ -42,12 +37,15 @@ public struct DistributionBuilder {
         }
     }
 
-    static func hasReleaseDate(_ changelog: String, version: String) -> Bool {
+    func checkReleaseDate(version: String, developerID: Bool) throws {
+        guard developerID else { return }
+        let changelog = String(decoding: try DevelopmentIO.read(root.appendingPathComponent("CHANGELOG.md")), as: UTF8.self)
         let heading = changelog.split(whereSeparator: \.isNewline).first { $0.hasPrefix("## ") }
         let format = Date.ISO8601FormatStyle().year().month().day()
         guard let match = heading?.wholeMatch(of: /## ([0-9]+\.[0-9]+\.[0-9]+) \(([0-9]{4}-[0-9]{2}-[0-9]{2})\)/),
-              match.1 == version, let day = try? format.parse(String(match.2)) else { return false }
-        return format.format(day) == match.2
+              match.1 == version, let day = try? format.parse(String(match.2)), format.format(day) == match.2 else {
+            throw DevelopmentError("Before Developer ID signing, set the first CHANGELOG.md entry to ## \(version) (YYYY-MM-DD) with a valid release date.")
+        }
     }
 
     private static func sign(_ binary: URL, identity: String?) throws -> String {
