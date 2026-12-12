@@ -47,24 +47,24 @@ include `arm64` (Apple silicon) only; on an Intel Mac, [run from
 source](#run-from-source). For archives that have not been notarized, see
 [Archives downloaded with a browser](#archives-downloaded-with-a-browser).
 
-Run the commands below in one shell, in an empty download directory. First set
-the package name:
+Start in an empty download directory and use the same shell for each step.
+This looks up the latest GitHub release once and downloads both files from
+that tag. To pin a version, replace the first two lines with `tag=vX.Y.Z &&`,
+using the tag from [Releases](https://github.com/bayesianhunter/pellar/releases).
 
 ```sh
-version=0.66.0
-package="pellar-$version-darwin-$(uname -m)"
-```
-
-Download with `curl`, which doesn't add the browser quarantine attribute. If
-you downloaded both files with a browser instead, move them into this
-directory and follow [Archives downloaded with a
-browser](#archives-downloaded-with-a-browser) before continuing.
-
-```sh
-base="https://github.com/bayesianhunter/pellar/releases/download/v$version"
-curl -fLO "$base/$package.tar.gz" &&
+tag=$(curl -fsSL https://api.github.com/repos/bayesianhunter/pellar/releases/latest |
+  plutil -extract tag_name raw - | grep -Ex 'v[0-9]+\.[0-9]+\.[0-9]+') &&
+  package="pellar-${tag#v}-darwin-$(uname -m)" &&
+  base="https://github.com/bayesianhunter/pellar/releases/download/$tag" &&
+  curl -fLO "$base/$package.tar.gz" &&
   curl -fLO "$base/SHA256SUMS"
 ```
+
+If a command fails, stop and retry the download. If you used a browser,
+put both files from the same release in this directory, set `package` to
+the archive name without `.tar.gz`, and follow [Archives downloaded with a
+browser](#archives-downloaded-with-a-browser) before continuing.
 
 Then verify the archive, install it under your home directory and check it:
 
@@ -125,8 +125,9 @@ a new directory. Run the extracted `pellar version --json` and
 
 ### Upgrade a distribution
 
-Download and verify the new version as above, then install it beside the
-current one and repoint the command:
+Repeat the [download step](#use-a-distribution) in a new empty directory.
+The following commands verify the new version, install it beside the current
+one and update the launcher.
 
 ```sh
 (
@@ -169,7 +170,9 @@ For Homebrew, run `pellar uninstall --purge && brew uninstall pellar`.
 
 For a standalone installation, use the same release archive and
 `SHA256SUMS` that you used to install. The archive supplies the exact files to
-remove. Run this from the download directory, with `package` set as above:
+remove. In the original download directory, set `package` to the installed
+archive name without `.tar.gz`. Keep using that release even if a newer
+version is available.
 
 ```sh
 (
