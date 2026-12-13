@@ -134,6 +134,8 @@ public struct AnalyticsReportManifest: Codable, Equatable, Sendable {
     }
     public let schemaVersion: String
     public let requestID: String
+    public let requestAccessType: String?
+    public let dailyInstances: [String: String]?
     public let reportID: String
     public let reportName: String
     public let reportCategory: String
@@ -315,8 +317,19 @@ public struct AnalyticsReportDownloadService: Sendable {
         }
 
         let completedAt = Self.timestamp(now())
+        let access = request.attributes?.accessType
+        var inventory: [String: String]?
+        if granularity == "DAILY", access == "ONGOING",
+           instances.items.allSatisfy({ $0.attributes?.granularity != nil }) {
+            let daily = instances.items.filter { $0.attributes?.granularity == "DAILY" }
+            let dates = Dictionary(uniqueKeysWithValues: daily.compactMap { item in
+                item.attributes?.processingDate.map { (item.id, $0) }
+            })
+            if dates.count == daily.count, dates[instanceID] == processingDate { inventory = dates }
+        }
         let manifest = AnalyticsReportManifest(
-            schemaVersion: PellarSchemaVersion.v1, requestID: requestID, reportID: reportID,
+            schemaVersion: PellarSchemaVersion.v1, requestID: requestID,
+            requestAccessType: access, dailyInstances: inventory, reportID: reportID,
             reportName: reportName, reportCategory: reportCategory, instanceID: instanceID,
             granularity: granularity, processingDate: processingDate,
             segmentOrder: "api_response_ordinal_only_no_semantic_ordering",
@@ -571,9 +584,15 @@ public struct AnalyticsReportDownloadService: Sendable {
     package static func verifiedCompletedFiles(in root: URL) throws -> Set<String> {
         let manifestURL = root.appendingPathComponent("manifest.json")
         let ownerURL = root.appendingPathComponent(".pellar-reports-owner.json")
-        let segments = root.appendingPathComponent("segments")
-        try rejectSymlink(segments, label: "segments directory")
-        let manifest = try readManifest(manifestURL)
+        let manifest = try completedManifest(in: root, bytes: bookkeeping(manifestURL))
+        try verifyCompletedManifest(manifest, root: root)
+        return Set([manifestURL.path, ownerURL.path] + manifest.segments.map { root.appendingPathComponent($0.finalRelativePath).path })
+    }
+
+    static func completedManifest(in root: URL, bytes: Data) throws -> AnalyticsReportManifest {
+        try rejectSymlink(root, label: "report directory")
+        let ownerURL = root.appendingPathComponent(".pellar-reports-owner.json")
+        let manifest = try JSONDecoder().decode(AnalyticsReportManifest.self, from: bytes)
         let owner = try read(Owner.self, from: ownerURL, label: "output ownership sentinel")
         guard owner.schemaVersion == PellarSchemaVersion.v1, manifest.schemaVersion == owner.schemaVersion,
               manifest.completionState == "completed", !manifest.segments.isEmpty,
@@ -581,25 +600,31 @@ public struct AnalyticsReportDownloadService: Sendable {
               owner.instanceID == manifest.instanceID else {
             throw OpsError(code: .integrityError, message: "No matching completed analytics report.")
         }
-        try verifyCompletedManifest(manifest, root: root)
-        return Set([manifestURL.path, ownerURL.path] + manifest.segments.map { root.appendingPathComponent($0.finalRelativePath).path })
+        return manifest
     }
 
-    private static func verifyCompletedManifest(_ manifest: AnalyticsReportManifest, root: URL) throws {
-        try requireUnique(manifest.segments.map(\.segmentID), noun: "manifest segment")
+    static func validateSegmentLayout(_ manifest: AnalyticsReportManifest, root: URL) throws {
         let segmentDirectory = root.appendingPathComponent("segments", isDirectory: true)
+        try rejectSymlink(segmentDirectory, label: "segments directory")
         let expectedFiles = Set(manifest.segments.map { URL(fileURLWithPath: $0.finalRelativePath).lastPathComponent })
         // Finder and similar tools add dotfiles such as .DS_Store; only listed segments may start with a dot.
         let actualFiles = Set(try FileManager.default.contentsOfDirectory(atPath: segmentDirectory.path)
             .filter { !$0.hasPrefix(".") || expectedFiles.contains($0) })
-        guard actualFiles == expectedFiles else {
+        guard actualFiles == expectedFiles, expectedFiles.count == manifest.segments.count else {
             throw OpsError(code: .integrityError, message: "Completed report directory contains unlisted or missing segment artifacts.")
         }
         for (index, segment) in manifest.segments.enumerated() {
-            guard segment.apiOrdinal == index + 1, segment.completionState == "completed",
+            guard !segment.segmentID.isEmpty, segment.apiOrdinal == index + 1, segment.completionState == "completed",
                   segment.appleChecksum.algorithm == "MD5", segment.localChecksum.algorithm == "SHA-256",
                   segment.finalRelativePath == "segments/\(safeID(segment.segmentID)).raw"
             else { throw OpsError(code: .integrityError, message: "Completed report manifest has invalid provenance/order.") }
+            try rejectSymlink(root.appendingPathComponent(segment.finalRelativePath), label: "completed segment")
+        }
+    }
+
+    private static func verifyCompletedManifest(_ manifest: AnalyticsReportManifest, root: URL) throws {
+        try validateSegmentLayout(manifest, root: root)
+        for segment in manifest.segments {
             let digest = try digest(root.appendingPathComponent(segment.finalRelativePath))
             guard digest.size == segment.rawByteCount, digest.md5 == segment.appleChecksum.value,
                   digest.sha256 == segment.localChecksum.value

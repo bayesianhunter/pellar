@@ -68,7 +68,16 @@ enum WorkflowGuide {
                     .init(path: "reports requests list", reason: "Discover existing report requests for the exact app."),
                     .init(path: "reports list", reason: "Discover available report names and IDs before selecting acquisition data."),
                     .init(path: "reports instances list", reason: "Select the actual report period and granularity."),
-                    .init(path: "reports download", reason: "Keep raw report segments and their provenance manifest for agent analysis."),
+                    .init(path: "reports download", reason: "Keep every relevant DAILY instance and its completed manifest, including later corrections."),
+                    .init(path: "reports acquisition", reason: "Compare equal event-date windows offline by territory and source. Save private evidence for follow-up."),
+                    .init(path: "aso observe", reason: "Sample public Search API order, watched app listings and competitors in one country."),
+                    .init(path: "profiles list", reason: "Select a local Apple Ads profile separately from App Store Connect."),
+                    .init(path: "init", reason: "Use --goal apple-ads on first use or later. Follow setup.nextAction and pause for the owner."),
+                    .init(path: "doctor", reason: "Verify only the selected Ads profile with --goal apple-ads."),
+                    .init(path: "aso setup", reason: "Resume the same local setup as init --goal apple-ads."),
+                    .init(path: "aso accounts", reason: "Only for authorized Apple Ads research, check the separate OAuth identity and account roles."),
+                    .init(path: "aso popularity", reason: "Read a bounded sample of relative term popularity for one country, genre and week or month."),
+                    .init(path: "aso assess", reason: "Review private history offline, optionally with a verified acquisition comparison for that country."),
                     .init(path: "custom-product-pages list", reason: "Inspect existing custom product pages before proposing audience variants."),
                     .init(path: "experiments list", reason: "Inspect experiment state; a running experiment is not evidence of uplift."),
                     .init(path: "experiments show", reason: "Bind experiment and treatment identities to separately observed outcome evidence; this read has no outcome statistics."),
@@ -76,18 +85,18 @@ enum WorkflowGuide {
                 steps: [
                     "Establish enough product context and show the owner a sourced understanding. Load Skills/pellar/references/aso.md; it owns the owner checkpoints of every stage.",
                     "Agree on the objective and market: app, audience, locale, territory, platform and discovery, download or page-conversion objective.",
-                    "Research keywords, intent and the baseline: snapshot live versus editable copy and assets with app-store-versions, and discover acquisition reports. Load Skills/pellar/references/aso-data.md for report fields, corrections and compatible populations.",
-                    "Diagnose discovery, keyword relevance, audience fit and page communication with the owner before treating a priority as settled.",
+                    "For download trends or a store change, load Skills/pellar/references/aso-data.md. Discover and download both Standard DAILY families. Pass each manifest to reports acquisition with one app, territory/device scope and --output. Use --end for trends or --exposure-date for a verified change. Use aso observe for public keywords without credentials. Only for requested relative demand, follow init --goal apple-ads or resume with aso setup. Verify access with doctor --goal apple-ads, select from aso accounts and test with aso popularity.",
+                    "Use aso assess for saved research. Keep capture dates distinct from report dates. Inspect status, daily coverage, absolute changes by territory and source, and single-day spikes. Compare live and prior localized copy and ordered screenshots with the product context, exposure dates, concurrent releases and traffic mix. Separate observations from hypotheses and propose a check that could disprove each priority.",
                     "Prepare a concrete proposal and measurement plan: exact localized copy or ordered visual variants, hypothesis, metric, guardrails and decision rule. Separate metadata before/after observation from randomized PPO tests.",
                     "Execute only the confirmed scope through guide --topic app-store, promotional-text, screenshots, asset-library or product-pages, keeping their plans, grants and drift checks.",
-                    "Collect outcomes from private baseline, change and outcome artifacts; resume from them without replaying effects, and report worse, inconclusive or blocked results.",
+                    "Reopen the private comparison and exposure evidence. For missing or provisional dates check skipped and later DAILY instances. Follow continuations.compare with new --manifest inputs and a fresh --output. For older snapshots add the saved request listing with --requests once. Explain no_rows using noRowsBasis. Report comparableDays per metric with coverage and selection bias. Keep whole-window deltas separate. Resume on corrections and report worse, inconclusive or blocked results without replaying any effect.",
                 ],
                 boundaries: [
-                    "The reads are available evidence routes, not a list to fetch before understanding the product. There is no ASO run engine, optimizer or ranking service; snapshot, proposal and analysis artifacts are agent-owned.",
+                    "Choose reads for the question. The CLI computes observed counts and event ratios. The agent owns product interpretation and proposals. Search can include ads. Downloads can bypass the product page. Before/after evidence cannot isolate a keyword or creative effect.",
                     "Everything up to and including the proposal is read-only. Report-request creation needs its own authority; Finance access is not required.",
-                    "No keyword search-volume, natural-ranking or competitor-intelligence provider is integrated. Search-source traffic is not per-keyword demand, and missing or suppressed data is not zero.",
+                    "Public result order does not establish device rank. Apple Ads popularity is relative demand, never absolute volume, competitor sales or keyword-attributed downloads. Missing or suppressed data stays unknown.",
                     "PPO reads expose structure and state, not result metrics, and no public API or report provides PPO outcome statistics: record the gap, recheck on an official API or report update, and use no browser or manual-user fallback. ppo-promotions prepare/status promotes media of a non-running treatment; experiments icon-prepare selects a draft treatment icon; experiment stop and running promotion stay blocked.",
-                    "On a missing permission, metric or execution route, report the exact gap. Diagnosis-only authority never creates a key, buys a data source, submits a release or starts an experiment.",
+                    "On a missing permission, metric or execution route, report the exact gap. Ask before preparing or importing a key. Only the owner can approve a single local clipboard read after copying the identifier block. Diagnosis-only authority never creates a key, buys a data source, submits a release or starts an experiment.",
                 ]
             )
         case .productReview:
@@ -219,7 +228,7 @@ enum WorkflowGuide {
                     .init(path: "release", reason: "--stage inspect checks origin, clean HEAD, Bundle ID and team against the registry; no ASC write."),
                 ],
                 steps: [
-                    "Choose configure, testflight, app-store or reports from the user's request. Resolve the exact project and its rules; never infer one from the current directory. Reports can use an explicit numeric --app without an Xcode registry.",
+                    "Choose configure, testflight, app-store or reports from the user's request. Optional Apple Ads profiles use init --goal apple-ads independently at first use or later. Follow Skills/pellar/references/aso-data.md for owner registration, a single consented clipboard import and doctor --goal apple-ads. Skip project and release steps for Ads. Resolve the exact project and its rules; never infer one from the current directory. Reports can use an explicit numeric --app without an Xcode registry.",
                     "Run init --goal <goal> with the exact project/checkout or reports app and chosen profile. Reuse configured credentials; explicit --key imports only that path. Confirmed credentials remain saved if project selection still needs an answer.",
                     "Read the single setup under data or error.details. For nextAction.answer, present its questions and append --answer id=value to the returned argv. For act, complete the authorized work before reentry; for run, execute the authorized local/read step. Blocked or unknown requires changed input, completed actions or new external evidence; never loop unchanged commands.",
                     "Project creation and edits use projects configure, preview by default and save reviewed local changes with --write. Discovery verifies shared archive-enabled schemes and identities; answer xcode_candidate only with an exact returned option. Init uses the same service and binds the saved registry path to machine configuration.",
@@ -414,7 +423,7 @@ enum WorkflowGuide {
             )
         case .overview, .reports:
             return .init(
-                purpose: "Discover and download raw App Analytics report segments with pellar reports.",
+                purpose: "Discover and download App Analytics reports and compare acquisition evidence offline.",
                 reads: [
                     .init(path: "reports requests list", reason: "Resolve the app's existing analytics request."),
                     .inspectPost("/v1/analyticsReportRequests", reason: "If no matching request exists, inspect its creation schema and execution route."),
@@ -423,11 +432,13 @@ enum WorkflowGuide {
                     .init(path: "reports instances list", reason: "Select an instance and granularity."),
                     .init(path: "reports segments list", reason: "Inspect the instance's downloadable segments."),
                     .init(path: "reports download", reason: "Download verified raw segments to a local directory."),
+                    .init(path: "reports acquisition", reason: "Compare verified Standard DAILY Discovery and Engagement and Downloads manifests offline."),
                 ],
                 steps: [
                     "Run commands --path '<command>' --json for its exact required identifiers.",
                     "Resolve app → request → report → instance → segment IDs through the read commands.",
                     "Download the exact selected request/report/instance using its managed default directory or an explicit dedicated destination. The agent follows returned paths and argv; the owner does not name internal files. Inspect the completed manifest before claiming completion.",
+                    "For recent downloads and store-change reviews, follow guide --topic aso. Use reports acquisition with all relevant manifests and keep pending or sparse outcomes explicit.",
                 ],
                 boundaries: [
                     "The reports commands read existing requests. To create one, inspect analyticsReportRequests_createInstance with api show and authorize an exact api plan.",
@@ -437,7 +448,7 @@ enum WorkflowGuide {
             )
         case .credentials:
             return .init(
-                purpose: "Configure App Store Connect credentials and diagnose discovery, signing and API access separately.",
+                purpose: "Configure App Store Connect or optional Apple Ads credentials and verify each identity independently.",
                 reads: [
                     .init(path: "profiles list", reason: "Inspect configured identity labels, paths and task routes without probing private keys."),
                     .init(path: "init", reason: "Reuse task credentials or discover/import a needed key with explicit owner choices."),
@@ -446,7 +457,7 @@ enum WorkflowGuide {
                 steps: [
                     "Reuse a typed profile or select team/individual with --key-kind or ASC_KEY_KIND, plus exact key ID and private-key path. Team identities require issuer; individual identities never ask for one. Without a kind, an issuer from --issuer-id or ASC_ISSUER_ID identifies a team key, otherwise the key's AuthKey_/ApiKey_ filename decides; a missing issuer alone never means individual. With no key configured at all, start with init.",
                     "Use init --goal <goal> to reuse the selected configured identity first; only discover keys when needed, or pass --key explicitly. Standard AuthKey and ApiKey filenames identify team and individual downloads. Confirm move into the corresponding 0600 standard runtime path, keep an external reference or ignore it. Preserve a separate owner-managed archive; init does not back up keys.",
-                    "profiles list shows key kind and public identity metadata, runtime path, storage kind, default selection, global and project operation routes. Routes describe credential selection, never verified Apple permissions. See Skills/pellar/references/credentials.md.",
+                    "profiles list distinguishes App Store Connect and Apple Ads profiles. Add Ads at any time through init --goal apple-ads. For App Store Connect it shows key kind and public identity metadata, runtime path, storage kind, default selection, global and project operation routes. Routes describe credential selection, never verified Apple permissions. See Skills/pellar/references/credentials.md.",
                     "Use doctor --goal reports --app <numeric-id> for unified setup verification of the selected report-read identity. Other goals do not request Analytics or automatically route to another key. The separate reports doctor diagnostic retains its domain protocol; report-request creation still needs its exact profile/plan and independently authorized write.",
                     "Follow setup.nextAction without a second completion flag. Ask only unresolved non-secret choices, perform authorized integration work and preserve target/profile/offline constraints. A denied or unknown read is not permission to switch identities or infer write access.",
                     "After a 401, setup asks issuer_<KEYID> again for a team issuer Apple never accepted; a verified issuer or individual key means a new key. profiles update <name> --issuer-id <uuid> changes an issuer explicitly; the next online read verifies it.",

@@ -60,6 +60,23 @@ struct GuideCommandTests {
         }
     }
 
+    @Test("both acquisition routes lead from verified downloads to a resumable comparison", arguments: ["aso", "reports"])
+    func acquisition(_ topic: String) async throws {
+        let data = try await commandData(["guide", "--topic", topic])
+        let reads = try #require(data["reads"] as? [[String: Any]])
+        let paths = reads.compactMap { $0["key"] as? String }
+        #expect(paths.contains("reports download") && paths.contains("reports acquisition"))
+        let steps = try #require(data["steps"] as? [String]).joined(separator: " ")
+        #expect(steps.contains("reports acquisition"))
+        if topic == "aso" {
+            #expect(Set(["profiles list", "init", "doctor", "aso setup", "aso accounts", "aso observe", "aso popularity", "aso assess"]).isSubset(of: paths))
+            #expect(steps.contains("aso assess") && steps.contains("aso observe") && steps.contains("aso setup"))
+            #expect(steps.contains("init --goal apple-ads") && steps.contains("doctor --goal apple-ads"))
+            #expect(steps.contains("--exposure-date") && steps.contains("continuations.compare"))
+            #expect(steps.contains("--requests") && steps.contains("noRowsBasis") && steps.contains("comparableDays"))
+        }
+    }
+
     @Test("App Store release guidance routes mainland checks to the availability website handoffs")
     func mainlandReleaseRouting() async throws {
         let release = try await commandData(["guide", "--topic", "app-store"])

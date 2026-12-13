@@ -50,6 +50,7 @@ public struct UninstallCommand: ParsableCommand {
         }
         human += external.keys.sorted().map { "External setting \($0): \(external[$0]!)" }
         human += derivedData.map { "Xcode build data, kept; delete it yourself if no longer needed: \($0)" }
+        human += inventory.retainedCredentialDirectories.map { "Apple Ads credentials kept: \($0)" }
         human += inventory.retainedBuildArtifacts.map { "Build artifact, kept: \($0)" }
         ASCCommandSupport.emit(subcommand: "uninstall", data: [
             "purged": .bool(purge), "managedPaths": .array(paths.map(JSONValue.string)),
@@ -58,6 +59,7 @@ public struct UninstallCommand: ParsableCommand {
             "openRuns": .array(inventory.openRuns.map(JSONValue.object)),
             "externalOverrides": .object(external.mapValues(JSONValue.string)),
             "xcodeDerivedData": .array(derivedData.map(JSONValue.string)),
+            "retainedCredentialDirectories": .array(inventory.retainedCredentialDirectories.map(JSONValue.string)),
             "retainedBuildArtifacts": .array(inventory.retainedBuildArtifacts.map(JSONValue.string)),
         ], human: human)
     }
@@ -68,6 +70,7 @@ struct UninstallInventory {
     var directories: [UninstallEntry] = []
     var unrecognized: [String] = []
     var openRuns: [[String: JSONValue]] = []
+    var retainedCredentialDirectories: [String] = []
     var retainedBuildArtifacts: [String] = []
     var recordedJournalPaths: [String: Set<String>] = [:]
 }
@@ -164,6 +167,16 @@ struct UninstallStorage {
             let physical = resolvedParent + "/" + (root as NSString).lastPathComponent
             for entry in Self.entries(physical, into: &result) {
                 switch (String(root.dropFirst(home.count + 1)), entry.name) {
+                case (".config/pellar", "apple-ads") where entry.isDirectory:
+                    let files = Self.entries(entry.path, into: &result)
+                    let names: Set<String> = ["private-key.pem", "public-key.pem", "identifiers.txt"]
+                    if entry.metadata.st_mode & 0o077 == 0,
+                       files.contains(where: { $0.name == "private-key.pem" && $0.metadata.st_mode & 0o077 == 0 }),
+                       files.allSatisfy({ $0.isFile && names.contains($0.name) }) {
+                        result.retainedCredentialDirectories.append(entry.path)
+                    } else {
+                        result.unrecognized.append(entry.path)
+                    }
                 case (".config/pellar", "projects") where entry.isDirectory:
                     Self.leaves(entry.path, into: &result) { file in
                         let name = Self.stagedTarget(file.name) ?? file.name
@@ -605,6 +618,7 @@ struct UninstallStorage {
         var referenced = ["ASC_PRIVATE_KEY_PATH", "APP_STORE_CONNECT_API_KEY_KEY_FILEPATH"].compactMap { environment[$0] }
         for settings in [environment, ["HOME": defaultHome]] {
             if let local = try? LocalConfiguration.loadIfPresent(environment: settings) {
+                referenced += local.configuration.adsProfiles.values.map(\.privateKeyPath)
                 for profile in local.configuration.profiles.values {
                     switch profile {
                     case .ascConfig(let path): configs.append(path)
@@ -726,6 +740,7 @@ struct UninstallStorage {
             }
         }
         for directory in directories.values.sorted(by: { $0.path.count > $1.path.count }) {
+            if inventory.retainedCredentialDirectories.contains(where: { $0 == directory.path || $0.hasPrefix(directory.path + "/") }) { continue }
             if inventory.retainedBuildArtifacts.contains(where: { $0.hasPrefix(directory.path + "/") }) { continue }
             try Self.withParent(of: directory, directories: directories) { parent in
                 var info = stat()

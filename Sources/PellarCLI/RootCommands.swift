@@ -35,6 +35,8 @@ public struct PellarCommand: OpsRootCommand {
         "availability": .implemented,
         "subscriptionMarkets": .implemented,
         "reports": .implemented,
+        "acquisitionReports": .implemented,
+        "storeResearch": .implemented,
         "subscriptionReportDiscovery": .implemented,
     ]
 
@@ -55,6 +57,7 @@ public struct PellarCommand: OpsRootCommand {
             OfficialAPICommand.self,
             AppleSettingsCommand.self,
             AnalyticsReportsCommand.self,
+            StoreResearchCommand.self,
             PhasedReleasesCommand.self,
             VersionCommand.self,
             DoctorCommand.self,

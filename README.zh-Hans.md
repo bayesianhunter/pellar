@@ -39,4 +39,24 @@ pellar release --project "$PROJECT_ID" --checkout "$APP_CHECKOUT" \
 用 `pellar guide --json` 查工作流，`pellar commands --path release --json` 查
 发版参数，`pellar api summary --json` 查 App Store Connect API 覆盖。
 
+## 让 Agent 帮你做 ASO
+
+可以直接问「上个月首次下载的变化主要来自哪些市场和来源？建议我先改一处，告诉我怎么验证。」
+没有接入账号也可以先问「在中国区搜这三个词，会看到哪些 App？」
+
+以下流程需要包含 0.67.0 ASO 命令的版本。让 Agent 先用 `pellar guide --topic aso --json`
+检查当前版本支持的命令，再按[首次接入指引](Skills/pellar/references/aso-data.md#first-use)操作。
+
+- **看公开搜索结果**无需登录。位置只代表这次 API 返回的顺序。
+- **复盘下载**复用 App Store Connect 分析报告。数据缺哪几天，Agent 会告诉你。
+- **查关键词相对热度**才需要 Apple Ads。首次安装时可配，也能随时对 Agent 说
+  「帮我补上 Apple Ads 只读查询，保留现有发版配置」。Agent 用
+  `pellar init --goal apple-ads` 检查并引导接入。管理员在
+  `Account Settings → User Management` 指定 `API Read Only` 用户。
+  该用户在 `Account Settings → API` 登记公钥，在这台 Mac 上复制 Apple
+  返回的整段信息，告诉 Agent「已复制，同意 Pellar 读取一次剪贴板」。
+  Pellar 将标识存入对应账号。无需编辑文件或发送密钥，Agent 接着验权、试查。
+
+改完商店页后，可以用相同口径再复盘一次。关键词热度不能证明某个词带来了多少下载。
+
 [命令约定](docs/contract.md) · [安全](SECURITY.md) · [Apache-2.0](LICENSE) · [声明](NOTICE)

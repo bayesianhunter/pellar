@@ -1,6 +1,6 @@
 # Pellar Agent Contract
 
-This is Pellar's machine contract (`contractVersion` **0.66.1**). Code and tests
+This is Pellar's machine contract (`contractVersion` **0.67.0**). Code and tests
 conform to it; a machine-behavior change lands here first (see
 [Versioning](#22-versioning-capabilities-and-verification)). Engine semantics
 (`observe`/`apply` results, precondition ownership, authorization hierarchy,
@@ -166,9 +166,9 @@ commit.
 {
   "ok": true,
   "command": "pellar version",
-  "data": { "tool": "pellar", "version": "0.66.1", "capabilities": { "apiCatalog": "implemented", "apiMutations": "implemented", "apiProtectedPreparation": "implemented", "apiRead": "implemented", "apiValidation": "implemented", "testflight": "implemented", "appStore": "implemented", "assetLibrary": "implemented", "betaDescriptions": "implemented", "betaGroupManagement": "implemented", "customProductPages": "implemented", "productPageExperiments": "implemented", "productReview": "implemented", "retentionMessaging": "implemented", "performance": "implemented", "phasedReleases": "implemented", "availability": "implemented", "subscriptionMarkets": "implemented", "reports": "implemented", "subscriptionReportDiscovery": "implemented" } },
+  "data": { "tool": "pellar", "version": "0.67.0", "capabilities": { "acquisitionReports": "implemented", "storeResearch": "implemented", "apiCatalog": "implemented", "apiMutations": "implemented", "apiProtectedPreparation": "implemented", "apiRead": "implemented", "apiValidation": "implemented", "testflight": "implemented", "appStore": "implemented", "assetLibrary": "implemented", "betaDescriptions": "implemented", "betaGroupManagement": "implemented", "customProductPages": "implemented", "productPageExperiments": "implemented", "productReview": "implemented", "retentionMessaging": "implemented", "performance": "implemented", "phasedReleases": "implemented", "availability": "implemented", "subscriptionMarkets": "implemented", "reports": "implemented", "subscriptionReportDiscovery": "implemented" } },
   "error": null,
-  "contractVersion": "0.66.1"
+  "contractVersion": "0.67.0"
 }
 ```
 
@@ -178,7 +178,7 @@ commit.
   "command": "pellar builds list",
   "data": null,
   "error": { "code": "rate_limited", "message": "App Store Connect rate limit hit (HTTP 429). Retry after 30s.", "details": { "httpStatus": 429, "retryAfterSeconds": 30, "path": "/v1/builds" } },
-  "contractVersion": "0.66.1"
+  "contractVersion": "0.67.0"
 }
 ```
 
@@ -440,7 +440,14 @@ group/other permissions, else `configuration_error`; missing means none. Schema
 - `profiles.<name>`: `{ascConfigPath}` (an `ASC_CONFIG_PATH`-format file) or
   `{identity, privateKeyPath, issuerStatus?}`; `issuerStatus` (team keys only)
   is `verified` or `rejected`, absent meaning unverified (4.4).
-- `defaultProfile`: the default for every command.
+- An Apple Ads entry in that same map uses
+  `{provider:"apple-ads",privateKeyPath,publicKeySHA256,identifiers?}`.
+  The optional object contains exactly `clientId`, `teamId` and `keyId`.
+  Absence means pending registration. The SHA-256 binds the raw public key.
+  A key and label may belong to only one Ads profile. ASC routes, defaults
+  and project bindings cannot reference an Ads profile. Older strict
+  readers reject the extended file. Upgrade clients sharing the file first.
+- `defaultProfile` selects the default App Store Connect identity.
 - `capabilityProfiles`: `analytics_reports` or an exact locked operation ID →
   profile. Probes may suggest an analytics route; operation routes are explicit.
 - `defaultProfiles` is rejected by every command, `init` included.
@@ -477,7 +484,7 @@ need an answer, action or observation.
 
 | Field | Meaning |
 | --- | --- |
-| `goal` | `configure`, `testflight`, `app-store` or `reports` |
+| `goal` | `configure`, `testflight`, `app-store`, `reports` or `apple-ads` |
 | `stage` | `credentials`, `project`, `crash_symbols`, `completion`, `verification` or `complete` |
 | `status` | `needs_answer`, `needs_action`, `ready`, `blocked`, `unknown` or `complete` |
 | `nextAction` | One tagged action below, or null on completion |
@@ -503,6 +510,38 @@ checks. Configured expectations never become observed identities; read access
 and Keychain presence do not prove write permission. Rerunning unchanged input
 is not progress. `ready`/`complete` never authorize upload, submission,
 release or a policy change.
+
+#### Optional Apple Ads credentials
+
+`init --goal apple-ads` works independently of ASC configuration at first
+use or later. It accepts a profile label and no app, project or ASC key.
+The result includes `configPath`, `provider`, `profile`, `configurationWritten`,
+`projectConfigurationWritten:false`, `secretsWritten` (new private key)
+and `setup`. Local onboarding makes no network requests.
+
+- `ads_key` offers the applicable answer. `generate` publishes a new private
+  PEM exclusively and records pending registration. `reuse` binds a retained
+  key. `import` references a legacy directory's key and stores any valid
+  identifiers without rewriting files. Use `--ads-directory` to select
+  a nonstandard legacy location. A saved profile takes precedence.
+  Before offering a key action, check the selected directory and key
+  metadata without reading key material or changing permissions. Check again
+  on confirmation. A non-private owned directory blocks with its path and
+  a permission repair. An implicit legacy location without `private-key.pem`
+  stays untouched and does not select import, even under a symlinked
+  config parent. Actual keys still require a physical directory. An
+  explicitly requested import with a missing key blocks with the expected path.
+- `register_apple_ads_public_key` returns the public PEM, owner instructions
+  and a command requiring a single approved clipboard read. Only a pending
+  profile accepts that continuation. Parse the complete labeled block
+  (16 KiB maximum) with whitespace, colons or equals signs as separators,
+  one occurrence of each label in any order. Failed input leaves the profile
+  unchanged. Do not replay a clipboard read after failure.
+- A configured profile returns `ready` and a doctor command. Only a successful
+  OAuth exchange and a nonempty accessible account list complete
+  `doctor --goal apple-ads`. A configured profile with `--no-probe` remains
+  `unknown` without a private-key read. Term popularity and all campaign
+  actions remain unverified. No account is selected by doctor.
 
 #### Credential and project phases
 
@@ -600,7 +639,7 @@ release or a policy change.
   credential or project identity require a fresh offline review before sending an Apple request.
   Offline doctor continuations retain `--no-probe` (4.7).
 
-Other output: `configPath`, `credentialStorage`, `profiles`, `keys`,
+Other ASC setup output: `configPath`, `credentialStorage`, `profiles`, `keys`,
 `defaultProfile`, `capabilityProfiles`, `profileNames` (naming provenance:
 `nameSource`, `suggestionReason`, collision and pending-name facts),
 `configurationWritten` (machine), `projectConfigurationWritten`,
@@ -620,6 +659,7 @@ entries in `unrecognized`, including symlinks, linked files, and files that
 contain or are referenced as a private key. Unknown fields anywhere in a
 project descriptor make the entire file unrecognized. `--purge` stops before cleanup if
 `unrecognized` or `openRuns` is nonempty. It unlinks only the verified files,
+keeps legacy Ads directories in `retainedCredentialDirectories`,
 removes directories only when empty, and removes demo logins marked as created
 by Pellar. The response includes `purged`, `managedPaths`, `verifiedFiles`,
 `unrecognized`, `openRuns`, `externalOverrides`, `retainedBuildArtifacts` and
@@ -639,7 +679,14 @@ See [complete uninstall](../INSTALL.md#uninstall-completely).
 
 ### 4.5 `profiles list | rename | update | delete`
 
-Offline; no `.p8` or Keychain read, no signing.
+These commands operate offline. Profiles share a case-sensitive namespace.
+The provider is `app-store-connect` or `apple-ads`. Ads entries return
+`keyID:null`, the private key path, and `metadataStatus` of `needs_registration`
+or `configured`. The list omits Ads identifiers. Rename and delete retain key
+files. `profiles update NAME --import-ads-clipboard` checks the registered
+public-key fingerprint, replaces only that profile's identifiers after a
+fresh approved paste, then returns the Ads verification continuation.
+It cannot be combined with `--issuer-id`.
 
 - **`profiles list`** reads the configuration and credential-JSON identity
   metadata only; no configuration gives an empty list (no file created);
@@ -2824,8 +2871,8 @@ release.
 
 ### 18.1 Analytics Reports
 
-`pellar reports` runs only GETs on existing `AnalyticsReportRequests` and
-returns raw material; request creation uses an exact API plan (16.3; lookup in
+`pellar reports` uses only GETs for online access to existing reports.
+Request creation uses an exact API plan (16.3, lookup in
 `guide --topic reports`) by a profile allowed to create requests.
 
 `reports list --name` must be non-empty and single-valued, is kept verbatim and
@@ -2858,8 +2905,102 @@ response/cursor page.
   schema version, all IDs, report name/category, granularity, processing date,
   API ordinal, byte count, Apple checksum labeled `MD5`, local checksum labeled
   `SHA-256`, download time, content type/encoding/magic, relative path and
-  completion state. Reruns verify every file; an unlisted non-dot file in
+  completion state. It includes `requestAccessType` when returned. For
+  ONGOING DAILY downloads a complete listing with known granularities,
+  processing dates for every DAILY instance and a matching selected entry
+  also supplies `dailyInstances` (instance ID to processing date).
+  Reruns verify every file; an unlisted non-dot file in
   `segments/` is an `integrity_error`.
+
+**Offline acquisition comparison**. `reports acquisition` reads explicit
+`reports download` manifests for one numeric app. It never probes credentials,
+requests a report or calls Apple. It accepts Standard DAILY App Store Discovery
+and Engagement and App Downloads (also App Store Downloads) only. It verifies
+the owner, manifest, segment set, sizes, MD5 and SHA-256, and reads gzip UTF-8
+TSV with a header per segment (32 MiB compressed and 64 MiB decoded per segment).
+It checks every row's app, including rows outside the filters. Bad artifacts,
+ambiguous revisions, mixed populations, invalid dates or counts in the raw
+data, and changed saved inputs are `integrity_error`. Invalid window or option
+combinations are `usage_error`.
+
+- `scope` binds appID, exact territories and devices (empty arrays mean all),
+  equal calendar days and inclusive end dates. Adjacent windows are the default.
+  The exposure form excludes the named day between the two windows. No time
+  zone conversion, automatic window shift or inferred exposure.
+- `sources` records manifest paths and SHA-256, chain IDs, request access types, names, timestamps,
+  segment and row counts, columns and event or download labels. Only the
+  supplied inputs are known. For each family and event Date the latest
+  processingDate **containing that date** replaces the whole day before
+  filtering. Equal latest dates require identical headers and row multisets
+  across segments. The lowest instance ID breaks equivalent ties.
+- For legacy downloads, `--requests` accepts a successful same-app
+  `reports requests list --json` envelope (up to 4 MiB). Match by request
+  ID only. Duplicate request IDs or conflicting types fail verification.
+  The comparison pins the path and SHA-256 in `requests`. A resume can add
+  that evidence once and cannot replace it.
+- `baseline` and `current` give start, end, completeDays and per-date
+  `coverage`. Each family is `missing`, `provisional`, `complete` or `no_rows`, with
+  instanceID, processingDate and earliestCompleteProcessingDate (event Date
+  plus three days for discovery, two for downloads). A jointly complete date
+  has daily observedCounts. When no supplied instance contains a mature
+  date before filtering, `noRowsBasis` records the evidence for `no_rows`
+  (null for other states). An actual date always takes precedence, even if
+  provisional. A header alone or an unrelated correction cannot establish
+  coverage.
+  - `snapshot` covers an interior date in one ONE_TIME_SNAPSHOT between
+    its first and last app rows, up to that batch's maturity cutoff.
+  - `maturity_batch` uses a non-snapshot instance on the exact maturity
+    date with an app row strictly between the event and processing dates.
+  - `daily_inventory` uses one DAILY listing from an ONGOING batch
+    for the same request, report and family. Retain earlier listings
+    as new batches arrive and prefer the latest qualifying evidence.
+    Two downloaded instances in that listing must each have an app row
+    from their maturity cutoff through the day before processing. Coverage
+    runs between those cutoffs. Any known undownloaded instance in that
+    interval splits the range. The evidence ID identifies the listing.
+
+  `no_rows` counts toward mature days and continuity, with unknown counts
+  for that family. `latestCompleteEventDate` gives each family's
+  maximum and the maximum intersection, which can have earlier holes.
+  `latestContiguousEnd` is the last possible end at or before the requested
+  end for two adjacent complete windows of the same length, otherwise null.
+- `status=pending` when any requested day lacks either mature report. That
+  window's metrics, breakdown values and all deltas are null. Otherwise
+  `insufficient` means a primary total is unknown or a family has a
+  `no_rows` date. `observed` requires all six primary totals and no such
+  gaps. All three are successful comparisons, with
+  no significance or attribution claim. `delta` subtracts baseline from current
+  only for known counts. `byTerritory` and `bySource` keep the union of
+  observed labels with each side and its delta, including one-sided groups.
+- Metrics use Counts for impressions, product-page views (Page view on
+  Product page) and first-time downloads, also split out for No page and
+  Product page. They never sum Unique Counts. Cells expose rows, daysWithRows,
+  unavailableRows, observedCounts and hasNoRowDates. When a family has a
+  `no_rows` date in the window, its cells set `hasNoRowDates` and any
+  observed sums are partial. Ratios using those cells and deltas affected
+  on either side are null, including every territory and source.
+  No matching rows or any explicit
+  unavailable count yields null. Omitted rows stay unobserved. Event ratios
+  divide views or first-time downloads by impressions only when both counts
+  are known and the denominator is positive. They do not link users.
+- `comparableDays` is null while pending. Otherwise `weekday_occurrence`
+  pairs the first Monday in each window, the second Monday in each and
+  so on for every weekday, before checking counts. `calendarPairs` can be
+  less than `daysPerWindow`. For each primary metric under `metrics`,
+  `pairs` keeps only dates with a known daily count on both sides, including
+  explicit zeros. `coverage` is `matchedDays / daysPerWindow`. The paired
+  sums `baseline`, `current` and their `delta` are null with zero matches.
+  Each metric can use different days. Selection can favor active days.
+  Do not derive cross-metric ratios, estimate missing counts or extrapolate
+  the paired delta to the whole window.
+- `--output` atomically saves the data object in a new private file (0600,
+  up to 64 MiB). A conflicting or unwritable destination is a
+  `configuration_error`. `artifacts.assessmentPath` and
+  `continuations.compare` identify the file and exact resume argv.
+  `--resume` verifies the app, schema and `inputSHA256` over scope and
+  manifest pins and any request listing pin, then revalidates and recomputes from raw sources plus any
+  new manifests. Saved metrics are never trusted as input. This local
+  evidence confers no authority.
 
 `reports subscriptions catalog` returns, offline, Apple's documented
 Subscription State / Event report descriptions, variants and granularities, not
@@ -2935,6 +3076,69 @@ GET-only, newest first.
   verbatim. Observed keys: `rating` (int), `title`, `body`,
   `reviewerNickname`, `createdDate`, `territory`.
 - Review replies use the exact API operation from `guide --topic api` (16.3).
+
+### 18.6 Store research
+
+`aso setup` resumes the same offline profile setup as
+`init --goal apple-ads` (§4.4). Its explicit `--prepare` requests key
+generation only. Neither command generates an identifier text file.
+`aso accounts` and `aso popularity` accept an exact `--profile` or the
+only configured Ads profile. Multiple profiles require explicit selection.
+A legacy `--ads-directory` is an exclusive alternative. ASC identities never
+substitute for Ads profiles.
+
+`aso observe` and `aso popularity` save one private observation per successful
+call. Both return `market` (numeric string appID, uppercase two-letter country),
+UTC `capturedAt`, `source`, `sample`, `status` (empty or observed),
+`artifacts.observationPath` and `continuations.assess` argv. Empty responses
+are observations with no results. Failed requests do not add observations.
+
+- `itunes_search` returns ordered software results per term, an independent
+  lookup for watched app IDs and the requested limit. `observedPositions`
+  gives the target's one-based index per term or null. An unavailable lookup
+  stays absent even if the app occurs in a search. Descriptions are limited
+  to a lead and a digest. Screenshot evidence covers the count and digest
+  of ordered public phone URLs when available. No image bytes are fetched.
+- `aso accounts` returns Apple Ads account IDs, optional names and roles.
+  Its `status` is `no_accounts`, `single_account` or `multiple_accounts`.
+  Account discovery verifies OAuth and the account list only.
+  `aso popularity` requires the explicit account in that identity's ACL.
+  Its `apple_ads_search_term_popularity` sample includes accountID, query,
+  rows, `atLimit` and `unreturnedTerms`. It reads one page from offset zero
+  for one genre and UTC period. When present, pagination must start at zero
+  and report the requested limit or actual row count. A short page leaves
+  unmatched terms unknown. Only returned term scores and genre ranks are
+  evidence. App ID groups the history locally and is absent from the Ads
+  query. Responses outside the requested scope fail with `remote_state_error`.
+
+History files are new 0600 files named by SHA-256 of their contents under
+`<history>/<appID>/<country>/<digest>.json`. Each stores its schemaVersion,
+market, capturedAt and source evidence. An identical capture can reuse the
+same file. Keep this directory exclusively for these observations. The
+digests detect changes to local evidence, without authenticating the author.
+
+`aso assess` reads this history offline (8 MiB per file, 128 MiB total).
+It checks private ownership, schema, digest and scope. Invalid evidence is an
+`integrity_error`. Missing history, an unreadable key or a conflicting output
+is a `configuration_error`. A supplied acquisition file must name the same app
+and exactly one matching territory. It is recomputed from pinned manifests,
+preserving pending and insufficient states.
+
+- `sources` gives paths, captures and providers. `visibility` groups by exact
+  term and requested limit. Each latest status is `observed`, `not_observed`
+  or `empty`. Samples include returned counts and watched app positions.
+  `positionDelta` is current minus previous position only if the app was
+  watched and present in both consecutive samples at different times.
+- `listings` reports the latest lookup by ID and comparable changes between
+  captures. Unknown fields and missing lookups yield no inferred changes.
+  `popularity` preserves each dated query. `acquisition` is null when omitted.
+  `limitations` and `nextChecks` identify interpretation and follow-up needs.
+  `continuations.assess` reopens the same sources with any new observations.
+  `acquisition.continuations.compare` is rebuilt from the verified app and
+  actual input path. Extend it with additional manifests and save a new
+  comparison before reassessing with that file.
+  The optional `artifacts.assessmentPath` names a new private assessment file.
+  No result implies a device rank, causal relationship or write authority.
 
 ## 19. Milestones (agentTasks) and release tags
 
@@ -3337,6 +3541,9 @@ executable. Current strings:
 | Release journal event | `pellar/1.0.0` |
 | Release machine state | `pellar/2.0.0` |
 | Storefront manifest, archive provenance sidecar, export distribution manifest, report download owner | `pellar/1.0.0` |
+| Acquisition comparison | `pellar/acquisition/1.0.0` |
+| Store observation | `pellar/store-observation/1.0.0` |
+| Store assessment | `pellar/store-assessment/1.0.0` |
 | Export Build Upload reservation sidecar | `pellar/3.0.0` |
 | Machine-local configuration, registry descriptor | `pellar/1.0.0` |
 | Asset Library plan / authorization / journal start | `pellar/1.0.0` |
@@ -3354,7 +3561,7 @@ reporting capabilities: `apiCatalog`, `apiMutations`, `apiProtectedPreparation`,
 `betaDescriptions`, `betaGroupManagement`, `customProductPages`,
 `productPageExperiments`, `productReview`, `retentionMessaging`,
 `performance`, `phasedReleases`, `availability`, `subscriptionMarkets`,
-`reports`, `subscriptionReportDiscovery`. All are currently `implemented`.
+`reports`, `acquisitionReports`, `storeResearch`, `subscriptionReportDiscovery`. All are currently `implemented`.
 
 Status enum (contract-frozen): `planned` (no usable surface yet) →
 `implemented` (surface and code complete, not yet verified against production)

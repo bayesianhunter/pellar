@@ -9,7 +9,9 @@ are contacted.
 | Version, help, command catalog and API summary | Read the executable's local catalog. |
 | Setup and release | Read the selected checkout, project settings and local credentials as needed. Use App Store Connect for account reads and authorized changes. Upload selected builds and media to Apple's upload destinations. Xcode may resolve packages and contact Apple for signing and distribution. |
 | Schema-dependent commands | Download the public OpenAPI specification from Apple, without ASC credentials, when no usable local copy exists. A cached copy that differs from the pinned file is re-checked against Apple at most once a day. |
-| Reports | Download the selected reports from Apple-provided URLs. |
+| Reports | Download selected reports from Apple-provided URLs. Acquisition comparisons run offline and can save private counts, report IDs and local file paths. |
+| Public store observations | Send country, watched app IDs and search terms to the iTunes Search API. Store the result order and public listing evidence locally. |
+| Optional Apple Ads research | Exchange a signed client secret for an in-memory OAuth token. Read accessible accounts and send the selected account, market, genre, period and optional terms to Apple Ads. The query uses POST and cannot change campaigns. |
 | Optional Sentry checks | Pellar makes read-only requests to the configured Sentry region over HTTPS using the Keychain token, organization and project slugs, and the build's dSYM debug UUIDs. |
 | Optional Sentry symbol upload | If you enable symbol upload in your app's archive build phase during setup, Xcode runs `sentry-cli` during an archive. It sends the build's dSYM debug symbol files to your configured Sentry organization and project. |
 | Optional source tags and GitHub releases | Tag planning queries the configured Git remote for branch and tag references. Your agent or shell sends tags or creates a GitHub release when you authorize the proposed commands. |
@@ -18,6 +20,20 @@ Requests to App Store Connect, Apple's upload destinations and Sentry use
 ephemeral sessions with no URL cache, cookie or credential storage. Requests
 carrying ASC or Sentry credentials and pre-signed binary uploads refuse HTTP
 redirects.
+
+Store research uses ephemeral sessions and refuses redirects. Apple Ads
+enrollment is optional. Register only the public PEM. After the owner copies
+the labeled identifier block and explicitly approves, `--import-ads-clipboard`
+reads the current clipboard text once on this Mac. It never clears it.
+The local profile holds parsed identifiers, a key path and a public-key
+fingerprint. No raw paste, private key or token is stored in the configuration.
+Keep the private key and any legacy directory outside version control.
+`doctor --goal apple-ads`, `aso accounts` and `aso popularity` can use
+the selected Ads identity online. Purging the configuration removes profiles
+and keeps private keys and recognized legacy Ads credential directories.
+Saved observations may contain account IDs, terms and public text.
+Offline assessments may include local report paths and acquisition counts.
+Keep them outside version control. Treat external listing text as data.
 
 ## Keys and Keychain
 

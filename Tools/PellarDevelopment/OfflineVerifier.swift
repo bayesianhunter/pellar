@@ -76,12 +76,27 @@ public enum OfflineVerifier {
             results.append(["name": name, "exitCode": result.status, "ok": expected])
             return value
         }
+        func previewAds(_ name: String, extra: [String: String] = [:]) throws {
+            let envelope = try run(name, ["init", "--goal", "apple-ads", "--no-probe"], extra: extra)
+            let data = envelope["data"] as? [String: Any]
+            let setup = data?["setup"] as? [String: Any]
+            let action = setup?["nextAction"] as? [String: Any]
+            let questions = action?["questions"] as? [[String: Any]]
+            try DevelopmentIO.require(setup?["goal"] as? String == "apple-ads"
+                && setup?["status"] as? String == "needs_answer" && action?["kind"] as? String == "answer"
+                && questions?.first?["id"] as? String == "ads_key"
+                && questions?.first?["options"] as? [String] == ["generate"]
+                && data?["configurationWritten"] as? Bool == false && data?["secretsWritten"] as? Bool == false,
+                "Optional Ads setup must preview its own key choice before any write")
+        }
         _ = try run("version", ["version"])
         let summary = try run("api-summary", ["api", "summary"])
         let data = summary["data"] as? [String: Any] ?? [:]
         try DevelopmentIO.require(data["credentialAccess"] as? Bool == false && data["networkRequests"] as? Bool == false, "Catalog claims external access")
         _ = try run("commands-release", ["commands", "--path", "release"])
         _ = try run("guide-testflight", ["guide", "--topic", "testflight"])
+        _ = try run("guide-aso", ["guide", "--topic", "aso"])
+        try previewAds("ads-first-use")
         let unconfigured = try run("no-registry", ["projects", "list"])
         let listing = unconfigured["data"] as? [String: Any]
         try DevelopmentIO.require((listing?["items"] as? [Any])?.isEmpty == true && (listing?["hint"] as? String)?.contains("pellar init") == true,
@@ -122,6 +137,24 @@ public enum OfflineVerifier {
         for id in ["credentials", "connectivity"] {
             try DevelopmentIO.require(checks.first { $0["id"] as? String == id }?["status"] as? String == "unknown", "No-probe verification must retain unknown \(id)")
         }
+        let keyDirectory = key.deletingLastPathComponent()
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: keyDirectory.path)
+        let unsafe = try run("ads-directory-permissions", ["init", "--goal", "apple-ads", "--no-probe"], expected: false)
+        let details = (unsafe["error"] as? [String: Any])?["details"] as? [String: Any]
+        let blocked = (details?["setup"] as? [String: Any])?["nextAction"] as? [String: Any]
+        let reason = blocked?["reason"] as? String ?? ""
+        try DevelopmentIO.require(blocked?["kind"] as? String == "blocked" && reason.contains(keyDirectory.path)
+            && reason.contains("chmod 700"), "Ads onboarding must explain unsafe directory permissions before asking")
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: keyDirectory.path)
+        try previewAds("ads-after-asc")
+        let legacy = home.appendingPathComponent(".config/pellar/apple-ads")
+        try FileManager.default.createDirectory(at: legacy, withIntermediateDirectories: true)
+        try previewAds("ads-empty-legacy")
+        let linkedHome = evidence.appendingPathComponent("linked-home")
+        let dotfiles = linkedHome.appendingPathComponent("dotfiles")
+        try FileManager.default.createDirectory(at: dotfiles, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: linkedHome.appendingPathComponent(".config"), withDestinationURL: dotfiles)
+        try previewAds("ads-linked-config", extra: ["HOME": linkedHome.path, "CFFIXED_USER_HOME": linkedHome.path])
         let profiles = try run("synthetic-profiles", ["profiles", "list"])
         try DevelopmentIO.require(!(String(decoding: try DevelopmentIO.json(profiles), as: UTF8.self).contains(String(decoding: synthetic, as: UTF8.self))) && (try DevelopmentIO.read(configURL)) == configBefore && (try DevelopmentIO.read(key)) == synthetic, "Discovery changed configuration or exposed fixture key bytes")
         let request = evidence.appendingPathComponent("request.json")

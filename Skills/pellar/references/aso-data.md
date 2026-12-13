@@ -3,10 +3,115 @@
 An API's existence does not establish account access, report availability,
 populated columns or unsuppressed data.
 
-## Acquisition: native discovery and raw download
+## First use
 
-The `guide --topic aso` reads list the report commands. Downloads are raw
-segments with checksum manifests, not aggregated ASO data. A missing report
+Start with the user's question. Check the installed CLI with
+`pellar guide --topic aso --json` and resolve the selected commands before
+collecting any credentials. If a command is missing, report the installed
+version and the missing route. Keep other authorized routes available.
+
+| Question | What the agent needs | First useful result |
+| --- | --- | --- |
+| Which apps surface for these terms? | Public app ID, country and public terms. No Apple login. | One dated search sample and a listing comparison. |
+| Where did first downloads change? | Existing verified downloads, or Analytics access to that app. | Equal windows by market and source, or the exact missing dates. |
+| Which terms have more relative demand? | Optional [Apple Ads setup](#apple-ads-setup), market, genre and period. | One small popularity query with coverage. |
+
+Reuse local observations with `pellar aso assess`. For Analytics, check
+`pellar reports doctor` for the app. If needed, use `guide --topic setup`
+and the reports goal in [credentials](credentials.md). Discover existing
+reports before asking for any new authorization. Never create a request
+or prepare Ads keys just to answer a download question.
+
+## Store research
+
+Download analysis alone requires neither public queries nor Apple Ads.
+Resolve each selected command with `pellar commands --path` and keep a private
+history directory for the same app and country across reviews.
+
+1. Use `pellar aso observe` for a small set of public terms and optional
+   competitor app IDs. This sends the terms and IDs to Apple's public Search
+   API. Exclude confidential text. Record actual returned counts, date, country
+   and limit. The observed position describes this API response only. A
+   missing result has no position. Repeat on distinct days under like settings
+   before discussing direction. Inspect actual screenshots and copy separately.
+   A change to the ordered URL digest can result from a CDN change.
+2. If authorized for relative demand research, use `pellar aso accounts` with
+   the selected Apple Ads profile. Select the exact accessible
+   account. If access is missing or ambiguous, keep it an explicit gap.
+   Never substitute a release key, request a higher role or initiate a campaign.
+   Use `pellar aso popularity` for one country, genre and UTC month or
+   Sunday-start week. Omit the term filter for discovery. Record the period,
+   returned rows and any page limit. Compare like periods and scales only.
+   Repeated captures of one period are separate readings of the same period.
+   An absent term has unknown popularity. A genre rank ranks terms, not apps.
+3. Run `pellar aso assess` offline, optionally including the saved
+   `reports acquisition` file for exactly that country. Review the returned
+   gaps and reopen the source files for details. Keep the dated output outside
+   the history's app/country subdirectory. For pending dates use the returned
+   `acquisition.continuations.compare` with new verified manifests and a fresh
+   destination, then assess the new comparison. Never assign downloads to a
+   term from these separate samples.
+
+## Apple Ads setup
+
+Use this flow only for requested Ads research or onboarding. It works on
+an empty Mac and as an addition to existing ASC profiles. The agent runs
+all commands. Never ask the owner to edit a file or send an identifier
+block, a private key or a token to chat. Use `pellar profiles list` to
+find an existing Apple Ads label. With several, resolve the exact profile
+before proceeding. Keep the same profile across all reads.
+
+1. **Choose the key**. Run `pellar init --goal apple-ads` with JSON and
+   non-interactive mode. `pellar aso setup` resumes that same flow. Follow
+   `data.setup.nextAction` or `error.details.setup.nextAction`. For an
+   `ads_key` question, show the proposed file and effect. Append only the
+   approved answer. Import references an existing key and saves parsed
+   identifiers without moving legacy files. Reuse binds a retained key.
+   Generate creates a local P-256 key and saves a pending profile. Never
+   regenerate on a missing invitation or failed paste. Existing users of
+   earlier binaries should upgrade before saving an Ads profile.
+   If the directory check blocks setup, show the exact path and repair.
+   Confirm ownership and ask before changing permissions. A default legacy
+   folder without a private key is left alone. If the owner expects an
+   import, locate the original key before approving any generation.
+2. **Owner registration**. For a new registration confirm an API user
+   exists. The admin follows Apple's [API user setup](https://ads.apple.com/app-store/help/campaigns/0022-use-the-apple-ads-platform-api)
+   in **Account Settings → User Management** and designates or invites an
+   **API Read Only** user for the intended campaign group. The invitee
+   accepts and signs in. Give the API user only the returned public PEM
+   for **Account Settings → API**, including both header and footer.
+   Reconcile existing registrations before acting. Never replace or revoke
+   a key. Follow Apple's [OAuth instructions](https://developer.apple.com/documentation/apple-ads-platform-api/implementing-oauth-for-the-apple-ads-platform-api).
+   For `register_apple_ads_public_key`, tell the owner “Copy the complete
+   labeled clientId, teamId and keyId block on this Mac. Once copied,
+   confirm Pellar may read the clipboard once and save it to this profile.”
+   Original line breaks are fine. Only after that confirmation run the
+   returned command. Never inspect the clipboard yourself. A failed paste
+   requires a new copy and new confirmation. The owner can replace clipboard
+   contents after success. If the saved block needs correction, explain the
+   replacement and use `pellar profiles update` with the exact label and
+   `--import-ads-clipboard` only after fresh approval.
+3. **Verify access**. Follow the returned `pellar doctor --goal apple-ads`
+   command for authorized verification. Preserve `--no-probe` when set.
+   Offline status remains unknown. On success read `pellar aso accounts`
+   and select the intended account. If OAuth fails, check key and user
+   pairing. If access is denied or no account is available, check the
+   invitation and group scope. Never change roles or try a different
+   identity on failure. Continue independent work with demand unknown.
+4. **Verify a reading**. With a confirmed account, public app and market,
+   run `aso popularity` for a relevant genre and completed UTC month.
+   For a connectivity check use a single row with no term filter. For a
+   requested lookup use the actual terms. Use a private history path and
+   follow `continuations.assess`. Report local readiness, account access,
+   and returned rows separately. An empty result proves a successful query
+   with no matching rows. If no market was selected, report account access
+   only and leave the reading unverified. No campaign or spend is required
+   by these commands.
+
+## Acquisition discovery
+
+Use the `guide --topic aso` report reads. Keep the exact request, report and
+instance chain, each complete download directory and its manifest. A missing report
 request needs separate creation authority (`guide --topic reports`).
 Select the returned report ID and inspect its actual name and headers. Apple's
 API directory may call the downloads report `App Downloads Standard` while
@@ -35,6 +140,51 @@ rate. If only an aggregate ratio is supported, show numerator/denominator and
 matching filters; do not label it ASC's rate or a linked user funnel. Users
 may download directly from search without visiting a product page. These
 report fields do not establish keyword volume, rank, difficulty or downloads.
+
+## Compare and resume
+
+1. Reuse verified downloads. Paginate instance discovery for both Standard
+   DAILY families. Include snapshots for older coverage and subsequent
+   corrections through the latest available processing date. A processing
+   date outside the requested window can still replace events inside it.
+   Record the listing horizon and any unavailable instances. The offline
+   comparison only knows the inputs supplied. If an older snapshot lacks
+   a request type, retain the original `pellar reports requests list --app <id> --json`
+   response and pass its path with `--requests` on the initial comparison or
+   once on resume. Do not infer the request type from the date range.
+2. Resolve parameters with `pellar commands --path 'reports acquisition' --json`.
+   Run `pellar reports acquisition --app <id> --end <date> --days 30 --manifest <path> --output <new-file> --json`
+   with each additional manifest in a separate `--manifest`. Apply the same
+   exact report territories and devices to both windows. Do not infer language
+   from territory. For an unspecified recent month use 30 event days against
+   the preceding 30 and disclose that choice. Honor explicit calendar dates.
+3. For a store review, verify actual exposure, version, market, copy and asset
+   order. Use `--exposure-date` instead of `--end` to omit the whole partial
+   date, preferably with windows in multiples of seven. Preserve the original
+   comparison and disclose concurrent interventions. If exposure is unverified,
+   report standalone trends only.
+4. Read the [contract](../../../docs/contract.md#181-analytics-reports).
+   For `pending`, identify the family and missing or provisional dates in
+   coverage. Check for omitted DAILY instances between downloads as well
+   as later processing batches. Append new manifests and a fresh output
+   path to `continuations.compare`. If no evidence is available, name the
+   unresolved dates and stop until something changes. A maturity date never promises
+   delivery. For a rolling question, explicitly label any separate comparison
+   ending on `latestContiguousEnd`. Never slide a specified or release window.
+   A mature report can still have sparse or suppressed rows. Report each
+   `no_rows` date, family and `noRowsBasis` as a gap. Mark counts with `hasNoRowDates` as
+   partial, even in a contiguous window. Never fill in zero or recompute
+   withheld changes. Stop waiting for these dates unless a correction arrives.
+   Inspect `daysWithRows` and `unavailableRows` and keep nulls unknown.
+5. For `observed` or `insufficient`, compare only supported counts and event
+   ratios. For sparse windows give the `comparableDays` counts per metric,
+   matched days over requested days, and the dates excluded. Describe the
+   change only for those weekday pairs. The sample may favor active days.
+   Never extend the change to the whole period or divide metrics from
+   different pairs. With no pairs say the change is unknown.
+   Search may include ads. Inspect large daily changes with a separate
+   one-day comparison to a matched weekday. Keep screenshots, copy, coincident
+   events, interpretation and next validation alongside the private output.
 
 ## Known gap: PPO outcome statistics
 

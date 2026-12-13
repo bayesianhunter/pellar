@@ -59,8 +59,8 @@ public struct GuideCommand: ParsableCommand {
     ]
 
     private static let paths: [Entry] = [
-        .init(key: "setup", text: "Reuse task credentials with init --goal configure|testflight|app-store|reports, configure project identity/policies through projects configure, and verify through doctor --goal. Start with guide --topic setup; reports can use an exact --app without an Xcode registry."),
-        .init(key: "aso", text: "Start with product understanding, objectives and a conversion-funnel diagnosis; then choose a reviewable strategy, exact authorized execution and measured follow-up. Start with guide --topic aso and Skills/pellar/references/aso.md."),
+        .init(key: "setup", text: "Reuse task credentials with init --goal configure|testflight|app-store|reports|apple-ads, configure project identity/policies through projects configure, and verify through doctor --goal. Start with guide --topic setup; reports can use an exact --app without an Xcode registry."),
+        .init(key: "aso", text: "For recent downloads, acquisition changes or a post-release review, use reports acquisition with guide --topic aso and Skills/pellar/references/aso.md. For public keyword and competitor research, use aso observe and aso assess without credentials. For optional Apple Ads demand research, use init --goal apple-ads at first use or later and follow Skills/pellar/references/aso-data.md."),
         .init(key: "reports", text: "Find an existing Analytics Report request, or prepare its separately authorized creation. Start with guide --topic reports."),
         .init(key: "api", text: "For review replies or subscription submissions, guide --topic api identifies the exact operation and whether a CLI workflow is available."),
         .init(

@@ -1,7 +1,7 @@
 /// Bump only when machine behaviour changes (output, commands, flags, error
 /// codes, plan semantics). File formats carry their own versions.
 public enum ContractInfo {
-    public static let version = "0.66.1"
+    public static let version = "0.67.0"
 }
 
 /// Raw values are contract-frozen. `productionVerified` is earned only by a
