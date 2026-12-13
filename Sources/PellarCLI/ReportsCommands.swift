@@ -51,10 +51,10 @@ public struct ReportRequestsShowCommand: AsyncParsableCommand {
 
 public struct AnalyticsReportsCommand: ParsableCommand {
     public static let configuration = CommandConfiguration(
-        commandName: "reports", abstract: "Read-only Analytics Reports discovery and raw downloads.",
+        commandName: "reports", abstract: "Discover and download Analytics Reports and compare acquisition offline.",
         subcommands: [ReportsDoctorCommand.self, ReportRequestsCommand.self,
             AnalyticsReportsListCommand.self, AnalyticsReportsShowCommand.self,
-            AnalyticsReportsDownloadCommand.self, AnalyticsSubscriptionReportsCommand.self,
+            AnalyticsReportsDownloadCommand.self, AcquisitionReportCommand.self, AnalyticsSubscriptionReportsCommand.self,
             ReportInstancesCommand.self, ReportSegmentsCommand.self]
     )
     @OptionGroup public var global: GlobalOptions

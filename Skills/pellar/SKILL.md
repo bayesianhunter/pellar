@@ -8,7 +8,9 @@ description: Operate Apple app releases through the Pellar CLI — inspect a che
 Pellar runs App Store Connect work from the user's natural-language goal.
 You discover facts, prepare private inputs/run records, preview effects, record
 direct consent and drive the CLI through readback and recovery. Never ask the
-user to run commands, copy IDs, edit JSON, compute hashes or manage run files.
+user to run commands, copy discoverable IDs, edit JSON, compute hashes or
+manage run files. For Apple Ads enrollment, the API user copies the labeled
+block locally and confirms one clipboard read. Never request it in chat.
 
 The CLI describes itself. `pellar guide --topic <topic> --json` gives the steps and boundaries of one workflow, and `pellar commands --path '<command>' --json` gives its real parameters. Don't rely on remembered flags. This file covers what the CLI can't decide for you: when to act, what consent covers, and how to report.
 
@@ -48,8 +50,12 @@ release cannot be taken back.
 
 1. Use the [README quickstart](../../README.md#agent-quickstart) to resolve Pellar
    before entering the app checkout. Run `pellar version --json` and `pellar guide --json`.
-2. Select `configure`, `testflight`, `app-store` or `reports` from the request.
-   Use `pellar projects list --json` for existing project IDs. If the registry
+2. For ASO, follow `guide --topic aso` and [ASO data](references/aso-data.md)
+   first. Public search and optional Apple Ads research need no ASC setup,
+   release checkout or project registration. For acquisition use the reports
+   path with the exact app. For other requests select `configure`,
+   `testflight`, `app-store` or `reports` from the request. For project work
+   use `pellar projects list --json` for existing project IDs. If the registry
    is unconfigured, select the exact app checkout and use its stable project ID
    with `init --project <id> --checkout <absolute-checkout>`. Ask about ambiguous
    targets. Reports can use `--app` without a registry; see `guide --topic setup`.
@@ -58,7 +64,7 @@ release cannot be taken back.
    --stage preflight --json --non-interactive`. Read every check and `nextAction`;
    unknown is not pass. Blockers are under `error.details`, other reports under `data`.
 
-Setup follows `guide --topic setup` and `setup.nextAction`; see
+App Store Connect setup follows `guide --topic setup` and `setup.nextAction`; see
 [credentials.md](references/credentials.md) for each action kind. Saving a new
 project needs a read-only ASC match for its Bundle ID. Ready or complete never
 grants an Apple write, and secrets stay out of answers and chat.
@@ -73,7 +79,7 @@ it in chat, tool arguments or piped stdin.
 
 | The user wants | Guide topic | Write authority |
 | --- | --- | --- |
-| ASO, keywords, storefront conversion or acquisition optimization | `aso` | Research/proposals are read-only; native acquisition reports and the PPO result gap are explicit; effects retain exact grants |
+| Recent downloads, ASO, acquisition by source or market, store-change review, keywords, competitors or storefront conversion | `aso` | Use `reports acquisition` for downloads, `aso observe` and `aso assess` for storefront research. For optional Apple Ads at first use or later, follow `init --goal apple-ads` and the [owner steps](references/aso-data.md#apple-ads-setup). Effects retain exact grants |
 | Status, "where did the last release stop", diagnosis | `recovery` | None. `status` reads local state; `reconcile` reads ASC and appends to the journal |
 | Apple settings inventory, interpretation or coverage changes | `app-store`, `api` | None for `settings list/gaps/diff`; setting writes still require exact independent authority |
 | Build and deliver to TestFlight, Beta Review | `testflight` | One delivery confirmation per plan/run, exact grant per step |

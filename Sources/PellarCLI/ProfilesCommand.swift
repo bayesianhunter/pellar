@@ -41,7 +41,15 @@ public struct ProfilesListCommand: ParsableCommand {
         let path = try LocalConfiguration.path()
         let local = try LocalConfiguration.loadIfPresent()?.configuration ?? .empty
         var human = ["NAME  KEY_ID  DEFAULT  ROUTES  PROJECTS  METADATA"]
-        let entries: [JSONValue] = local.profiles.keys.sorted().map { name in
+        let entries: [JSONValue] = (Array(local.profiles.keys) + local.adsProfiles.keys).sorted().map { name in
+            if let ads = local.adsProfiles[name] {
+                let state = ads.identifiers == nil ? "needs_registration" : "configured"
+                human.append("\(name)  Apple Ads  \(state)  access unverified")
+                human.append("  key: \(ads.privateKeyPath)")
+                return ["name": .string(name), "provider": "apple-ads", "kind": "apple-ads",
+                    "default": false, "privateKeyPath": .string(ads.privateKeyPath), "metadataStatus": .string(state),
+                    "references": [], "routes": [], "projects": [], "projectRoutes": [], "keyID": .null]
+            }
             // This only reads identity metadata, never a private-key file.
             let identity = try? local.credentialProfile(explicit: name, project: nil)
             let routes = local.capabilityProfiles.filter { $0.value == name }.keys.sorted().map(\.rawValue)
@@ -55,7 +63,7 @@ public struct ProfilesListCommand: ParsableCommand {
             human.append("\(name)  \(identity?.identity.keyID ?? "-")  \(local.defaultProfile == name)  \((routes + projectRoutes).joined(separator: ","))  \(projects.joined(separator: ","))  \(metadata)")
             human.append("  key: \(identity?.privateKeyPath ?? "unavailable"); role and API permissions unverified (configured routes describe selection only)")
             var fields = CredentialPresentation.metadata(identity)
-            fields.merge(["name": .string(name), "keyID": identity.map { .string($0.identity.keyID) } ?? .null,
+            fields.merge(["provider": "app-store-connect", "name": .string(name), "keyID": identity.map { .string($0.identity.keyID) } ?? .null,
                 "kind": .string(kind), "default": .bool(local.defaultProfile == name),
                 "references": .array(ProfileReferences.paths(to: name, in: local).map(JSONValue.string)),
                 "routes": .array(routes.map(JSONValue.string)), "projects": .array(projects.map(JSONValue.string)),
@@ -81,17 +89,20 @@ public struct ProfilesRenameCommand: ParsableCommand {
         try ProfileName.require(newName)
         var (local, path) = try ProfileReferences.load()
         let expected = local
-        guard let payload = local.profiles[oldName] else {
+        guard local.hasProfile(oldName) else {
             throw OpsError(code: .configurationError, message: "Unknown profile \(oldName).")
         }
         let changed = oldName != newName
         let references = changed ? ProfileReferences.paths(to: oldName, in: local) : []
         if changed {
-            guard local.profiles[newName] == nil else {
+            guard !local.hasProfile(newName) else {
                 throw OpsError(code: .configurationError, message: "Profile \(newName) already exists; it will not be overwritten.")
             }
-            local.profiles.removeValue(forKey: oldName)
-            local.profiles[newName] = payload
+            if let ads = local.adsProfiles.removeValue(forKey: oldName) {
+                local.adsProfiles[newName] = ads
+            } else {
+                local.profiles[newName] = local.profiles.removeValue(forKey: oldName)
+            }
             if local.defaultProfile == oldName { local.defaultProfile = newName }
             for capability in Array(local.capabilityProfiles.keys) where local.capabilityProfiles[capability] == oldName {
                 local.capabilityProfiles[capability] = newName
@@ -115,12 +126,21 @@ public struct ProfilesRenameCommand: ParsableCommand {
 
 public struct ProfilesUpdateCommand: ParsableCommand {
     public static let configuration = CommandConfiguration(commandName: "update",
-        abstract: "Correct a team profile's issuer ID; the next online read verifies it. No key file is read.")
+        abstract: "Correct a team issuer ID or explicitly replace Apple Ads identifiers. Verify separately with doctor.")
     @OptionGroup public var global: GlobalOptions
     @Argument(help: "The configured team profile, matched exactly.") var name: String
-    @Option(name: .customLong("issuer-id"), help: "Issuer ID (UUID) of the team that owns the profile's key.") var issuerID: String
+    @Option(name: .customLong("issuer-id"), help: "Issuer ID (UUID) of the team that owns the profile's key.") var issuerID: String?
+    @Flag(name: .customLong("import-ads-clipboard"), help: "Replace Apple Ads identifiers from the clipboard once after owner approval.")
+    var importAdsClipboard = false
     public init() {}
     public func run() throws {
+        if importAdsClipboard {
+            guard issuerID == nil else { throw OpsError(code: .usageError, message: "Choose exactly one provider to update.") }
+            try AdsOnboarding.start(command: "profiles update", profile: name, directory: nil,
+                answers: ["ads_identifiers=replace"], noProbe: false, paste: true)
+            return
+        }
+        guard let issuerID else { throw OpsError(code: .usageError, message: "Choose --issuer-id or --import-ads-clipboard.") }
         var (local, path) = try ProfileReferences.load()
         let expected = local
         let previous = try local.replaceIssuer(issuerID, profile: name)
@@ -142,7 +162,7 @@ public struct ProfilesDeleteCommand: ParsableCommand {
     public func run() throws {
         var (local, path) = try ProfileReferences.load()
         let expected = local
-        guard local.profiles[name] != nil else {
+        guard local.hasProfile(name) else {
             throw OpsError(code: .configurationError, message: "Unknown profile \(name).")
         }
         let references = ProfileReferences.paths(to: name, in: local)
@@ -151,6 +171,7 @@ public struct ProfilesDeleteCommand: ParsableCommand {
                 details: ["references": .array(references.map(JSONValue.string))])
         }
         local.profiles.removeValue(forKey: name)
+        local.adsProfiles.removeValue(forKey: name)
         _ = try local.commit(replacing: expected, at: path)
         ASCCommandSupport.emit(subcommand: "profiles delete", data: ["configPath": .string(path),
             "name": .string(name), "changed": .bool(true), "removedReferences": .array([]), "secretsWritten": .bool(false)],

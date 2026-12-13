@@ -16,7 +16,7 @@ private struct ReportCLIDownloader: SignedSegmentDownloading {
     }
 }
 
-private func runReportsCLI(
+func runReportsCLI(
     _ arguments: [String],
     transport: any ASCTransporting,
     downloader: (any SignedSegmentDownloading)? = nil

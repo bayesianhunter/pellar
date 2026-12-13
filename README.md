@@ -41,4 +41,25 @@ release requests, follow the skill's approval and recovery rules.
 Use `pellar guide --json` for workflow topics, `pellar commands --path release --json`
 for release flags, and `pellar api summary --json` for App Store Connect API coverage.
 
+## Try App Store optimization with your agent
+
+Ask “Where did first downloads change last month? Compare with the previous
+period and suggest one change we can measure.” For a public starting point,
+ask “Which apps appear for these three searches in the US store?”
+
+These workflows require a build with the 0.67.0 ASO commands. Have the agent
+check `pellar guide --topic aso --json` and use the [first-use guide](Skills/pellar/references/aso-data.md#first-use).
+
+- Public search samples need no credentials. Positions describe the sampled response.
+- Download reviews reuse App Store Connect Analytics reports and flag missing days.
+- Add optional Apple Ads access at first use or later. Ask “Set up read-only
+  keyword popularity for me.” The agent runs `pellar init --goal apple-ads`.
+  An admin designates an API user. That user registers the public key,
+  copies Apple's full labeled block on this Mac and confirms one clipboard
+  read. Pellar saves the profile and the agent verifies access. No manual
+  credential file, campaign creation or change to release access is needed.
+
+Repeat the review after a listing change. Keep keyword signals separate from
+download attribution.
+
 [Command contract](docs/contract.md) · [Security](SECURITY.md) · [Apache-2.0](LICENSE) · [Notices](NOTICE)

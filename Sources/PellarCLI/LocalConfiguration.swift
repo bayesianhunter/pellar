@@ -1,5 +1,6 @@
 import PellarASC
 import PellarCore
+import PellarExecution
 import Darwin
 import Foundation
 
@@ -47,7 +48,25 @@ struct LocalConfiguration: Equatable, Sendable {
         var capabilityProfiles: [KeyCapability: String] = [:]
     }
 
+    // Keep Ads profiles out of ASC default selection and capability routes.
+    var adsProfiles: [String: AdsProfile] = [:]
     var profiles: [String: Profile]
+    func hasProfile(_ name: String) -> Bool { profiles[name] != nil || adsProfiles[name] != nil }
+
+    func adsName(_ requested: String?) throws -> String {
+        if let requested {
+            try ProfileName.require(requested)
+            guard profiles[requested] == nil else { throw Self.invalid("Select an Apple Ads profile. This name belongs to App Store Connect.") }
+            return requested
+        }
+        guard adsProfiles.count <= 1 else {
+            throw Self.invalid("Multiple Apple Ads profiles. Select one with --profile after checking profiles list.")
+        }
+        if let existing = adsProfiles.keys.first { return existing }
+        guard profiles["apple-ads"] == nil else { throw Self.invalid("Choose a distinct Apple Ads name with --profile.") }
+        return "apple-ads"
+    }
+
     var defaultProfile: String?
     /// Only for capabilities the default key cannot exercise.
     var capabilityProfiles: [KeyCapability: String]
@@ -136,10 +155,28 @@ struct LocalConfiguration: Equatable, Sendable {
             throw invalid("Local configuration must not contain secret material; store key paths, not keys.")
         }
         var profiles: [String: Profile] = [:]
+        var ads: [String: AdsProfile] = [:]
         for (name, value) in try object(root["profiles"] ?? [String: Any](), at: "profiles") {
             try ProfileName.require(name, code: .configurationError)
             let fields = try object(value, at: "profiles.\(name)")
-            if fields.keys.contains("ascConfigPath") {
+            if fields["provider"] as? String == "apple-ads" {
+                let at = "profiles.\(name)"
+                try exactKeys(fields, required: ["provider", "privateKeyPath", "publicKeySHA256"], optional: ["identifiers"], at: at)
+                let path = try string(fields["privateKeyPath"], at: at)
+                try requireAbsoluteNormalized(path, at)
+                let digest = try string(fields["publicKeySHA256"], at: at)
+                guard digest.wholeMatch(of: /[0-9a-f]{64}/) != nil, path.hasSuffix(".pem"),
+                      !ads.values.contains(where: { $0.publicKeySHA256 == digest || $0.privateKeyPath == path })
+                else { throw invalid("Invalid or duplicate Apple Ads key reference.") }
+                var ids: AdsIdentifiers?
+                if let value = fields["identifiers"] {
+                    let values = try object(value, at: at)
+                    try exactKeys(values, required: ["clientId", "teamId", "keyId"], optional: [], at: at)
+                    ids = try AdsIdentifiers(client: string(values["clientId"], at: at),
+                        team: string(values["teamId"], at: at), key: string(values["keyId"], at: at))
+                }
+                ads[name] = AdsProfile(privateKeyPath: path, publicKeySHA256: digest, identifiers: ids)
+            } else if fields.keys.contains("ascConfigPath") {
                 try exactKeys(fields, required: ["ascConfigPath"], optional: [], at: "profiles.\(name)")
                 let path = try string(fields["ascConfigPath"], at: "profiles.\(name).ascConfigPath")
                 try requireAbsoluteNormalized(path, "profiles.\(name).ascConfigPath")
@@ -214,7 +251,7 @@ struct LocalConfiguration: Equatable, Sendable {
             return path
         }
         return LocalConfiguration(
-            profiles: profiles, defaultProfile: defaultProfile, capabilityProfiles: capabilityProfiles,
+            adsProfiles: ads, profiles: profiles, defaultProfile: defaultProfile, capabilityProfiles: capabilityProfiles,
             projects: projects, registryDirectories: directories)
     }
 
@@ -253,11 +290,25 @@ struct LocalConfiguration: Equatable, Sendable {
             }),
             "registryDirectories": .array(registryDirectories.map(JSONValue.string)),
         ]
+        if !adsProfiles.isEmpty, case .object(var entries) = root["profiles"] {
+            for (name, profile) in adsProfiles {
+                var fields: [String: JSONValue] = ["provider": "apple-ads", "privateKeyPath": .string(profile.privateKeyPath),
+                                                  "publicKeySHA256": .string(profile.publicKeySHA256)]
+                if let ids = profile.identifiers {
+                    fields["identifiers"] = ["clientId": .string(ids.client), "teamId": .string(ids.team), "keyId": .string(ids.key)]
+                }
+                entries[name] = .object(fields)
+            }
+            root["profiles"] = .object(entries)
+        }
         if let defaultProfile { root["defaultProfile"] = .string(defaultProfile) }
         return .object(root)
     }
 
     func commit(replacing expected: LocalConfiguration?, at path: String) throws -> Bool {
+        guard Set(profiles.keys).isDisjoint(with: adsProfiles.keys) else {
+            throw Self.invalid("App Store Connect and Apple Ads profile names must be distinct.")
+        }
         try Self.requireAbsoluteNormalized(path, "local configuration path")
         guard path != "/" else { throw Self.invalid("Local configuration must name a file.") }
         var bytes = try CanonicalJSON.data(for: jsonValue)

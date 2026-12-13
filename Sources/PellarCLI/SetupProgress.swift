@@ -3,7 +3,7 @@ import PellarCore
 
 struct SetupProgress: Equatable, Sendable {
     enum Goal: String, CaseIterable, Sendable {
-        case configure, testflight, appStore = "app-store", reports
+        case configure, testflight, appStore = "app-store", reports, appleAds = "apple-ads"
 
         var isRelease: Bool { self == .testflight || self == .appStore }
     }

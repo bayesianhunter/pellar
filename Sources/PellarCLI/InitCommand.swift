@@ -16,11 +16,12 @@ public struct InitCommand: AsyncParsableCommand {
           identity without enabling release or choosing crash-symbol/completion policy; \
           testflight and app-store retain their required choices. reports can use --app \
           without an Xcode registry. --no-probe preserves offline operation and leaves \
-          online verification unresolved. Setup grants no upload, submission or release authority.
+          online verification unresolved. Use apple-ads independently at any time to add an Ads profile. \
+          Setup grants no upload, submission or release authority.
           """)
 
     @OptionGroup public var global: GlobalOptions
-    @Option(name: .long, help: "Setup goal: configure, testflight, app-store, or reports.") var goal = "configure"
+    @Option(name: .long, help: "Setup goal: configure, testflight, app-store, reports, or apple-ads.") var goal = "configure"
     @Option(name: .long, help: "Exact project ID to configure or reuse.") var project: String?
     @Option(name: .long, help: "Absolute path to the project's git checkout.") var checkout: String?
     @Option(name: .long, help: "Exact App Store Connect app ID for project verification or reports setup.") var app: String?
@@ -29,6 +30,11 @@ public struct InitCommand: AsyncParsableCommand {
     @Option(name: .long, help: "Absolute path to a downloaded AuthKey_<KEYID>.p8 or ApiKey_<KEYID>.p8 to add (repeatable).") var key: [String] = []
     @Option(name: .long, help: "Non-secret answer from setup.nextAction: <id>=<value> (repeatable).") var answer: [String] = []
     @Flag(name: .customLong("no-probe"), help: "Do not contact App Store Connect or Sentry; leave online verification unresolved.") var noProbe = false
+
+    @Option(name: .long, help: "Existing Apple Ads directory to import by reference with --goal apple-ads.")
+    var adsDirectory: String?
+    @Flag(name: .customLong("import-ads-clipboard"), help: "With explicit owner approval, read the copied Apple Ads identifier block once for the selected profile.")
+    var importAdsClipboard = false
 
     @TaskLocal static var prompt: (@Sendable (InitQuestion) -> String?)?
     @TaskLocal static var commandRunner: any CommandRunning = SwiftSubprocessCommandRunner()
@@ -41,7 +47,18 @@ public struct InitCommand: AsyncParsableCommand {
 
     public func run() async throws {
         guard let goal = SetupProgress.Goal(rawValue: goal) else {
-            throw OpsError(code: .usageError, message: "--goal must be configure, testflight, app-store, or reports.")
+            throw OpsError(code: .usageError, message: "--goal must be configure, testflight, app-store, reports, or apple-ads.")
+        }
+        if goal == .appleAds {
+            guard project == nil, checkout == nil, app == nil, registryDirectory == nil, key.isEmpty else {
+                throw OpsError(code: .usageError, message: "Apple Ads setup cannot take ASC keys, projects, checkouts or app selectors.")
+            }
+            try AdsOnboarding.start(command: "init", profile: profile, directory: adsDirectory,
+                answers: answer, noProbe: noProbe, paste: importAdsClipboard)
+            return
+        }
+        guard adsDirectory == nil, !importAdsClipboard else {
+            throw OpsError(code: .usageError, message: "Apple Ads options require --goal apple-ads.")
         }
         var stage = SetupProgress.Stage.credentials
         var identity: [String: SetupProgress.Identity] = [:]

@@ -29,7 +29,7 @@ public struct ProjectsConfigureCommand: AsyncParsableCommand {
     public init() {}
 
     public func run() async throws {
-        guard let section = ProjectConfiguration.Section(rawValue: section), let goal = SetupProgress.Goal(rawValue: goal) else {
+        guard let section = ProjectConfiguration.Section(rawValue: section), let goal = SetupProgress.Goal(rawValue: goal), goal != .appleAds else {
             throw OpsError(code: .usageError, message: "Unknown configuration section or setup goal.")
         }
         var request = ProjectConfiguration.Request(projectID: project)

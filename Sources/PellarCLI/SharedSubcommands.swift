@@ -58,7 +58,7 @@ public struct DoctorCommand: AsyncParsableCommand {
     @Option(name: .customLong("app"), help: "Exact App Store Connect app ID; checked against the project bundle when a project is selected.")
     public var app: String?
 
-    @Option(name: .customLong("goal"), help: "Setup goal: configure, testflight, app-store, or reports.")
+    @Option(name: .customLong("goal"), help: "Setup goal: configure, testflight, app-store, reports, or apple-ads.")
     public var goal: String = "configure"
 
     @Flag(name: .customLong("no-probe"), help: "Do not read private keys, contact Apple, query Keychain or start checkout commands; unperformed checks stay unknown.")
@@ -68,7 +68,15 @@ public struct DoctorCommand: AsyncParsableCommand {
 
     public func run() async throws {
         guard let selectedGoal = SetupProgress.Goal(rawValue: goal) else {
-            throw OpsError(code: .usageError, message: "--goal must be configure, testflight, app-store, or reports.")
+            throw OpsError(code: .usageError, message: "--goal must be configure, testflight, app-store, reports, or apple-ads.")
+        }
+        if selectedGoal == .appleAds {
+            guard project == nil, registryDirectory == nil, app == nil, credentials.keyKind == nil,
+                  credentials.issuerId == nil, credentials.keyId == nil, credentials.privateKey == nil else {
+                throw OpsError(code: .usageError, message: "Apple Ads verification only accepts --profile and --no-probe.")
+            }
+            try await AdsOnboarding.doctor(profile: credentials.profile, noProbe: noProbe)
+            return
         }
         guard !selectedGoal.isRelease || project != nil else {
             throw OpsError(code: .usageError, message: "Release verification requires --project.")

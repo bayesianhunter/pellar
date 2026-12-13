@@ -19,6 +19,15 @@ distinct. Key kind, key ID, team issuer, consumers and revocation location
 belong in the owner's private index, never in documentation. Verify the copies
 agree when the owner authorizes an import or rotation.
 
+## Optional Apple Ads profiles
+
+`pellar profiles list` shows both providers. Check the provider before
+selecting a label. Add Apple Ads on its own at installation or later with
+`pellar init --goal apple-ads`. Follow the [owner handoff](aso-data.md#apple-ads-setup)
+and keep the ASC default and all project routes intact. No Ads setup is
+needed for release, Analytics or public search. A profile rename or deletion
+never moves or deletes a key. An Ads key cannot be used for ASC.
+
 ## Team and individual identities
 
 Reuse the selected profile's identity. A team key has an issuer ID and key ID;

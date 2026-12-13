@@ -20,7 +20,8 @@ struct SetupDoctorReport {
     }
 
     var notValidated: [String] {
-        ["xcode_build_settings", "signing_permissions", "archive_export", "upload", "submit", "release",
+        if goal == .appleAds { return AdsOnboarding.unverified }
+        return ["xcode_build_settings", "signing_permissions", "archive_export", "upload", "submit", "release",
          "mutation_permissions", "apple_roles", "keychain_values", "sentry_upload_access"]
             + (goal == .reports ? ["analytics_report_request_creation"] : [])
     }

@@ -270,7 +270,7 @@ struct KeySetup {
         if name.isEmpty { name = "key-\(keyID.lowercased())" }
         var candidate = name
         var suffix = 2
-        while configuration.profiles[candidate] != nil {
+        while configuration.hasProfile(candidate) {
             candidate = "\(name)-\(suffix)"
             suffix += 1
         }
@@ -652,7 +652,7 @@ struct KeySetup {
     }
 
     private mutating func nameProfiles() throws {
-        var used = Set(initialConfiguration.profiles.keys)
+        var used = Set(initialConfiguration.profiles.keys).union(initialConfiguration.adsProfiles.keys)
         var mapping: [String: String] = [:]
         // Reserve all explicit answers before assigning automatic suggestions.
         for name in newProfiles.keys.sorted() {
