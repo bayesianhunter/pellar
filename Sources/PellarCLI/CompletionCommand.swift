@@ -56,7 +56,8 @@ struct ReleaseCompletionCheck {
                      sha256: hash.finalize().map { String(format: "%02x", $0) }.joined())
     }
 
-    func check(plan: ReleasePlan, journal: ReleaseJournal, project: ReleaseProjectDescriptor) async throws -> [ReleaseCompletionItem] {
+    func check(plan: ReleasePlan, journal: ReleaseJournal, project: ReleaseProjectDescriptor,
+               ownerApproved: Set<ReleaseAgentTask.Milestone> = []) async throws -> [ReleaseCompletionItem] {
         guard plan.source.repository == project.repository else {
             throw OpsError(code: .integrityError, message: "Sealed source repository differs from the selected project.")
         }
@@ -68,7 +69,8 @@ struct ReleaseCompletionCheck {
             try ReleaseProjectRegistry.requireRebindable(project)
             throw OpsError(code: .integrityError, message: "Tag remote does not match the registered repository.")
         }
-        let tasks = ReleaseAgentTasks.derive(plan: plan, journal: journal, binding: project.binding)
+        let tasks = ReleaseAgentTasks.approvedByOwner(
+            ReleaseAgentTasks.derive(plan: plan, journal: journal, binding: project.binding), milestones: ownerApproved)
         guard !tasks.isEmpty else { return [] }
         let facts = try await reader.read(policy: policy,
             globs: ReleaseTagPlanner.tagGlobs(policy: policy, marketingVersion: plan.release.marketingVersion, build: plan.release.build),
@@ -126,6 +128,7 @@ public struct CompletionPlanCommand: AsyncParsableCommand {
     @Option(name: .customLong("project"), help: "Registered project ID; otherwise resolve by bundle ID.") var project: String?
     @Option(name: .customLong("checkout"), help: "Absolute app checkout; defaults to the local project configuration.") var checkout: String?
     @Option(name: .customLong("registry-directory"), help: "Absolute project-registry directory.") var registryDirectory: String?
+    @Option(name: .customLong("owner-approved"), help: "A milestone of this run whose follow-up the owner approved in this conversation, for example a release they made in App Store Connect. Repeatable; nothing is stored.") var ownerApproved: [MilestoneOption] = []
     public init() {}
     public func run() async throws {
         let plan = try ReleasePlanFile.readPlan(at: URL(fileURLWithPath: planPath))
@@ -142,7 +145,8 @@ public struct CompletionPlanCommand: AsyncParsableCommand {
         let path = try ReleaseProjectRegistry.checkoutPath(checkout, project: target)
         let runner = Self.commandRunner ?? SwiftSubprocessCommandRunner()
         _ = try await ReleaseProjectRegistry.verifyCheckout(project: target, checkout: path, runner: runner, requireClean: false)
-        let items = try await ReleaseCompletionCheck(runner: runner, checkout: path).check(plan: plan, journal: journal, project: target)
+        let items = try await ReleaseCompletionCheck(runner: runner, checkout: path)
+            .check(plan: plan, journal: journal, project: target, ownerApproved: Set(ownerApproved.map(\.milestone)))
         let suggestion = ProjectConfiguration.suggestion(project: target,
             detection: (try? await GitTagFactsReader(runner: runner, directory: path).tagNames()).map { ReleaseTagSchemeDetector.detect(tagNames: $0) })
         ASCCommandSupport.emit(subcommand: "completion plan", data: [
@@ -151,6 +155,7 @@ public struct CompletionPlanCommand: AsyncParsableCommand {
             "needsDecision": .bool(items.contains(where: \.needsDecision)),
             "complete": .bool(!items.isEmpty && items.allSatisfy { ["done", "not_applicable", "not_declared"].contains($0.status) }),
             "remoteWrites": false,
+            "ownerApproved": .array(ownerApproved.map { .string($0.rawValue) }),
             "tagScheme": .string(target.effectiveTagPolicy.scheme.rawValue),
             "tagSchemeSuggestion": suggestion.map(JSONValue.string) ?? .null,
         ], human: items.isEmpty ? ["No release milestone reached."] : items.map { "\($0.kind): \($0.status) — \($0.summary)" })

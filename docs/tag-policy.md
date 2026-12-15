@@ -196,8 +196,11 @@ A preset follows the repository's existing spelling: the version prefix may be
   another. Matching and conflict rules are in [contract.md](contract.md) §19.3 (`pellar tags plan`).
 - A policy computes tags; it does not authorize writes. `followUp` permissions
   still apply: without a project grant the behavior is `report_only`, including
-  no fetch commands, and a release made on the ASC website follows
-  `releasedOutsidePellar` (default `report_only`). Harness restrictions apply
+  no fetch commands. A release made on the ASC website follows
+  `releasedOutsidePellar`, and a review submitted there follows
+  `submittedOutsidePellar` (both default `report_only`), until the owner
+  takes that run's milestone back with `--owner-approved`. A report-only
+  review candidate is never cited as `{rcTagName}`. Harness restrictions apply
   even when a project permits `act`.
 
 ## Branches

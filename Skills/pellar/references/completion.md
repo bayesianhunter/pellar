@@ -76,5 +76,9 @@ Ask only for a missing policy, a real conflict, or authority the saved policy
 does not cover. Do not ask again for already configured choices or ordinary
 permitted commands. Unknown reads are unverified, not proof of absence; diagnose
 access/tool failures. Respect an explicit report-only choice without repeatedly
-requesting broader permission. Report app-store success and pending completion
+requesting broader permission. When the owner approves one run's report-only
+milestone they made in App Store Connect, pass `--owner-approved <milestone>`
+to `completion plan` and `tags plan` for that run on every check until it is
+done; it never changes the saved policy. Ask about the review milestone before
+the release: no candidate tag follows a verified final tag. Report app-store success and pending completion
 separately; summarize quietly when all configured checks are done.

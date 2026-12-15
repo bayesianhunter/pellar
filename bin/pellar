@@ -1,4 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 package_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-exec swift run --quiet --package-path "$package_root" pellar "$@"
+# SwiftPM's messages, lock waits included, stay out of the command's output unless the build fails.
+if ! build_log="$(swift build --quiet --package-path "$package_root" --product pellar 2>&1)"; then
+  printf '%s\n' "$build_log" >&2
+  exit 1
+fi
+bin_path="$(swift build --package-path "$package_root" --show-bin-path 2>/dev/null)"
+exec "$bin_path/pellar" "$@"

@@ -33,6 +33,8 @@ public enum ReleaseRehearsal {
     ) throws -> Data {
         try DevelopmentIO.command("/usr/bin/git", [
             "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
+            // Detached auto-maintenance repacks the export while it is being checked.
+            "-c", "maintenance.auto=false", "-c", "gc.auto=0",
         ] + arguments, directory: root, environment: environment).output
     }
 
@@ -95,7 +97,7 @@ public enum ReleaseRehearsal {
         let publicCommit = try gitText(["rev-parse", "HEAD"], at: source)
         let projected = try projection(root: source, commit: publicCommit)
         try DevelopmentIO.require(projected == expected &&
-            (try DevelopmentIO.files(source).filter { !$0.pathComponents.contains(".git") }.count) == expected.count,
+            (try DevelopmentIO.files(source, skippingDirectory: ".git").count) == expected.count,
             "The exported public source differs from the selected tree")
         _ = try git(["bundle", "create", output.appendingPathComponent("public-source.bundle").path, "main", "HEAD"], at: source)
         let archive = output.appendingPathComponent("public-source.tar.gz")

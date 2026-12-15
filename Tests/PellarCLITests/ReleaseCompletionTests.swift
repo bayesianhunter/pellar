@@ -34,6 +34,38 @@ struct ReleaseCompletionTests {
             ["tag_name": "v99.0", "draft": draft, "prerelease": false, "html_url": "https://github.com/example/sample/releases/tag/v99.0", "assets": assets]))
     }
 
+    @Test("an owner's approval makes a report-only outside release taggable for that run only")
+    func ownerApprovalUnlocksTagCommands() throws {
+        let base = Self.task(permission: .reportOnly)
+        let outside = base.replacingFollowUp(.init(permission: .reportOnly, reason: "released_outside_pellar", tagPolicy: true))
+        func tagPlan(_ task: ReleaseAgentTask) throws -> ReleaseTagMilestonePlan {
+            try #require(ReleaseTagPlanner.plan(
+                subjects: [ReleaseTagSafetyTests.subject(task.milestone, permission: task.followUp.permission)],
+                policy: ReleaseTagSafetyTests.policy, facts: ReleaseTagSafetyTests.facts([], [])).first)
+        }
+        #expect(try tagPlan(outside).status == .reportOnly && tagPlan(outside).commands.isEmpty)
+        let approved = try #require(ReleaseAgentTasks.approvedByOwner([outside], milestones: [.released]).first)
+        #expect(approved.followUp.permission == .act && approved.followUp.reason == "owner_approved")
+        #expect(try tagPlan(approved).status == .ready && !tagPlan(approved).commands.isEmpty)
+        #expect(ReleaseAgentTasks.approvedByOwner([outside], milestones: [.submittedForReview]) == [outside])
+    }
+
+    @Test("a release tag never cites a review-candidate tag that is only reported")
+    func reportOnlyCandidateIsNotCited() throws {
+        let policy = ReleaseTagPolicy(
+            submittedForReview: .init(name: "v{marketingVersion}-rc.{n}", message: ["{tagName}", "run {runID}"]),
+            released: .init(name: "v{marketingVersion}", message: ["{tagName}", "", "same source as {rcTagName}"]))
+        func released(_ permission: ReleaseFollowUpPolicy.Permission) throws -> String? {
+            let plans = ReleaseTagPlanner.plan(
+                subjects: [ReleaseTagSafetyTests.subject(.submittedForReview, permission: permission),
+                           ReleaseTagSafetyTests.subject(.released, permission: .act)],
+                policy: policy, facts: ReleaseTagSafetyTests.facts([], []))
+            return try #require(plans.last).message
+        }
+        #expect(try released(.act)?.contains("same source as v99.0-rc") == true)
+        #expect(try released(.reportOnly)?.contains("same source as") == false)
+    }
+
     @Test("unconfigured, disabled and unobserved are distinct; no writes are offered")
     func policyAndObservation() throws {
         let tag = try Self.tag(), task = Self.task()

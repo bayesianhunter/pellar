@@ -70,6 +70,8 @@ public struct ReleaseAuthorizationArtifact: Codable, Equatable, Sendable {
         /// `MANUAL` or `AFTER_APPROVAL`; `ReleasePolicy` has no scheduled date.
         public let releaseType: String?
         public let localizationLocales: [String]?
+        public let listingTargets: [String: String]?
+        public let listingCreateLocales: [String]?
         /// `nil` means the grant carries no declaration, never "assume false".
         public let usesNonExemptEncryption: Bool?
         public let phasedReleaseState: String?
@@ -102,6 +104,8 @@ public struct ReleaseAuthorizationArtifact: Codable, Equatable, Sendable {
             platform: String? = nil,
             releaseType: String? = nil,
             localizationLocales: [String]? = nil,
+            listingTargets: [String: String]? = nil,
+            listingCreateLocales: [String]? = nil,
             usesNonExemptEncryption: Bool? = nil,
             phasedReleaseState: String? = nil,
             screenshotTargets: [String]? = nil,
@@ -128,6 +132,8 @@ public struct ReleaseAuthorizationArtifact: Codable, Equatable, Sendable {
             self.platform = platform
             self.releaseType = releaseType
             self.localizationLocales = localizationLocales
+            self.listingTargets = listingTargets
+            self.listingCreateLocales = listingCreateLocales
             self.usesNonExemptEncryption = usesNonExemptEncryption
             self.phasedReleaseState = phasedReleaseState
             self.screenshotTargets = screenshotTargets
@@ -444,6 +450,10 @@ public struct ReleaseAuthorizationBundle: ReleaseApplyAuthorizing, Sendable {
             return stale
         }
 
+        if let stale = staleListingTargets(entry: entry, journalEvents: journalEvents) {
+            return stale
+        }
+
         let versionActions: [ReleaseAuthorizationAction] = [
             .bindAppStoreBuild, .setAppStoreReleaseSchedule,
             .syncAppStoreLocalizations, .syncAppStoreReviewDetail,
@@ -476,6 +486,20 @@ public struct ReleaseAuthorizationBundle: ReleaseApplyAuthorizing, Sendable {
                 return "Authorization build identity does not match the journal-sealed build."
             }
         }
+        return nil
+    }
+
+    static func staleListingTargets(
+        entry: ReleaseAuthorizationArtifact.Entry, journalEvents: [ReleaseJournalEvent]
+    ) -> String? {
+        guard entry.action == .syncAppStoreListing, let targets = entry.binding.listingTargets else { return nil }
+        guard let creates = entry.binding.listingCreateLocales,
+              let observed = journalEvents.last(where: {
+                  $0.stepID == entry.stepIDs.first && $0.kind == .stepObserved
+              }),
+              observed.evidence["setting_targets"] == .object(targets.mapValues(JSONValue.string)),
+              observed.evidence["listing_missing_locales"] == .array(creates.map(JSONValue.string))
+        else { return "Reconcile the listing and confirm the current app info, row IDs and locales to create." }
         return nil
     }
 
@@ -747,6 +771,9 @@ public enum ReleaseAuthorizationArtifactFile {
             if let stale = ReleaseAuthorizationBundle.staleReadinessSnapshot(
                 entry: entry, plan: plan, journalEvents: journalEvents
             ) {
+                issues.append(stale)
+            }
+            if let stale = ReleaseAuthorizationBundle.staleListingTargets(entry: entry, journalEvents: journalEvents) {
                 issues.append(stale)
             }
         }

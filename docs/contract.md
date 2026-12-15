@@ -1,6 +1,6 @@
 # Pellar Agent Contract
 
-This is Pellar's machine contract (`contractVersion` **0.67.0**). Code and tests
+This is Pellar's machine contract (`contractVersion` **0.68.0**). Code and tests
 conform to it; a machine-behavior change lands here first (see
 [Versioning](#22-versioning-capabilities-and-verification)). Engine semantics
 (`observe`/`apply` results, precondition ownership, authorization hierarchy,
@@ -166,9 +166,9 @@ commit.
 {
   "ok": true,
   "command": "pellar version",
-  "data": { "tool": "pellar", "version": "0.67.0", "capabilities": { "acquisitionReports": "implemented", "storeResearch": "implemented", "apiCatalog": "implemented", "apiMutations": "implemented", "apiProtectedPreparation": "implemented", "apiRead": "implemented", "apiValidation": "implemented", "testflight": "implemented", "appStore": "implemented", "assetLibrary": "implemented", "betaDescriptions": "implemented", "betaGroupManagement": "implemented", "customProductPages": "implemented", "productPageExperiments": "implemented", "productReview": "implemented", "retentionMessaging": "implemented", "performance": "implemented", "phasedReleases": "implemented", "availability": "implemented", "subscriptionMarkets": "implemented", "reports": "implemented", "subscriptionReportDiscovery": "implemented" } },
+  "data": { "tool": "pellar", "version": "0.68.0", "capabilities": { "acquisitionReports": "implemented", "storeResearch": "implemented", "apiCatalog": "implemented", "apiMutations": "implemented", "apiProtectedPreparation": "implemented", "apiRead": "implemented", "apiValidation": "implemented", "testflight": "implemented", "appStore": "implemented", "assetLibrary": "implemented", "betaDescriptions": "implemented", "betaGroupManagement": "implemented", "customProductPages": "implemented", "productPageExperiments": "implemented", "productReview": "implemented", "retentionMessaging": "implemented", "performance": "implemented", "phasedReleases": "implemented", "availability": "implemented", "subscriptionMarkets": "implemented", "reports": "implemented", "subscriptionReportDiscovery": "implemented" } },
   "error": null,
-  "contractVersion": "0.67.0"
+  "contractVersion": "0.68.0"
 }
 ```
 
@@ -178,7 +178,7 @@ commit.
   "command": "pellar builds list",
   "data": null,
   "error": { "code": "rate_limited", "message": "App Store Connect rate limit hit (HTTP 429). Retry after 30s.", "details": { "httpStatus": 429, "retryAfterSeconds": 30, "path": "/v1/builds" } },
-  "contractVersion": "0.67.0"
+  "contractVersion": "0.68.0"
 }
 ```
 
@@ -852,7 +852,8 @@ Descriptor schema is `pellar/1.0.0`. Keys this contract uses:
 - `testFlight.defaultGroups` — group IDs TestFlight `prepare` uses without
   `--group`.
 - `followUp` — per-milestone follow-up permissions (19.1), including
-  `followUp.rulesSection` and `followUp.releasedOutsidePellar`.
+  `followUp.rulesSection`, `followUp.releasedOutsidePellar` and
+  `followUp.submittedOutsidePellar`.
 - `sourcePolicy` — repository-relative rules file for `agentTasks.rules`.
 - `tags` — release tag policy (19.2); invalid templates are
   `configuration_error` at registry load.
@@ -1622,7 +1623,15 @@ Optional top-level plan field `crashSymbols`:
   - store authoring: the narrowest set identifying the write. A localization
     grant may not name a locale absent from the sealed plan, and its
     `metadataSHA256` must equal the digest of the plan's own copy (binding the
-    covered fields). `set_export_compliance` carries the plan's declaration.
+    covered fields). If any listing entry names the app, the grant also binds
+    `listingTargets` (the observed `app_info` ID and each existing
+    `locale.<planned locale>` row ID) and `listingCreateLocales` (the sorted
+    list of named locales to create, including an empty list for updates only).
+    The authorization template leaves both null until the listing has been
+    observed. A sealed listing step is omitted from the template, including
+    when the first observation already matched the requested copy. Plans
+    without names keep the existing binding.
+    `set_export_compliance` carries the plan's declaration.
 - Store-authoring grants naming an App Store version or build are rechecked at
   apply against the IDs sealed by preceding journal steps (full and promotion
   runs); artifact consistency alone is not authority.
@@ -2097,11 +2106,26 @@ write and rechecked before submission; drifted copy is never submitted.
   locale).
 - What an API-created version inherits is unknown (20.4): plans state full
   per-locale copy, and an inherited value observes as matching.
-- `appStore.listing` (subtitle) syncs via `sync_app_store_listing`; it is
-  app-level but changes only through a version's review. ASC exposes a live and
-  an editable app info and only the editable one accepts a patch, so the step
-  writes every candidate and the read-back decides; no equal read-back is
-  `unknown`. Evidence uses `listing_locales`.
+- `appStore.listing` (`locale`, `subtitle`, optional `name`) syncs via
+  `sync_app_store_listing`; it is app-level but changes only through a
+  version's review. ASC exposes a live and an editable app info and only the
+  unique editable one is written. The step patches only differing fields and
+  never writes an omitted name. A locale the app info lacks is created by POST
+  when its entry states a name, which Apple requires. Without one, observation
+  is `unknown` until the owner adds the locale, and a first dispatch closes
+  as `abortedBeforeWrite` with nothing written. An unsatisfied observation
+  records `listing_missing_locales`. Locales match case-insensitively, and a
+  plan may not list two that differ only in case. Changes require a unique
+  editable app info. For named listings, artifact validation and resume compare
+  the confirmed targets and creates to the journal observation. Drift requires
+  fresh consent. If the targets change or become unreadable between observation
+  and first dispatch, the attempt closes as `abortedBeforeWrite`. A missing locale carries no recovery
+  proof, and after a create has landed the target set differs from the first
+  observation, so an ambiguous write in a step that creates stays `unknown`
+  until the remote copy and known IDs match or a new plan is sealed.
+  `listing_created_ids` maps planned locale codes to localization IDs
+  returned by successful POSTs on the open attempt. A response lost before
+  the ID was received adds no entry. Success evidence uses `listing_locales`.
 
 ### 12.2 Structural fields and version-scoped writes
 
@@ -3053,8 +3077,10 @@ access are not inferred.
   (**unknown — not done**). Known: `PROCESSING` (not terminal), `VALID`
   (terminal, valid), `FAILED`/`INVALID` (terminal, invalid).
 - `app-store-versions list` reports each version record for the marketing
-  version and **the exact build it points at**; store-copy rows include
-  `promotionalText`, `supportUrl`, `marketingUrl`, `appStoreVersionID`.
+  version and **the exact build it points at**; store-copy version rows include
+  `promotionalText`, `supportUrl`, `marketingUrl`, `appStoreVersionID`, and
+  listing rows `appInfoID`, `appInfoState` and `appInfoRole` (as `aso listing`
+  classifies app infos).
 - `app-store-versions screenshots` reports sets, ordered files, dimensions,
   checksum, delivery state and `deliveryErrors` / `deliveryWarnings` (nullable
   code/description).
@@ -3105,15 +3131,46 @@ are observations with no results. Failed requests do not add observations.
   `aso popularity` requires the explicit account in that identity's ACL.
   Its `apple_ads_search_term_popularity` sample includes accountID, query,
   rows, `atLimit` and `unreturnedTerms`. It reads one page from offset zero
-  for one genre and UTC period. When present, pagination must start at zero
+  for one genre and UTC period. `--help` lists the accepted genre codes, and a
+  refused query returns them in `details.genres`. When present, pagination must start at zero
   and report the requested limit or actual row count. A short page leaves
   unmatched terms unknown. Only returned term scores and genre ranks are
   evidence. App ID groups the history locally and is absent from the Ads
   query. Responses outside the requested scope fail with `remote_state_error`.
 
+`aso listing` reads one App Store Connect version by exact
+`--marketing-version` and platform, plus one app info, using GET requests
+only. With several app infos it fails with `usage_error` and lists their IDs,
+states and `role` (`live`, `editable`, `in_review`, `replaced` or `other`,
+the same classification the listing step uses) in
+`details.appInfos`; choose one with `--app-info`. No app info, or more or
+fewer than one matching version, is a `remote_state_error`. A missing or
+conflicting platform in the response also fails before saving. Locales differing
+only in case are one locale and are refused as duplicates. Without `--locale` it
+reads the languages Apple lists for the storefront, mapped to locale
+shortcodes from Apple's API documentation (`localeSource`
+`apple_storefront_languages`). A country outside that table needs explicit
+`--locale` values (`requested`), matched to ASC locales without regard to
+case. The `app_store_connect_listing` sample stores appInfo and version IDs
+and states, requested locales, the locales with an app info row and with a
+version row, and per-locale name, subtitle and keywords only. Locales without
+any localization are absent from `copy`. The command reads the existing
+history before saving and returns `keywordCoverage` computed with this capture.
+A missing or empty history can receive its first observation. Failure to list
+an existing directory is a `configuration_error` and prevents saving.
+
 History files are new 0600 files named by SHA-256 of their contents under
 `<history>/<appID>/<country>/<digest>.json`. Each stores its schemaVersion,
-market, capturedAt and source evidence. An identical capture can reuse the
+market, capturedAt and `evidence` with one key, `search`, `popularity` or
+`listing`, holding the same sample the command returned as `sample` (without
+the derived popularity fields). New files use `1.1.0`. Search and popularity
+files in `1.0.0` nest the sample under `_0` and nothing else. A `1.1.0`
+listing can also be read in that wrapped form. This remains a supported input
+after release. The wrapper must contain a complete sample that passes the
+same checks as a flat listing. Readers leave the original bytes intact.
+Writers always save it flat.
+Any other combination, an unknown kind or a second key under
+`evidence` is an `integrity_error`. An identical capture can reuse the
 same file. Keep this directory exclusively for these observations. The
 digests detect changes to local evidence, without authenticating the author.
 
@@ -3134,11 +3191,71 @@ preserving pending and insufficient states.
   `popularity` preserves each dated query. `acquisition` is null when omitted.
   `limitations` and `nextChecks` identify interpretation and follow-up needs.
   `continuations.assess` reopens the same sources with any new observations.
+  Both `aso competition` and `aso assess` preserve the effective `--top` in this command.
+  `acquisition.artifacts.comparisonPath` names the comparison file read and
   `acquisition.continuations.compare` is rebuilt from the verified app and
   actual input path. Extend it with additional manifests and save a new
   comparison before reassessing with that file.
   The optional `artifacts.assessmentPath` names a new private assessment file.
   No result implies a device rank, causal relationship or write authority.
+- `keywordCoverage` uses the latest listing capture, whichever version it
+  read. `status` is `observed`, `no_copy` when no selected locale had a
+  localization with a name, subtitle or keywords (no uncovered terms are
+  inferred), or `no_listing`. `listing` echoes the capture, its
+  `missingLocales`, `missingAppInfoLocales` and `missingVersionLocales` (null
+  for captures that did not record rows), `localesWithoutText`, and
+  Apple's `documentedLocales` with sources, or null.
+  `matching` describes case and width folding, including dotted uppercase
+  `İ` to `i`. In scripts written
+  with spaces a match cannot start or end inside a word, while Han, kana,
+  Hangul, Thai, Lao, Khmer and Myanmar text matches anywhere. Keyword entries split on
+  `,` and `，` and group without regard to case. `fieldUsage` gives each locale's text with characters, UTF-8 bytes
+  and UTF-16 units next to Apple's documented limit and unit; no violation is
+  inferred. `popularityPeriods` lists each genre and month or week with
+  `captures`, `latestCapturedAt`, distinct `returnedTerms` count and
+  `resolvesAbsence`. A term-filtered sample below its limit
+  resolves absence only if it, or an earlier capture of the same genre and
+  period, returned rows; `resolvesAbsence` is true when one such sample
+  exists.
+  `popularTerms` holds every returned term with the latest reading per period
+  (`query` is `term_filter` or `discovery`) and its `placements`: per locale
+  the `field` and `match` (`contained` in name or subtitle, `entry` or
+  `within_entry` in keywords). A term of several spaced words with none of
+  those in a locale is placed with `field` `across_fields` and `match`
+  `all_words` when each word appears in that locale's name, subtitle or
+  keyword entries.
+  `popularNotInMetadata` lists those without any placement with
+  `bestSearchPopularity1to100`, highest first; it is null when the returned
+  rows carry no score, and those terms come last. Each
+  `keywordTerms` entry has per-period `queries` statuses: `returned`;
+  `not_returned` when a term-filtered sample that resolves absence omitted it,
+  meaning Apple reported no popularity for it there, not that nobody searched;
+  `unresolved` otherwise, for example a query before the period was published
+  or at its limit. Its overall `status` is `returned`, `queried_not_returned`,
+  `queried_unresolved` or `not_queried`. `keywordStatusCounts` counts entries
+  by overall status, omitting zero counts. Returned rows use folded matching.
+  Each group displays the first spelling found across selected locales.
+  A filter counts as a query for the group if it exactly matches any spelling
+  present in those locales. For example, if the listing contains `RUN` and
+  `run`, either filter counts. An empty result for `Run` establishes nothing
+  about either spelling. Discovery samples never prove absence.
+  `duplicates` lists keyword entries and name or subtitle words that
+  match at least twice by the same rule, with each occurrence's `match`
+  (`contained` in name or subtitle, `entry` or `within_entry` in keywords). A
+  word found only in names and subtitles of different locales is not
+  reported. `nextChecks` flags an app info and version whose live states
+  differ, reading the deprecated `appStoreState` when `state` is absent.
+- `competition.status` is `observed` or `no_search_samples`.
+  `competition` uses the latest search sample per term and the top `--top`
+  results (default 10). Each result gives position, app ID, name, seller,
+  ratingCount, averageRating, genre, `nameContainsTerm` by the same rule and
+  `subtitleContainsTerm` null, because the Search API has no subtitle. Terms
+  report limit, returned, shown, the target's position and `targetStatus`:
+  `shown`, `returned_beyond_top` or `not_returned` within the sample. `overlap` lists
+  apps shown for two or more terms, the target and watched apps, named as
+  their most recent capture shows them.
+  `aso competition` returns the same object offline with market and
+  `continuations.assess`. No difficulty or volume is computed.
 
 ## 19. Milestones (agentTasks) and release tags
 
@@ -3171,14 +3288,41 @@ Pellar recorded the proving event), `appleTimestamp`, `appleTimestampSource`,
   `appleTimestamp: null`, source `not_recorded`.
 - `submitted_for_review`: `submit-app-store-review` sealed (only with a
   `submitted_date` and a submission not in UNRESOLVED_ISSUES); `appleTimestamp`
-  is its `submittedDate` (`asc_review_submission_submitted_date`).
+  is its `submittedDate` (`asc_review_submission_submitted_date`). When the
+  owner submitted the run's draft in App Store Connect, the item and submit
+  seals carry `review_submission_item_origin` and `review_submission_origin`
+  (`outside_pellar` or `unattributed`). Recovery requires a submitted date at
+  or after plan creation and submission authorization to the second, and the
+  planned release type. Pending reviews require a `READY_FOR_REVIEW` item
+  with both version and submission in `WAITING_FOR_REVIEW` or `IN_REVIEW`.
+  For a first observation after approval
+  on a manual plan, the recovered steps require `review_submission_state=COMPLETE`,
+  a nonempty `submitted_date`, `review_submission_item_state=APPROVED` or
+  `ACCEPTED`, `release_type=MANUAL` and `app_version_state=PENDING_DEVELOPER_RELEASE`.
+  This evidence does not grant a release. The milestone's `followUp.reason` is
+  `submitted_outside_pellar` when the submit seal says `outside_pellar`, or when
+  the seal has no origin and, before it, the step has no `apply_accepted` and
+  its last `apply_started` was closed by that attempt's `step_waiting` or never
+  existed (Pellar's write never took effect). `unattributed` follows Pellar's
+  own open attempt and is Pellar's. A later verified submission of the same
+  item during review monitoring carries `review_resubmission_origin=outside_pellar`.
+  The first waiting or successful observation of the latest verified
+  `submitted_date` supplies the milestone's `eventSequence`, `occurredAt`
+  and `appleTimestamp`. Equivalent timestamps denote one review even when
+  their UTC offsets or fractional seconds are formatted differently.
+  Polls and approval keep that event. A later submission starts a new
+  milestone observation. The original submit seal remains unchanged.
 - `released`: `monitor-app-store-release` sealed, or any event of this run
   observed its version in READY_FOR_DISTRIBUTION / READY_FOR_SALE (a manual
   release observed by reconcile suffices). `appleTimestamp` is null
   (`not_exposed_by_asc`); `occurredAt` is the observation time.
-- `releaseAuthority`: `pellar_release_grant` (`request-app-store-release`
-  sealed), `pellar_automatic_after_approval` (automatic release, submission
-  sealed) or `outside_pellar`.
+- `releaseAuthority`: `pellar_release_grant` (a release request proved by ID
+  or a transition after dispatch), `pellar_automatic_after_approval` (automatic release after a
+  submission Pellar sent) or `outside_pellar`, including an automatic release
+  after a `submitted_outside_pellar` submission. An already released manual
+  version observed without an open attempt seals `already_released` as
+  `outside_pellar`, with null request ID, authorization ID and authorization
+  time, and `release_side_effects_acknowledged=false`.
 - The same run under the same policy always derives the same tasks; Pellar
   touches no git here. Caller handling:
   [completion](../Skills/pellar/references/completion.md).
@@ -3193,11 +3337,24 @@ Protocol rules:
 5. Report-only by default: a caller may act only when the project's `followUp`
    says `act` for that milestone, and still within its own harness permissions.
    `reason`: `project_policy`, `no_project_policy`, `project_unresolved`,
-   `released_outside_pellar`. Permission keys are `buildProcessed`,
-   `testflightDistributed`, `submittedForReview`, `released` and
-   `releasedOutsidePellar`, each defaulting to `report_only`.
+   `released_outside_pellar`, `submitted_outside_pellar`, `owner_approved`.
+   Permission keys are `buildProcessed`, `testflightDistributed`,
+   `submittedForReview`, `released`, `releasedOutsidePellar` and
+   `submittedOutsidePellar`, each defaulting to `report_only`.
 6. A release with `outside_pellar` authority is governed only by
-   `followUp.releasedOutsidePellar`, default `report_only`.
+   `followUp.releasedOutsidePellar`, and a submission the owner made in App
+   Store Connect only by `followUp.submittedOutsidePellar`; both default to
+   `report_only`.
+7. The owner may take back one run's milestone made outside Pellar:
+   `tags plan` and `completion plan` take repeatable `--owner-approved
+   submitted_for_review|released`, which sets a reached milestone whose reason is
+   `released_outside_pellar` or `submitted_outside_pellar` to `act` with reason
+   `owner_approved`, and echo `ownerApproved`. Any other milestone is unchanged.
+   Nothing is stored: pass it on every check until the item is `done`; a
+   created tag stays `done` without it, and `run status` keeps the policy's
+   permission. A report-only review candidate is not cited as `{rcTagName}`,
+   and once the final tag is verified no candidate tag can follow, so ask
+   about the review milestone before the release.
 
 ### 19.2 Tag policy declaration
 
@@ -3245,7 +3402,8 @@ Runs only `remote get-url`, `for-each-ref`, `cat-file -e`,
 tags or pushes.
 
 - Response: `tagPolicySource` (`default`|`project`), `releaseBranches`,
-  `tagScheme`, `tagSchemeSuggestion` (string or null). Per reached milestone:
+  `tagScheme`, `tagSchemeSuggestion` (string or null), `ownerApproved` (19.1
+  rule 7). Per reached milestone:
   `{milestone, status, tagName, target, message, matchedBy, remote, findings,
   commands, shellCommands}`; `target` is the sealed source commit;
   `shellCommands` are `commands` with POSIX single-quoted arguments. Callers run
@@ -3308,7 +3466,8 @@ visibility.
 `projects configure --section completion --goal testflight|app-store` answers:
 `github_release=disabled|draft|publish`, `permission=act|report_only` (applied
 to every declared tag milestone on `--write`), optional
-`outside_pellar=act|report_only` (omitted: saved value or `report_only`),
+`outside_pellar=act|report_only` (sets `releasedOutsidePellar` and
+`submittedOutsidePellar`; omitted: saved values or `report_only`),
 `notes_file=<relative>`, `github_prerelease=disabled|draft|publish`, and
 repeatable `--asset` (replacing assets). A project without `tags` is also asked
 `tag_scheme` (19.2). Other registry fields and the rules section are kept; the
@@ -3322,8 +3481,8 @@ Milestone outputs include `followUp.completionPolicy` when configured and a
 
 `completion plan` validates sealed history, unique project/bundle binding and
 checkout remote, and returns `projectID`, `checkout`, `runID`, `planHash`,
-`items`, `needsDecision`, `complete`, `remoteWrites:false`, `tagScheme`,
-`tagSchemeSuggestion`. Items: `kind`, `milestone`, `status`, `summary`,
+`items`, `needsDecision`, `complete`, `remoteWrites:false`, `ownerApproved`,
+`tagScheme`, `tagSchemeSuggestion`. Items: `kind`, `milestone`, `status`, `summary`,
 `commands`, `shellCommands`, `needsDecision`; commands run in the returned
 checkout under the `tags plan` execution rule (19.3), rechecking after each phase.
 
@@ -3532,7 +3691,18 @@ abilities are read from `data.capabilities`, never from a version number.
 
 **Format versions** are sealed into hashed files, so each moves only when its
 file format changes, and that PR states whether older files stay readable or
-executable. Current strings:
+executable. All new store observations use 1.1.0. Readers that support only
+1.0.0 cannot open histories containing 1.1.0 files. A release plan whose
+listing states a `name` is refused by binaries that predate it. Plans without
+one keep their bytes and hashes.
+
+**Compatibility depends on the evidence.** Read-only observations may use
+the input forms listed in §18.6 when they preserve the complete sample.
+Release plans, grants and journals must pass their schema and evidence checks
+regardless of which build wrote them. A recovered review item must carry its
+own `submitted_date` and `review_submission_state`. Missing proof fails
+integrity validation. Pellar never infers it from a later step, rewrites
+the journal or authorizes a replay from an incomplete record.
 
 | Artifact | Schema |
 | --- | --- |
@@ -3542,8 +3712,8 @@ executable. Current strings:
 | Release machine state | `pellar/2.0.0` |
 | Storefront manifest, archive provenance sidecar, export distribution manifest, report download owner | `pellar/1.0.0` |
 | Acquisition comparison | `pellar/acquisition/1.0.0` |
-| Store observation | `pellar/store-observation/1.0.0` |
-| Store assessment | `pellar/store-assessment/1.0.0` |
+| Store observation (reads search and popularity `1.0.0`) | `pellar/store-observation/1.1.0` |
+| Store assessment | `pellar/store-assessment/1.1.0` |
 | Export Build Upload reservation sidecar | `pellar/3.0.0` |
 | Machine-local configuration, registry descriptor | `pellar/1.0.0` |
 | Asset Library plan / authorization / journal start | `pellar/1.0.0` |

@@ -202,6 +202,8 @@ extension ReleaseAuthorizationAction {
         case .syncAppStoreListing:
             return .init(
                 self, reviewedKeys: ["localizationLocales", "metadataSHA256"],
+                optionalKeys: ["listingTargets", "listingCreateLocales"],
+                reviewedOptionalKeys: { $0["listingTargets"] == nil ? [] : ["listingTargets", "listingCreateLocales"] },
                 checkBinding: Check.syncAppStoreListing
             )
         case .syncAppStoreReviewDetail:
@@ -374,6 +376,18 @@ enum ReleaseAuthorizationBindingChecks {
             issues.append(
                 "listing authorization must bind the plan's exact locale set and canonical copy digest"
             )
+            return
+        }
+        let named = Set(listing.filter { $0.name != nil }.map(\.locale))
+        if named.isEmpty && entry.binding.listingTargets == nil && entry.binding.listingCreateLocales == nil {
+            return
+        }
+        guard let targets = entry.binding.listingTargets, let creates = entry.binding.listingCreateLocales,
+              creates == Set(creates).sorted(), Set(creates).isSubset(of: named),
+              targets.values.allSatisfy({ !$0.isEmpty }),
+              Set(targets.keys) == Set(locales.filter { !creates.contains($0) }.map { "locale." + $0 }).union(["app_info"])
+        else {
+            issues.append("listing authorization must bind the app info, existing rows and exact named locales to create")
             return
         }
     }

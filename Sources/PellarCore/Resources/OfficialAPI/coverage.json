@@ -1,7 +1,7 @@
 {
   "historicalEvidence": [],
   "metadata": {
-    "coverageSourceSHA256": "0646eb01761bee62cf290d8b453462ce2df7949e857c040b647900c17256be88",
+    "coverageSourceSHA256": "03176dc699edbeea61842eac79e0f00f67790fcc5ceb7e66c62474dcf1a63d3a",
     "operationCount": 1342,
     "pathCount": 1032,
     "resourceCount": 210,
@@ -5231,12 +5231,23 @@
       "workflowIDs": []
     },
     {
-      "clientReferences": [],
-      "commands": [],
+      "clientReferences": [
+        {
+          "file": "Sources/PellarASC/ASCClient+AppInfo.swift",
+          "function": "createAppInfoLocalization",
+          "line": 71
+        }
+      ],
+      "commands": [
+        "pellar release",
+        "pellar run"
+      ],
       "deprecated": false,
       "evidence": [],
-      "integration": "not_integrated",
-      "limitations": [],
+      "integration": "workflow_available",
+      "limitations": [
+        "Only actions represented by the sealed release plan; review, rejection recovery and customer-visible release remain separate decisions."
+      ],
       "method": "POST",
       "operationID": "appInfoLocalizations_createInstance",
       "path": "/v1/appInfoLocalizations",
@@ -5256,7 +5267,9 @@
         }
       ],
       "verification": "not_recorded",
-      "workflowIDs": []
+      "workflowIDs": [
+        "store_release"
+      ]
     },
     {
       "clientReferences": [],
@@ -5319,7 +5332,7 @@
         {
           "file": "Sources/PellarASC/ASCClient+AppInfo.swift",
           "function": "updateAppInfoLocalization",
-          "line": 49
+          "line": 50
         }
       ],
       "commands": [
@@ -42357,7 +42370,7 @@
     "Sources/PellarASC/ASCBetaDescriptions.swift": "9eebb8a59a2bf5fc39200098daf3dfc0fe8203bced8765492ba794c1bad91626",
     "Sources/PellarASC/ASCBetaGroupManagement.swift": "8edc5e53469ee8f3264d66d1e1204a63e0bbce0a9a94c31c188041fc282fe316",
     "Sources/PellarASC/ASCClient+AnalyticsReports.swift": "da3cf893232854a4e557ee712b4e9f53857acf5e3c0662afb9432ce50fc71a59",
-    "Sources/PellarASC/ASCClient+AppInfo.swift": "10184da9fcafa6326feb64ab6407dbf478a61aea9b69a44f126ae6e95af0f1ab",
+    "Sources/PellarASC/ASCClient+AppInfo.swift": "4e7f7b4a92d3411aff51ed95513cc78ce967033817e421bbed4970cf5e60f842",
     "Sources/PellarASC/ASCClient+AppReview.swift": "2b21820fedd5d6de0023e8babbc167a3a03121a5e0ce8707d31d51970da84607",
     "Sources/PellarASC/ASCClient+AppStoreVersions.swift": "e4eb2f40cb836094e2017e92476f00ac8ac6a285ef6cd0f52cdaf0a7a134b518",
     "Sources/PellarASC/ASCClient+Apps.swift": "8b8402975c15bdff7be0170c9352fe658f3d2ccb1c0a1e031cd5c00b9d97e379",
@@ -42404,11 +42417,11 @@
     "Tests/PellarASCTests/ASCProductReviewTests.swift": "568b3e69844744d1b24b3f019c63dc2898bb47950c39b5bbd3b6d4ecbc507573",
     "Tests/PellarASCTests/AnalyticsReportsClientTests.swift": "d8380f8c1214b886b832e9c3bcba42fe8faf75686a0f63c7688a250a84fc3eb2",
     "Tests/PellarASCTests/OfficialAPIReadClientTests.swift": "14ce214b16eccd0af9466776e0fe8f737270b0b82f28b5be48bd8d51a922f63e",
-    "Tests/PellarCLITests/AppStoreDiagnosticReadTests.swift": "018bfa21fbf81b0dc93cc58943f54233cf1df014cf0599cafe92b2918d5c36df",
+    "Tests/PellarCLITests/AppStoreDiagnosticReadTests.swift": "028af769aa9da4ed93463a2b2664ee3ba26ff0a393b1a0cd9cceb4da0575254d",
     "Tests/PellarCLITests/BuildHealthCommandTests.swift": "ae8c7924b5d6526f5816856e81db7c94b82a9e810ae37d4be7c76fdb42a2c6e9",
     "Tests/PellarCoreTests/OfficialOperationConstructionTests.swift": "8c96554c7c8182a3e08db3a971bbfdca54613096bcd02af416702d6590432564",
     "Tests/PellarExecutionTests/AppStoreBuildUploadAdapterTests.swift": "a7309a2a6f6be17eeacaa794fbdec909689b35fc53de36bbf9474a5d4e13519d",
-    "Tests/PellarExecutionTests/AppStoreReleaseAdapterTests.swift": "54a09d81a5be442efb9e6cd7c217c381367d1c7885d8aa0c63dbed47655ef138",
+    "Tests/PellarExecutionTests/AppStoreReleaseAdapterTests.swift": "b606b81498b5ff7ef7e88c70fb77002a8b4d71b31d4095a292687ea5082a1318",
     "Tests/PellarExecutionTests/AppStoreScreenshotSyncTests.swift": "d6bb0659db5d2cb653df6d5c30dc2bdf2fe90b38e6c43ac030c63e6426cd48b8",
     "Tests/PellarExecutionTests/AssetLibraryExecutionTests.swift": "aa9eb6a375e154704fe9ee1360fa8fcb4e1823248353076d36567d7fb4e4e515",
     "Tests/PellarExecutionTests/AssetLibraryRemovalExecutionTests.swift": "2f905422ed53c6d15027299558e1f22dbe70d6ad210f9de87fa9dca622215326",
@@ -42425,11 +42438,11 @@
     "Tests/PellarExecutionTests/RetentionMessageWorkflowTests.swift": "1ddbaa335fb96d53b722a4f660ce7c4352053eba310364331732ccb54c357409",
     "Tests/PellarExecutionTests/TestFlightDeliveryAdapterTests.swift": "4bb59cbe02757d05a5e9bb8ffa1855bf5e251f3914791afec0a90668696aaea5",
     "Tools/PellarDevelopment/CatalogGenerator.swift": "326575a1e3c5fbdb192b9c43912a306d8a58f74f5d0c5a6194cd11580ce5e2da",
-    "Tools/PellarDevelopment/DevelopmentIO.swift": "4c9aadc805b7db87301ec790cff5034f3522c41c1ab6aa20af04a9c7df120774",
+    "Tools/PellarDevelopment/DevelopmentIO.swift": "1272c07fe4cbe96d8614e8091a29b668d4cd25647a759c855e0da2393c26710f",
     "Tools/PellarDevelopment/EmbeddedResourceGenerator.swift": "562a3afd06992d4e27e6efd3c90642a64622ba8988228b9d14f083d03126b2d6",
     "Vendor/apple-openapi-fingerprints.json": "ae818f61daef7e750f46027463392a036cc8535916c756a4a7ec51e6f063cc3c",
     "Vendor/apple-openapi-lock.json": "1d6d1cbe63f1ff6938f69420d4a63d7a90af814607c5414c72bd42e24ae596b4",
-    "Vendor/pellar-api-coverage-policy.json": "27dc4cadbeda4d0c547b04dccfb727be8d535826f1767d48c03314932355f47f",
+    "Vendor/pellar-api-coverage-policy.json": "3afd626c1e623ba339bf47606b7890f8bb225f40f98f3a6329df445426880988",
     "Vendor/pellar-api-universal-verification-policy.json": "f7995f57bc8b5c96f24a3a205dc5eedbb677d8c95a7aa7368d476dcc6bdedf95"
   },
   "unlistedClientOperations": [],

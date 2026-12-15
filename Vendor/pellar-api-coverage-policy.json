@@ -706,7 +706,8 @@
         {
           "file": "ASCClient+AppInfo.swift",
           "functions": [
-            "updateAppInfoLocalization"
+            "updateAppInfoLocalization",
+            "createAppInfoLocalization"
           ]
         },
         {

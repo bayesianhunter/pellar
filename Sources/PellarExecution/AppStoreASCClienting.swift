@@ -18,7 +18,8 @@ public protocol AppStoreASCClienting: Sendable {
     func listAppInfoLocalizations(appInfoID: String) async throws -> [ASCAppInfoLocalizationResource]
     func getAgeRatingDeclaration(appInfoID: String) async throws -> ASCAgeRatingDeclarationResource
     func listTerritoryAgeRatings(appInfoID: String) async throws -> [ASCTerritoryAgeRatingResource]
-    func updateAppInfoLocalization(id: String, subtitle: String?) async throws -> ASCAppInfoLocalizationResource
+    func updateAppInfoLocalization(id: String, name: String?, subtitle: String?) async throws -> ASCAppInfoLocalizationResource
+    func createAppInfoLocalization(appInfoID: String, locale: String, name: String, subtitle: String?) async throws -> ASCAppInfoLocalizationResource
     func getAppStoreReviewDetail(versionID: String) async throws -> ASCAppStoreReviewDetailResource
     func listAppScreenshotSets(localizationID: String) async throws -> [ASCAppStoreAssetSetResource]
     func listAppScreenshots(setID: String) async throws -> [ASCAppStoreAssetResource]

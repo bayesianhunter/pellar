@@ -4,6 +4,85 @@ Pellar has one version number, reported as `version` and as `contractVersion`
 in every JSON envelope. See [docs/contract.md](docs/contract.md) §22 for the
 versioning rules.
 
+## 0.68.0 (unreleased)
+
+- Keep the first observation of a resubmission as the source of its tag
+  message through later polls and approval. Keyword coverage recognizes
+  exact queries for every spelling present in the selected locales.
+- Readiness and submission check the active app info and planned copy.
+  Listing recovery keeps the localization IDs returned before a partial
+  failure. A future submission date cannot seal a review.
+- `aso listing` checks the returned platform and stops if it cannot list
+  the history directory. Competition and assessment continuations retain
+  the selected `--top`.
+- Compare an exact version's name, subtitle and keywords with saved Apple Ads
+  popularity using `aso listing`. It reads the languages Apple documents for
+  the storefront and reports uncovered popular terms with their best score
+  (a phrase whose words all appear across name, subtitle and keywords counts
+  as placed; Hangul matches inside words like Han and kana), keyword entries
+  never queried or queried without a result, duplicates
+  across fields, raw field usage and which layer lacks a locale. With several
+  app infos it labels each as live, editable or in review.
+- Store observations are saved in format 1.1.0, which keeps the sample
+  directly under its kind (`evidence.popularity`) instead of `_0`. Existing
+  1.0.0 search and popularity files stay readable; earlier binaries cannot
+  read a history once it holds a 1.1.0 file.
+- `aso assess` names the acquisition comparison it read as
+  `acquisition.artifacts.comparisonPath`; `assessmentPath` is only the new
+  file `--output` writes.
+- `app-store-versions store-copy` labels each listing row with its app info
+  ID, state and role, so live and draft rows with equal text are
+  distinguishable.
+- `aso popularity --help` lists the accepted genre codes, and a refused query
+  returns them.
+- `bin/pellar` builds quietly and runs the binary, so SwiftPM messages such as
+  lock waits stay out of the output unless the build fails.
+- List public facts about the top saved search results per term and their
+  overlap with `aso competition`: ratings count, seller, name containment and
+  whether the target was shown, returned further down or not returned.
+  No difficulty score. `aso assess` includes both reviews in store
+  assessment format 1.1.0.
+- Release plans can state a listing `name`, and `sync_app_store_listing`
+  creates a listing locale the app lacks when its entry has one, as Apple
+  requires. Earlier binaries refuse a plan with a listing name; plans without
+  one keep their bytes and hashes.
+- Listing sync matches locales case-insensitively and rejects plans whose
+  locales differ only in case. For listings with a name, reconcile before
+  granting access. The grant specifies which locales to create and which rows
+  to update. Changed targets require fresh confirmation. A live-only listing
+  can wait for an editable record without opening a write attempt. Sealed
+  listing steps drop out of the authorization template.
+- `aso listing` reports a missing popularity score as null, after scored
+  terms, and treats a selected localization without name, subtitle or keywords
+  as no copy (`localesWithoutText`). `aso competition` names overlapping apps
+  as their most recent capture shows them. A store observation with an unknown
+  evidence kind or a stray `_0` wrapper is an integrity error.
+- Read a wrapped 1.1.0 listing alongside flat captures without changing the
+  original files. Keyword matching handles dotted uppercase I. Negative query
+  evidence requires exact filter spelling. The listing command publishes its
+  four supported platforms.
+- A review the owner submitted in App Store Connect, and an automatic release
+  that follows it, are reported outside Pellar: their follow-up is
+  `report_only` by default (`submittedOutsidePellar`, `releasedOutsidePellar`).
+  The owner can take one run's outside milestone back with `--owner-approved
+  <milestone>` on `tags plan` and `completion plan`, which then return the tag
+  and release commands. A release tag no longer cites a review-candidate tag
+  that was only reported.
+- Recover a release run after the owner finishes its submission in App Store
+  Connect, for example after Apple refused to add the version to the run's
+  draft. `run reconcile`, with or without a grant, records the item and the
+  submission once Apple has them, moves the run to review monitoring and sends
+  no writes. Reconciliation can also recover a completed review first seen
+  after approval and stop before manual release. Each step records whether
+  it came from outside Pellar. Conflicting IDs, dates, review states or release
+  types keep the run unresolved.
+- A web submission during preflight can be reconciled without another write.
+  Review monitoring can follow the same item and build after resubmission.
+  A later submission requires fresh manual release consent. A manual release
+  completed on the web is reported outside Pellar.
+- `pellar-dev rehearse` keeps Git's automatic maintenance from repacking the
+  exported public source while it is being checked.
+
 ## 0.67.0 (2026-12-13)
 
 - Compare acquisition reports offline by date, territory and source. Reuse

@@ -55,12 +55,16 @@ enum DevelopmentIO {
             Range(match.range(at: group), in: text).map { String(text[$0]) }
         }
     }
-    static func files(_ root: URL) throws -> [URL] {
+    static func files(_ root: URL, skippingDirectory skipped: String? = nil) throws -> [URL] {
         guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else {
             throw DevelopmentError("Cannot enumerate \(root.path)")
         }
         var result: [URL] = []
         for case let file as URL in walker {
+            if let skipped, file.lastPathComponent == skipped {
+                walker.skipDescendants()
+                continue
+            }
             let attributes = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
             try require(attributes.isSymbolicLink != true, "Symlink is not a distribution input: \(file.path)")
             if attributes.isRegularFile == true { result.append(file) }

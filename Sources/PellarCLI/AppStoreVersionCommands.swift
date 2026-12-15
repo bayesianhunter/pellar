@@ -107,6 +107,9 @@ public struct StoreCopyShowCommand: AsyncParsableCommand {
                 object["name"] = row.attributes?.name.map(JSONValue.string) ?? .null
                 object["subtitle"] = row.attributes?.subtitle.map(JSONValue.string) ?? .null
                 object["privacyPolicyUrl"] = row.attributes?.privacyPolicyUrl.map(JSONValue.string) ?? .null
+                object["appInfoID"] = .string(info.id)
+                object["appInfoState"] = info.attributes?.state.map(JSONValue.string) ?? .null
+                object["appInfoRole"] = .string(AppStoreReleaseAdapter.appInfoRole(info))
                 listing.append(.object(object))
             }
         }
