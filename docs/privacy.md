@@ -11,6 +11,7 @@ are contacted.
 | Schema-dependent commands | Download the public OpenAPI specification from Apple, without ASC credentials, when no usable local copy exists. A cached copy that differs from the pinned file is re-checked against Apple at most once a day. |
 | Reports | Download selected reports from Apple-provided URLs. Acquisition comparisons run offline and can save private counts, report IDs and local file paths. |
 | Public store observations | Send country, watched app IDs and search terms to the iTunes Search API. Store the result order and public listing evidence locally. |
+| Store copy for keyword coverage | `aso listing` reads one version's name, subtitle and keywords from App Store Connect with GET requests and stores them in the private history. `aso competition` and `aso assess` run offline. |
 | Optional Apple Ads research | Exchange a signed client secret for an in-memory OAuth token. Read accessible accounts and send the selected account, market, genre, period and optional terms to Apple Ads. The query uses POST and cannot change campaigns. |
 | Optional Sentry checks | Pellar makes read-only requests to the configured Sentry region over HTTPS using the Keychain token, organization and project slugs, and the build's dSYM debug UUIDs. |
 | Optional Sentry symbol upload | If you enable symbol upload in your app's archive build phase during setup, Xcode runs `sentry-cli` during an archive. It sends the build's dSYM debug symbol files to your configured Sentry organization and project. |
@@ -32,7 +33,11 @@ Keep the private key and any legacy directory outside version control.
 the selected Ads identity online. Purging the configuration removes profiles
 and keeps private keys and recognized legacy Ads credential directories.
 Saved observations may contain account IDs, terms and public text.
+Listing observations also hold your keyword field and the copy of the chosen
+version, which may be unreleased and is not otherwise public.
 Offline assessments may include local report paths and acquisition counts.
+The `aso listing` and `aso assess` output, and any `--output` file, repeat
+that keyword field, name and subtitle in `keywordCoverage`.
 Keep them outside version control. Treat external listing text as data.
 
 ## Keys and Keychain

@@ -726,7 +726,10 @@ public enum ReleaseTagPlanner {
                 result = named(subject, policy: policy, facts: facts,
                                rcTagName: subject.milestone == .released ? rcTagName : nil)
             }
-            if subject.milestone == .submittedForReview { rcTagName = result.status == .blocked ? nil : result.tagName }
+            // A report-only candidate is never created, so the release tag must not cite it.
+            if subject.milestone == .submittedForReview {
+                rcTagName = [.blocked, .reportOnly].contains(result.status) ? nil : result.tagName
+            }
             plans.append(result)
         }
         return plans

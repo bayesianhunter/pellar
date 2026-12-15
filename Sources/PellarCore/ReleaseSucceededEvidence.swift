@@ -7,6 +7,9 @@ struct ReleaseSealedIdentities {
     var buildUploadID: String?
     var remoteBuildID: String?
     var appStoreVersionID: String?
+    var reviewSubmissionID: String?
+    var reviewItemID: String?
+    var reviewSubmittedDate: String?
 }
 
 /// Checks one `step_succeeded` event against the plan and the identities sealed
@@ -39,9 +42,15 @@ struct ReleaseSucceededEvidence {
         case .configurePhasedRelease: try validatePhasedRelease(against: sealed)
         case .checkAppStoreReadiness: try validateReadiness(sealing: &sealed)
         case .cancelBlockingReviewSubmission: try validateBlockingSubmissionCancellation(against: sealed)
-        case .createAppStoreReviewSubmission: try validateReviewSubmissionCreation(against: sealed)
-        case .addAppStoreReviewSubmissionItem: try validateReviewSubmissionItem(against: sealed)
-        case .submitAppStoreReview: try validateAppStoreReviewSubmission(against: sealed)
+        case .createAppStoreReviewSubmission:
+            try validateReviewSubmissionCreation(against: sealed)
+            sealed.reviewSubmissionID = try string("review_submission_id")
+        case .addAppStoreReviewSubmissionItem:
+            try validateReviewSubmissionItem(against: sealed)
+            sealed.reviewItemID = try string("review_submission_item_id")
+        case .submitAppStoreReview:
+            try validateAppStoreReviewSubmission(against: sealed)
+            sealed.reviewSubmittedDate = try string("submitted_date")
         case .monitorAppStoreReview: try validateAppStoreReviewApproval(against: sealed)
         case .requestAppStoreRelease: try validateReleaseRequest(against: sealed)
         case .monitorAppStoreRelease: try validateReleaseCompletion(against: sealed)
@@ -456,12 +465,18 @@ struct ReleaseSucceededEvidence {
 
     private func validateReviewSubmissionItem(against sealed: ReleaseSealedIdentities) throws {
         try requireSealedAppStoreVersionID(sealed.appStoreVersionID)
-        guard try string(ReleaseEvidenceKey.remoteBuildID) == sealed.remoteBuildID,
-            ReleasePlan.preparableAppStoreVersionStates
-                .contains(try string("app_version_state")),
-            ReleasePlan.submittableReviewItemStates
-                .contains(try string("review_submission_item_state")),
-            try !string("review_submission_id").isEmpty,
+        let version = try string("app_version_state")
+        let item = try string("review_submission_item_state")
+        let validPair: Bool
+        if let origin = event.evidence["review_submission_item_origin"] {
+            validPair = (origin == "outside_pellar" || origin == "unattributed")
+                && plan.matchesRecoveredReview(event.evidence)
+        } else {
+            validPair = ReleasePlan.preparableAppStoreVersionStates.contains(version)
+                && ReleasePlan.submittableReviewItemStates.contains(item)
+        }
+        guard try string(ReleaseEvidenceKey.remoteBuildID) == sealed.remoteBuildID, validPair,
+            try string("review_submission_id") == sealed.reviewSubmissionID,
             try !string("review_submission_item_id").isEmpty,
             try !string("authorization_id").isEmpty,
             try !string("readiness_snapshot_hash").isEmpty,
@@ -471,9 +486,13 @@ struct ReleaseSucceededEvidence {
 
     private func validateAppStoreReviewSubmission(against sealed: ReleaseSealedIdentities) throws {
         try requireSealedAppStoreVersionID(sealed.appStoreVersionID)
+        if let origin = event.evidence["review_submission_origin"],
+           (origin != "outside_pellar" && origin != "unattributed") || !plan.matchesRecoveredReview(event.evidence) {
+            throw ReleaseJournalError(issues: ["recovered submission requires a current dated review and matching item, version and release policy"])
+        }
         guard try string(ReleaseEvidenceKey.remoteBuildID) == sealed.remoteBuildID,
-            try !string("review_submission_id").isEmpty,
-            try !string("review_submission_item_id").isEmpty,
+            try string("review_submission_id") == sealed.reviewSubmissionID,
+            try string("review_submission_item_id") == sealed.reviewItemID,
             try !string("submitted_date").isEmpty,
             // UNRESOLVED_ISSUES has not reached Apple, whatever date it carries from a
             // rejected attempt; sealing it would be a false success.
@@ -486,9 +505,21 @@ struct ReleaseSucceededEvidence {
 
     private func validateAppStoreReviewApproval(against sealed: ReleaseSealedIdentities) throws {
         try requireSealedAppStoreVersionID(sealed.appStoreVersionID)
+        if let origin = event.evidence["review_resubmission_origin"] {
+            guard origin == "outside_pellar",
+                  let first = sealed.reviewSubmittedDate.flatMap(GrantWindow.timestamp),
+                  let later = GrantWindow.timestamp(try string("submitted_date")), later > first,
+                  event.evidence["release_type"] == .string(plan.appStore.releasePolicy.ascReleaseType),
+                  event.evidence["review_submission_state"] == "COMPLETE",
+                  ["APPROVED", "ACCEPTED"].contains(try string("review_submission_item_state")),
+                  ["PENDING_DEVELOPER_RELEASE", "PENDING_APPLE_RELEASE", "PROCESSING_FOR_DISTRIBUTION", "READY_FOR_DISTRIBUTION"]
+                    .contains(try string("app_version_state")) else {
+                throw ReleaseJournalError(issues: ["resubmission approval requires a later dated, completed review of the same item"])
+            }
+        }
         guard try string(ReleaseEvidenceKey.remoteBuildID) == sealed.remoteBuildID,
-            try !string("review_submission_id").isEmpty,
-            try !string("review_submission_item_id").isEmpty,
+            try string("review_submission_id") == sealed.reviewSubmissionID,
+            try string("review_submission_item_id") == sealed.reviewItemID,
             try string("review_approved_evidence") == "exact_item_and_version_state"
         else { throw ReleaseJournalError(issues: ["App Store review success must keep submission/item/version states separate and prove approval"]) }
     }
@@ -496,6 +527,19 @@ struct ReleaseSucceededEvidence {
     private func validateReleaseRequest(against sealed: ReleaseSealedIdentities) throws {
         try requireSealedAppStoreVersionID(sealed.appStoreVersionID)
         let correlation = try string("release_request_correlation")
+        if correlation == "already_released", event.evidence["authorization_id"] == .null {
+            guard try string(ReleaseEvidenceKey.remoteBuildID) == sealed.remoteBuildID,
+                  try string("review_submission_id") == sealed.reviewSubmissionID,
+                  event.evidence["app_version_state"] == "READY_FOR_DISTRIBUTION",
+                  event.evidence["release_type"] == "MANUAL",
+                  event.evidence["release_policy"] == "manual",
+                  event.evidence["release_request_id"] == .null,
+                  event.evidence["authorization_at"] == .null,
+                  event.evidence["release_side_effects_acknowledged"] == false else {
+                throw ReleaseJournalError(issues: ["an external manual release requires the approved version and no Pellar request or authorization"])
+            }
+            return
+        }
         let requestIDValid: Bool
         if correlation == "exact_release_request_id" {
             if case .string(let requestID)? = event.evidence["release_request_id"] {

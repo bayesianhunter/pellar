@@ -259,8 +259,9 @@ struct RunCommandTests {
         ]) {
             try await ReleaseRunOverrides.$adapterFactory.withValue({ _, _ in try ReleaseAdapterSet([adapter]) }) {
                 try await CompletionPlanCommand.$commandRunner.withValue(LocalReleaseGitRunner()) {
+                    // Reconcile alone seals the review here, so Pellar never sent it: the milestones are outside Pellar.
                     let setup = await runReleaseCLI(["projects", "configure", "--project", "sample", "--section", "completion",
-                        "--goal", "app-store", "--answer", "tag_scheme=prerelease_chain",
+                        "--goal", "app-store", "--answer", "tag_scheme=prerelease_chain", "--answer", "outside_pellar=act",
                         "--answer", "github_release=disabled", "--answer", "permission=act", "--write", "--json"])
                     try #require(setup.exitCode == 0, Comment(rawValue: setup.stderr.joined()))
                     let paths = ["--plan", fixture.plan.path, "--journal", fixture.journal.path, "--json", "--non-interactive"]

@@ -1,4 +1,5 @@
 import ArgumentParser
+import PellarCore
 
 /// Raw values are the exact accepted spellings, published as `allowedValues`
 /// in `commands --path`; case names are internal.
@@ -10,11 +11,27 @@ extension FixedOptionValue {
     var defaultValueDescription: String { rawValue }
 }
 
+enum ListingPlatformOption: String, FixedOptionValue {
+    case iOS = "IOS"
+    case macOS = "MAC_OS"
+    case tvOS = "TV_OS"
+    case visionOS = "VISION_OS"
+}
+
 enum ReleaseChannelOption: String, FixedOptionValue {
     case testflight
     case appStore = "app-store"
 
     var setupGoal: SetupProgress.Goal { self == .appStore ? .appStore : .testflight }
+}
+
+/// Mirrors `ReleaseAgentTask.Milestone`.
+/// Only these milestones can be made in App Store Connect and taken back.
+enum MilestoneOption: String, FixedOptionValue {
+    case submittedForReview = "submitted_for_review"
+    case released
+
+    var milestone: ReleaseAgentTask.Milestone { .init(rawValue: rawValue)! }
 }
 
 enum ReleaseStageOption: String, FixedOptionValue {

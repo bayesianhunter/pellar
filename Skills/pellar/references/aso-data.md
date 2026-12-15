@@ -15,6 +15,7 @@ version and the missing route. Keep other authorized routes available.
 | Which apps surface for these terms? | Public app ID, country and public terms. No Apple login. | One dated search sample and a listing comparison. |
 | Where did first downloads change? | Existing verified downloads, or Analytics access to that app. | Equal windows by market and source, or the exact missing dates. |
 | Which terms have more relative demand? | Optional [Apple Ads setup](#apple-ads-setup), market, genre and period. | One small popularity query with coverage. |
+| Which demanded terms does our listing miss? | Exact marketing version, ASC read access and saved popularity. | Uncovered, unqueried and duplicate terms with field usage. |
 
 Reuse local observations with `pellar aso assess`. For Analytics, check
 `pellar reports doctor` for the app. If needed, use `guide --topic setup`
@@ -44,7 +45,30 @@ history directory for the same app and country across reviews.
    returned rows and any page limit. Compare like periods and scales only.
    Repeated captures of one period are separate readings of the same period.
    An absent term has unknown popularity. A genre rank ranks terms, not apps.
-3. Run `pellar aso assess` offline, optionally including the saved
+3. For keyword coverage, take the live version string from the app's own
+   lookup in an `aso observe` sample (`version`), or the version the owner is
+   preparing, and confirm it with `app-store-versions list
+   --marketing-version`. When neither is known, list the app's versions with
+   `api read` for `GET /v1/apps/{id}/appStoreVersions`. Run `pellar aso listing` with that exact
+   `--marketing-version` and the same history. It reads Apple's documented
+   storefront languages unless the owner names locales. With several app
+   infos, choose by the returned `role`: `live` for the released version,
+   `editable` for the one in preparation. Coverage reads the latest listing
+   capture, so review a draft in its own history or capture the version you
+   report on last. Query `not_queried` keyword entries with exact terms for
+   one published period. A grouped keyword displays one spelling. Check the
+   original locale entries before claiming that a specific spelling was
+   queried. `queried_not_returned` means Apple reported no
+   popularity for that genre and period, not that nobody searches. Keep
+   `queried_unresolved` open. Judge relevance before proposing
+   any `popularNotInMetadata` term; many are other apps' names, which Apple
+   does not allow as keywords. Containment is textual. Field counts are raw,
+   so check Apple's rules before calling a field full.
+4. Use `pellar aso competition` for the sampled terms. Report ratings count,
+   seller and name containment per result, with capture date and returned
+   count. Subtitles are unavailable from the Search API. Do not turn these
+   facts into a difficulty score or claim device rank.
+5. Run `pellar aso assess` offline, optionally including the saved
    `reports acquisition` file for exactly that country. Review the returned
    gaps and reopen the source files for details. Keep the dated output outside
    the history's app/country subdirectory. For pending dates use the returned

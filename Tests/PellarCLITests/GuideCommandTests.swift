@@ -69,8 +69,8 @@ struct GuideCommandTests {
         let steps = try #require(data["steps"] as? [String]).joined(separator: " ")
         #expect(steps.contains("reports acquisition"))
         if topic == "aso" {
-            #expect(Set(["profiles list", "init", "doctor", "aso setup", "aso accounts", "aso observe", "aso popularity", "aso assess"]).isSubset(of: paths))
-            #expect(steps.contains("aso assess") && steps.contains("aso observe") && steps.contains("aso setup"))
+            #expect(Set(["profiles list", "init", "doctor", "aso setup", "aso accounts", "aso observe", "aso popularity", "aso listing", "aso competition", "aso assess"]).isSubset(of: paths))
+            #expect(steps.contains("aso assess") && steps.contains("aso observe") && steps.contains("aso setup") && steps.contains("aso listing") && steps.contains("not_queried"))
             #expect(steps.contains("init --goal apple-ads") && steps.contains("doctor --goal apple-ads"))
             #expect(steps.contains("--exposure-date") && steps.contains("continuations.compare"))
             #expect(steps.contains("--requests") && steps.contains("noRowsBasis") && steps.contains("comparableDays"))

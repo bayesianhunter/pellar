@@ -45,7 +45,8 @@ enum AppStoreFixtures {
 
     static func plan(
         phased: ReleasePlan.AppStoreIntent.PhasedRelease = .disabled,
-        externalBeta: Bool = false
+        externalBeta: Bool = false,
+        releasePolicy: ReleasePlan.AppStoreIntent.ReleasePolicy = .manual
     ) throws -> ReleasePlan {
         let commit = "0123456789abcdef0123456789abcdef01234567"
         return try ReleasePlanFactory.create(from: .init(
@@ -73,7 +74,7 @@ enum AppStoreFixtures {
                 reviewAccess: externalBeta ? .init(demoAccountRequired: false) : nil
             ),
             appStore: .init(
-                submission: .submit, platform: .iOS, releasePolicy: .manual,
+                submission: .submit, platform: .iOS, releasePolicy: releasePolicy,
                 phasedRelease: phased,
                 readiness: .init(requiredLocales: ["en-US"], manualGates: phased == .disabled ? [
                     .agreementsTaxAndBanking, .contentRights, .finalStorefrontPreview,
@@ -271,6 +272,8 @@ actor FakeAppStoreClient: AppStoreASCClienting {
     var createThrows = false
     var itemThrows = false
     var submitThrows = false
+    var submitError: OpsError?
+    func setSubmitError(_ value: OpsError?) { submitError = value }
     var createError: OpsError?
     var itemError: OpsError?
     /// Injected on the store-authoring write calls, so the classification of a
@@ -582,7 +585,7 @@ actor FakeAppStoreClient: AppStoreASCClienting {
         if itemThrows { throw OpsError(code: .transportError, message: "timeout") }
         let value = try AppStoreFixtures.item(state: "READY_FOR_REVIEW")
         items.append(value)
-        version = try AppStoreFixtures.version(state: "READY_FOR_REVIEW")
+        version = try AppStoreFixtures.version(state: "READY_FOR_REVIEW", releaseType: version.attributes?.releaseType ?? "MANUAL")
         return value
     }
     var resolvedItemIDs: [String] = []
@@ -612,9 +615,10 @@ actor FakeAppStoreClient: AppStoreASCClienting {
     func submitReviewSubmission(id: String) async throws -> ASCReviewSubmissionResource {
         writes += 1
         if submitThrows { throw OpsError(code: .transportError, message: "timeout") }
+        if let submitError { throw submitError }
         let value = try AppStoreFixtures.submission(state: "WAITING_FOR_REVIEW")
         submissions = submissions.map { $0.id == id ? value : $0 }
-        version = try AppStoreFixtures.version(state: "WAITING_FOR_REVIEW")
+        version = try AppStoreFixtures.version(state: "WAITING_FOR_REVIEW", releaseType: version.attributes?.releaseType ?? "MANUAL")
         return value
     }
     func requestAppStoreVersionRelease(versionID: String) async throws -> ASCAppStoreVersionReleaseRequestResource {
@@ -670,6 +674,15 @@ actor FakeAppStoreClient: AppStoreASCClienting {
     /// ASC returns 2xx while the row ends up holding something else.
     var driftSubtitle = false
     func setDriftSubtitle(_ value: Bool) { driftSubtitle = value }
+    var driftName = false
+    func setDriftName(_ value: Bool) { driftName = value }
+    var appInfoCreates: [(appInfoID: String, locale: String, name: String, subtitle: String?)] = []
+    var appInfoUpdateFields: [Set<String>] = []
+    var appInfoCreateError: OpsError?
+    func setAppInfoCreateError(_ error: OpsError?) { appInfoCreateError = error }
+    /// Another editor's row: the listed row is not the one the create returned.
+    var createReturnsForeignID = false
+    func setCreateReturnsForeignID(_ value: Bool) { createReturnsForeignID = value }
 
     /// One app info localization row, addressable the way ASC addresses them.
     /// `setListingRows` builds the production shape: a live app info and an
@@ -684,6 +697,8 @@ actor FakeAppStoreClient: AppStoreASCClienting {
         /// The live app info rejects a change; writing back the same value is a
         /// no-op and succeeds.
         var rejects: Bool = false
+        /// Nil reads as the shared `listingName`.
+        var name: String? = nil
     }
     var listingRows: [ListingRow] = [
         .init(infoID: "appinfo-1", rowID: "appinfo-loc-1", locale: "zh-Hans", subtitle: "Train smarter!")
@@ -703,26 +718,49 @@ actor FakeAppStoreClient: AppStoreASCClienting {
 
     func listAppInfoLocalizations(appInfoID: String) async throws -> [ASCAppInfoLocalizationResource] {
         try listingRows.filter { $0.infoID == appInfoID }.map {
-            try Self.appInfoLocalization(id: $0.rowID, locale: $0.locale, subtitle: $0.subtitle, name: listingName)
+            try Self.appInfoLocalization(id: $0.rowID, locale: $0.locale, subtitle: $0.subtitle, name: $0.name ?? listingName)
         }
     }
 
-    func updateAppInfoLocalization(id: String, subtitle: String?) async throws -> ASCAppInfoLocalizationResource {
+    func updateAppInfoLocalization(id: String, name: String?, subtitle: String?) async throws -> ASCAppInfoLocalizationResource {
         appInfoWrites += 1
+        appInfoUpdateFields.append(Set([name.map { _ in "name" }, subtitle.map { _ in "subtitle" }].compactMap { $0 }))
         if let appInfoWriteError { throw appInfoWriteError }
         guard let index = listingRows.firstIndex(where: { $0.rowID == id }) else {
             throw OpsError(code: .remoteStateError, message: "no such app info localization")
         }
-        let unchanged = listingRows[index].subtitle == (subtitle ?? "")
+        let unchanged = subtitle.map { listingRows[index].subtitle == $0 } ?? true
+            && name.map { (listingRows[index].name ?? listingName) == $0 } ?? true
         if editableAppInfoRejects || (listingRows[index].rejects && !unchanged) {
             throw OpsError(code: .authorizationError, message: "not editable")
         }
-        listingRows[index].subtitle = driftSubtitle ? "something else" : (subtitle ?? "")
+        if let subtitle { listingRows[index].subtitle = driftSubtitle ? "something else" : subtitle }
+        if let name { listingRows[index].name = driftName ? "something else" : name }
         appInfoSubtitle = listingRows[index].subtitle
         return try Self.appInfoLocalization(
             id: listingRows[index].rowID, locale: listingRows[index].locale,
-            subtitle: listingRows[index].subtitle
+            subtitle: listingRows[index].subtitle, name: listingRows[index].name ?? listingName
         )
+    }
+
+    func createAppInfoLocalization(
+        appInfoID: String, locale: String, name: String, subtitle: String?
+    ) async throws -> ASCAppInfoLocalizationResource {
+        appInfoWrites += 1
+        appInfoCreates.append((appInfoID, locale, name, subtitle))
+        if let appInfoCreateError { throw appInfoCreateError }
+        guard let template = listingRows.first(where: { $0.infoID == appInfoID }),
+              !listingRows.contains(where: { $0.infoID == appInfoID && $0.locale == locale }) else {
+            throw OpsError(code: .remoteStateError, message: "cannot create app info localization")
+        }
+        var row = template
+        row.rowID = appInfoID + "-" + locale
+        row.locale = locale
+        row.subtitle = subtitle ?? ""
+        row.name = driftName ? "something else" : name
+        listingRows.append(row)
+        return try Self.appInfoLocalization(id: createReturnsForeignID ? "returned-elsewhere" : row.rowID, locale: locale,
+                                            subtitle: row.subtitle, name: row.name ?? listingName)
     }
 
     private static func appInfoLocalization(

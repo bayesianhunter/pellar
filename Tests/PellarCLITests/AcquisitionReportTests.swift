@@ -119,6 +119,7 @@ struct AcquisitionReportTests {
                 #expect(review["acquisition"]["status"] == "observed")
                 #expect(review["acquisition"]["delta"]["firstTimeDownloads"] == 2)
                 #expect(review["acquisition"]["continuations"] == data["continuations"])
+                #expect(review["acquisition"]["artifacts"] == ["comparisonPath": .string(packet.standardizedFileURL.path)])
             }
         }
         let pending = root.appendingPathComponent("pending.json")

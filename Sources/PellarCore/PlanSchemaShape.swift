@@ -204,7 +204,7 @@ enum PlanSchemaShape {
                 for (index, value) in listing.enumerated() {
                     checkObject(
                         value,
-                        allowed: ["locale", "subtitle"],
+                        allowed: ["locale", "name", "subtitle"],
                         path: "$.appStore.listing[\(index)]",
                         issues: &issues
                     )

@@ -130,6 +130,11 @@ struct StoreResearchTests {
                 try PopularityQuery(genre: genre, month: nil, weekStart: date, terms: [], limit: 20)
             }
         }
+        let refused = try #require(throws: OpsError.self) {
+            try PopularityQuery(genre: "UNKNOWN", month: "2024-12", weekStart: nil, terms: [], limit: 20)
+        }
+        #expect(refused.details?["genres"] == .array(PopularityQuery.genres.map(JSONValue.string)))
+        #expect(StorePopularityCommand.helpMessage().contains("HEALTH_FITNESS"))
     }
 
     private func signIn(acl: Int = 22, country: String = "AA", month: String = "2024-02", empty: Bool = false, term: String = "running",

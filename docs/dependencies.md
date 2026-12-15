@@ -83,6 +83,7 @@ or contact Apple; a dirty checkout is permitted. It reports the effective paths:
 | --- | --- | --- |
 | App Store Connect (`https://api.appstoreconnect.apple.com`) | ASC reads and authorized writes; ES256 JWT from a local key | Apple's ASC documentation and published OpenAPI; `Vendor/README.md` records the pinned path index and checksum. `ASCClientSurfaceTests` checks method/path existence, not field semantics. |
 | [iTunes Search API](https://performance-partners.apple.com/search-api) | Public software search and lookup at `https://itunes.apple.com`, only for `aso observe` | Fixed HTTPS endpoints, country, terms, app IDs and sample limit |
+| [App Store localizations](https://developer.apple.com/help/app-store-connect/reference/app-information/app-store-localizations) and [locale shortcodes](https://developer.apple.com/documentation/appstoreconnectapi/managing-metadata-in-your-app-by-using-locale-shortcodes) | Built-in storefront language table for `aso listing`; no network request | `StorefrontLanguages` copies Apple's 175 storefront rows and shortcode names. Refresh by hand from both pages and rerun `StoreKeywordCoverageTests`. |
 | Apple Ads profiles | Optional `init --goal apple-ads` and `doctor --goal apple-ads` | CryptoKit generates a P-256 PEM at `~/.appstoreconnect/private_keys/AppleAds_<name>.pem`. Only explicit `--import-ads-clipboard` reads local plain text once via AppKit NSPasteboard. |
 | [Apple Ads OAuth](https://developer.apple.com/documentation/apple-ads-platform-api/implementing-oauth-for-the-apple-ads-platform-api) | Exchange a short-lived ES256 client secret at `https://appleid.apple.com/auth/oauth2/token` | An Apple Ads profile references the owner-private P-256 PEM. Legacy `~/.config/pellar/apple-ads` or explicit `--ads-directory` contains `private-key.pem`, optional matching `public-key.pem` and the original labeled `identifiers.txt`. |
 | [Apple Ads Platform API](https://developer.apple.com/documentation/apple-ads-platform-api/query-app-search-term-popularity-data) | `https://api.ads.apple.com/v1/acls` and `/v1/insights/apps/search-term-popularity/query` | Explicit OAuth identity and an accessible account for the read-only query |
@@ -95,7 +96,7 @@ or contact Apple; a dirty checkout is permitted. It reports the effective paths:
 | `xcrun`, `/usr/bin/xcrun` | `altool` upload/validation and `dwarfdump` UUID verification | Selected Xcode tools |
 | `/usr/bin/unzip` | Inspect/extract IPA evidence in a temporary directory | macOS |
 | `plutil` | Allowed PATH tool name in CommandSpec; no production call site | macOS |
-| `/bin/bash`, `swift`, `dirname` | `bin/pellar` resolves the package and invokes SwiftPM | Shell builtins handle `cd`/`pwd` |
+| `/bin/bash`, `swift`, `dirname` | `bin/pellar` resolves the package, builds it with SwiftPM and runs the built binary | Shell builtins handle `cd`/`pwd` |
 
 `CommandSpec` rejects shells and unlisted PATH executable names. Child
 processes receive an explicit environment, not the ambient one. Tests use

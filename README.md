@@ -47,11 +47,14 @@ Ask “Where did first downloads change last month? Compare with the previous
 period and suggest one change we can measure.” For a public starting point,
 ask “Which apps appear for these three searches in the US store?”
 
-These workflows require a build with the 0.67.0 ASO commands. Have the agent
+These workflows require a build with the 0.68.0 ASO commands. Have the agent
 check `pellar guide --topic aso --json` and use the [first-use guide](Skills/pellar/references/aso-data.md#first-use).
 
 - Public search samples need no credentials. Positions describe the sampled response.
 - Download reviews reuse App Store Connect Analytics reports and flag missing days.
+- Compare an exact version's name, subtitle and keywords with saved popularity.
+  The agent lists uncovered, unqueried and duplicated terms, plus public facts
+  about the top results for each sampled search. No difficulty score.
 - Add optional Apple Ads access at first use or later. Ask “Set up read-only
   keyword popularity for me.” The agent runs `pellar init --goal apple-ads`.
   An admin designates an API user. That user registers the public key,

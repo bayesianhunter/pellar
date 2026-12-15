@@ -79,7 +79,7 @@ it in chat, tool arguments or piped stdin.
 
 | The user wants | Guide topic | Write authority |
 | --- | --- | --- |
-| Recent downloads, ASO, acquisition by source or market, store-change review, keywords, competitors or storefront conversion | `aso` | Use `reports acquisition` for downloads, `aso observe` and `aso assess` for storefront research. For optional Apple Ads at first use or later, follow `init --goal apple-ads` and the [owner steps](references/aso-data.md#apple-ads-setup). Effects retain exact grants |
+| Recent downloads, ASO, acquisition by source or market, store-change review, keywords, competitors or storefront conversion | `aso` | Use `reports acquisition` for downloads, `aso observe`, `aso listing`, `aso competition` and `aso assess` for storefront and keyword research. For optional Apple Ads at first use or later, follow `init --goal apple-ads` and the [owner steps](references/aso-data.md#apple-ads-setup). Effects retain exact grants |
 | Status, "where did the last release stop", diagnosis | `recovery` | None. `status` reads local state; `reconcile` reads ASC and appends to the journal |
 | Apple settings inventory, interpretation or coverage changes | `app-store`, `api` | None for `settings list/gaps/diff`; setting writes still require exact independent authority |
 | Build and deliver to TestFlight, Beta Review | `testflight` | One delivery confirmation per plan/run, exact grant per step |

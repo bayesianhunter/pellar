@@ -111,7 +111,7 @@ struct NativeOperationRouting: ASCTransporting {
         case .bindAppStoreBuild: operations = ["appStoreVersions_build_updateToOneRelationship", "appStoreVersions_updateInstance"]
         case .setAppStoreReleaseSchedule: operations = ["appStoreVersions_updateInstance"]
         case .syncAppStoreLocalizations: operations = ["appStoreVersionLocalizations_createInstance", "appStoreVersionLocalizations_updateInstance"]
-        case .syncAppStoreListing: operations = ["appInfoLocalizations_updateInstance"]
+        case .syncAppStoreListing: operations = ["appInfoLocalizations_createInstance", "appInfoLocalizations_updateInstance"]
         case .syncAppStoreReviewDetail: operations = ["appStoreReviewDetails_createInstance", "appStoreReviewDetails_updateInstance"]
         case .setExportCompliance: operations = ["builds_updateInstance"]
         case .syncAppStoreScreenshots: operations = ["appScreenshots_deleteInstance", "appScreenshotSets_createInstance", "appScreenshots_createInstance", "appScreenshots_updateInstance"]

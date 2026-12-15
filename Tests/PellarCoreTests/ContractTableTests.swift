@@ -28,7 +28,7 @@ struct ContractTableTests {
 
     @Test("one Pellar version")
     func versions() throws {
-        #expect(ContractInfo.version == "0.67.0")
+        #expect(ContractInfo.version == "0.68.0")
         // Keeps the documented example envelope in step with the code.
         let contract = try String(
             contentsOf: URL(fileURLWithPath: #filePath)

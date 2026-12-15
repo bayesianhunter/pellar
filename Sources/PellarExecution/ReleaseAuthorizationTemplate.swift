@@ -12,6 +12,7 @@ public enum ReleaseAuthorizationTemplate {
         var coveredActions: Set<ReleaseAuthorizationAction> = []
         for step in plan.steps {
             guard let action = step.kind.authorizationAction else { continue }
+            if action == .syncAppStoreListing, state.evidence[step.id] != nil { continue }
             let rule = action.rule
             let stepIDs: [String]
             switch rule.scope {
@@ -147,10 +148,15 @@ public enum ReleaseAuthorizationTemplate {
                 "metadataSHA256": sha256(plan.appStore.localizations),
             ]
         case .syncAppStoreListing:
-            return [
+            var binding: [String: JSONValue] = [
                 "localizationLocales": .array(plan.appStore.listing.map(\.locale).sorted().map(JSONValue.string)),
                 "metadataSHA256": sha256(plan.appStore.listing),
             ]
+            if plan.appStore.listing.contains(where: { $0.name != nil }) {
+                binding["listingTargets"] = evidence.value(.syncAppStoreListing, key: "setting_targets") ?? .null
+                binding["listingCreateLocales"] = evidence.value(.syncAppStoreListing, key: "listing_missing_locales") ?? .null
+            }
+            return binding
         case .syncAppStoreReviewDetail:
             return [
                 "appStoreVersionID": evidence.appStoreVersionID,

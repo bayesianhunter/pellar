@@ -60,7 +60,7 @@ public struct GuideCommand: ParsableCommand {
 
     private static let paths: [Entry] = [
         .init(key: "setup", text: "Reuse task credentials with init --goal configure|testflight|app-store|reports|apple-ads, configure project identity/policies through projects configure, and verify through doctor --goal. Start with guide --topic setup; reports can use an exact --app without an Xcode registry."),
-        .init(key: "aso", text: "For recent downloads, acquisition changes or a post-release review, use reports acquisition with guide --topic aso and Skills/pellar/references/aso.md. For public keyword and competitor research, use aso observe and aso assess without credentials. For optional Apple Ads demand research, use init --goal apple-ads at first use or later and follow Skills/pellar/references/aso-data.md."),
+        .init(key: "aso", text: "For recent downloads, acquisition changes or a post-release review, use reports acquisition with guide --topic aso and Skills/pellar/references/aso.md. For public keyword and competitor research, use aso observe, aso competition and aso assess without credentials. Compare an exact version's copy with saved popularity through aso listing. For optional Apple Ads demand research, use init --goal apple-ads at first use or later and follow Skills/pellar/references/aso-data.md."),
         .init(key: "reports", text: "Find an existing Analytics Report request, or prepare its separately authorized creation. Start with guide --topic reports."),
         .init(key: "api", text: "For review replies or subscription submissions, guide --topic api identifies the exact operation and whether a CLI workflow is available."),
         .init(
@@ -69,7 +69,7 @@ public struct GuideCommand: ParsableCommand {
         ),
         .init(
             key: "app-store",
-            text: "With a predecessor TestFlight run, a promotion plan adopts that uploaded build and composes no build or upload step. Without one, release --channel app-store composes archive, export, upload and TestFlight steps first. Then: create version record, bind build, export compliance, release schedule, localizations, screenshots, listing subtitle, review detail, readiness, then the three-step submission grant. Customer release stays separate."
+            text: "With a predecessor TestFlight run, a promotion plan adopts that uploaded build and composes no build or upload step. Without one, release --channel app-store composes archive, export, upload and TestFlight steps first. Then: create version record, bind build, export compliance, release schedule, localizations, screenshots, listing name and subtitle, review detail, readiness, then the three-step submission grant. Customer release stays separate."
         ),
     ]
 

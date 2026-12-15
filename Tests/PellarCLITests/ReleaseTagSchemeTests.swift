@@ -188,7 +188,19 @@ struct ReleaseTagSchemeTests {
         let rc = try #require(ReleaseTagPlanner.plan(subjects: [Safety.subject()], policy: Safety.policy,
                                                      facts: Safety.facts([local], [Safety.remote(local)])).first)
         let publish = ReleaseCompletionPolicy(githubRelease: .disabled, githubPrerelease: .publish)
-        #expect(GitHubReleasePlanner.plan(task: task(.submittedForReview), policy: .init(githubRelease: .publish), tag: rc, releases: []).status == "not_applicable")
+        let finalOnly = ReleaseCompletionPolicy(githubRelease: .publish)
+        let rcRelease = GitHubReleasePlanner.plan(task: task(.submittedForReview), policy: finalOnly, tag: rc, releases: [])
+        #expect(rc.status == .done && rcRelease.status == "not_applicable" && rcRelease.commands.isEmpty)
+        let finalTag = try ReleaseCompletionTests.tag()
+        let draftFinal = GitHubReleasePlanner.plan(task: base, policy: finalOnly, tag: finalTag, releases: [])
+        #expect(draftFinal.commands == [["gh", "release", "create", "v99.0", "--repo", "github.com/example/sample",
+                                         "--verify-tag", "--draft", "--title", "v99.0", "--generate-notes"]])
+        let publishFinal = GitHubReleasePlanner.plan(task: base, policy: finalOnly, tag: finalTag,
+            releases: [try ReleaseCompletionTests.release()])
+        #expect(publishFinal.commands == [["gh", "release", "edit", "v99.0", "--repo", "github.com/example/sample", "--draft=false"]])
+        let verified = GitHubReleasePlanner.plan(task: base, policy: finalOnly, tag: finalTag,
+            releases: [try ReleaseCompletionTests.release(draft: false)])
+        #expect(verified.status == "done" && verified.commands.isEmpty)
         let create = GitHubReleasePlanner.plan(task: task(.submittedForReview), policy: publish, tag: rc, releases: [])
         #expect(create.status == "ready" && create.commands.first?.contains("--prerelease") == true)
         func release(prerelease: Bool, draft: Bool) throws -> GitHubReleaseFacts {

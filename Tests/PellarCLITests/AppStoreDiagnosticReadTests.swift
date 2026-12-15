@@ -23,7 +23,7 @@ private func runDiagnosticRead(
 
 @Suite("App Store diagnostic read commands")
 struct AppStoreDiagnosticReadTests {
-    @Test("store-copy exposes promotional text and both listing URLs")
+    @Test("store-copy exposes promotional text, both listing URLs and the app info each listing row belongs to")
     func storeCopyExposesFullLocalizedAuthoringSurface() async throws {
         let transport = ScriptedTransport(bodies: [
             #"{"data":[{"type":"appInfos","id":"info-1","attributes":{"state":"PREPARE_FOR_SUBMISSION"}}]}"#,
@@ -51,6 +51,11 @@ struct AppStoreDiagnosticReadTests {
         #expect(row["promotionalText"] == .string("New challenge"))
         #expect(row["supportUrl"] == .string("https://example.com/support"))
         #expect(row["marketingUrl"] == .string("https://example.com/marketing"))
+        guard case .array(let listing)? = data["listing"], case .object(let info)? = listing.first
+        else { Issue.record("missing store-copy listing row"); return }
+        #expect(info["appInfoID"] == .string("info-1"))
+        #expect(info["appInfoState"] == .string("PREPARE_FOR_SUBMISSION"))
+        #expect(info["appInfoRole"] == .string("editable"))
     }
 
     @Test("screenshots reports delivery errors and warnings as structured values")

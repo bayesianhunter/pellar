@@ -44,5 +44,11 @@ struct CompletionSetupTests {
         let (invalidCode, _) = await invoke(["--write", "--answer", "github_release=publish", "--answer", "permission=act", "--asset", "../outside.zip"])
         #expect(invalidCode != 0)
         #expect(try Data(contentsOf: path) == bytes)
+        // One answer covers every milestone the owner makes in App Store Connect.
+        let (outsideCode, _) = await invoke(["--write", "--answer", "github_release=publish", "--answer", "permission=act",
+                                             "--answer", "outside_pellar=act", "--asset", "dist/sample-{marketingVersion}.zip"])
+        #expect(outsideCode == 0)
+        let outside = try ReleaseProjectRegistry.load(id: "sample", from: registry.path)
+        #expect(outside.followUp?.releasedOutsidePellar == .act && outside.followUp?.submittedOutsidePellar == .act)
     }
 }

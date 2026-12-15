@@ -11,27 +11,26 @@ extension AppStoreReleaseAdapter {
         return auth
     }
 
-    private func validateApprovedReview(_ auth: AppStoreReleaseAuthorization, exact: ExactAppStoreRelease, plan: ReleasePlan) async throws {
-        try await validateApprovedReview(
-            submissionID: auth.reviewSubmissionID,
-            exact: exact,
-            plan: plan
-        )
-    }
-
     private func validateApprovedReview(
         submissionID: String,
         exact: ExactAppStoreRelease,
-        plan: ReleasePlan
+        plan: ReleasePlan,
+        context: ReleaseObservationContext
     ) async throws {
-        let submissions = try await client.listReviewSubmissions(appID: plan.app.id)
-        guard let submission = submissions.first(where: { $0.id == submissionID }),
+        let sealedSubmission = context.sealed.nearest("review_submission_id")?["review_submission_id"]
+        let sealedItem = context.sealed.nearest("review_submission_item_id")?["review_submission_item_id"]
+        let submissions = try await client.listReviewSubmissions(appID: plan.app.id).filter { $0.id == submissionID }
+        guard sealedSubmission == nil || sealedSubmission == submissionID,
+              exact.version.attributes?.releaseType == "MANUAL",
+              submissions.count == 1, let submission = submissions.first,
               submission.attributes?.platform == plan.appStore.platform.rawValue,
+              matchesSubmittedDate(submission.attributes?.submittedDate, context: context),
               submission.attributes?.state == ASCReviewSubmissionState.complete.rawValue
         else { throw ReleasePlanValidationError(issues: ["manual release authorization review submission is not exact and COMPLETE"]) }
         let items = try await client.listReviewSubmissionItems(submissionID: submissionID)
-            .filter { $0.relationships?.appStoreVersion?.data?.id == exact.version.id }
-        guard items.count == 1, [ASCReviewSubmissionItemState.accepted.rawValue, ASCReviewSubmissionItemState.approved.rawValue].contains(items[0].attributes?.state ?? "")
+        guard items.count == 1, let item = items.first, sealedItem == nil || sealedItem == item.id,
+              item.relationships?.appStoreVersion?.data?.id == exact.version.id,
+              [ASCReviewSubmissionItemState.accepted.rawValue, ASCReviewSubmissionItemState.approved.rawValue].contains(item.attributes?.state ?? "")
         else { throw ReleasePlanValidationError(issues: ["manual release requires one exact ACCEPTED/APPROVED review item"]) }
     }
 
@@ -61,7 +60,7 @@ extension AppStoreReleaseAdapter {
                 try await validateApprovedReview(
                     submissionID: submissionID,
                     exact: exact,
-                    plan: plan
+                    plan: plan, context: context
                 )
                 authorizationEvidence = context.attemptEvidence.filter {
                     ["authorization_id", "authorization_at", "release_side_effects_acknowledged"]
@@ -86,7 +85,7 @@ extension AppStoreReleaseAdapter {
             try await validateApprovedReview(
                 submissionID: sealedSubmissionID,
                 exact: exact,
-                plan: plan
+                plan: plan, context: context
             )
             authorizationEvidence = [:]
         }
@@ -112,6 +111,9 @@ extension AppStoreReleaseAdapter {
         }
         if exact.state == ASCAppVersionState.readyForDistribution.rawValue {
             evidence["release_request_id"] = .null; evidence["release_request_correlation"] = .string("already_released")
+            evidence["authorization_id"] = .null
+            evidence["authorization_at"] = .null
+            evidence["release_side_effects_acknowledged"] = false
             return .init(state: .satisfied, confidence: .definitive, evidence: evidence)
         }
         guard exact.state == ASCAppVersionState.pendingDeveloperRelease.rawValue else { return .init(state: .waiting, confidence: .eventuallyConsistent, evidence: evidence, retryAfterSeconds: 60) }
@@ -126,8 +128,20 @@ extension AppStoreReleaseAdapter {
         do {
             auth = try validatedReleaseAuth(plan: plan)
             exact = try await self.exact(plan: plan, context: context)
-            guard exact.version.id == auth.appStoreVersionID, exact.build.id == auth.buildID, exact.state == ASCAppVersionState.pendingDeveloperRelease.rawValue else { return .init(state: .failed, message: "Manual release requires exact PENDING_DEVELOPER_RELEASE version/build.") }
-            try await validateApprovedReview(auth, exact: exact, plan: plan)
+            guard exact.version.id == auth.appStoreVersionID, exact.build.id == auth.buildID,
+                  exact.state == ASCAppVersionState.pendingDeveloperRelease.rawValue else {
+                return .init(state: .abortedBeforeWrite,
+                    recoverySuggestion: "Reconcile the approved version and build before requesting a manual release.")
+            }
+            if let review = context.sealed.nearest("review_resubmission_origin") {
+                guard let submitted = string("submitted_date", in: context.sealed.from(review.sourceStepID)),
+                      let date = GrantWindow.timestamp(submitted), let grant = GrantWindow.timestamp(auth.authorizedAt),
+                      grant >= date else {
+                    return .init(state: .abortedBeforeWrite,
+                        recoverySuggestion: "Confirm a new manual release grant after the latest review submission.")
+                }
+            }
+            try await validateApprovedReview(submissionID: auth.reviewSubmissionID, exact: exact, plan: plan, context: context)
             // The reads above can outlast the grant; the POST cannot be undone.
             try auth.validate(plan: plan, now: now())
         } catch { return preflightFailure(error, operation: "Manual release request") }
