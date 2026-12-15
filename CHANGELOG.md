@@ -4,7 +4,7 @@ Pellar has one version number, reported as `version` and as `contractVersion`
 in every JSON envelope. See [docs/contract.md](docs/contract.md) §22 for the
 versioning rules.
 
-## 0.68.0 (unreleased)
+## 0.68.0 (2026-12-15)
 
 - Keep the first observation of a resubmission as the source of its tag
   message through later polls and approval. Keyword coverage recognizes
