@@ -85,6 +85,21 @@ struct ReleaseRehearsalTests {
         }
     }
 
+    @Test("counting exported files never enters the repository metadata Git may be rewriting")
+    func exportCountSkipsGitMetadata() throws {
+        try DevelopmentIO.temporary { fixture in
+            try DevelopmentIO.write(Data("public\n".utf8), fixture.appendingPathComponent("README.md"))
+            let objects = fixture.appendingPathComponent(".git/objects/ab")
+            try FileManager.default.createDirectory(at: objects, withIntermediateDirectories: true)
+            try FileManager.default.createSymbolicLink(atPath: objects.appendingPathComponent("moved").path,
+                                                       withDestinationPath: fixture.appendingPathComponent("missing").path)
+
+            #expect(throws: DevelopmentError.self) { try DevelopmentIO.files(fixture) }
+            let files = try DevelopmentIO.files(fixture, skippingDirectory: ".git")
+            #expect(try files.map { try DevelopmentIO.relativePath($0, inside: fixture) } == ["README.md"])
+        }
+    }
+
     @Test("public source author identity rejects invalid Git headers", arguments: [
         ("", "release@example.invalid"), ("Maintainer\nOther", "release@example.invalid"),
         ("Maintainer", "release@example.invalid\n"), ("Maintainer", "Display <release@example.invalid>"),

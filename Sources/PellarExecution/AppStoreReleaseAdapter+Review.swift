@@ -191,11 +191,13 @@ extension AppStoreReleaseAdapter {
     }
 
     private func validateExact(_ exact: ExactAppStoreRelease, auth: AppStoreSubmissionAuthorization, plan: ReleasePlan, context: ReleaseObservationContext) async throws {
-        if let sealedHash = auth.snapshot.appSettingsHash,
-           try await appStoreSettings(appID: plan.app.id).canonicalHash() != sealedHash {
-            throw ReleasePlanValidationError(issues: [
-                "app listing or age rating settings changed after readiness confirmation; re-seal readiness and confirm again"
-            ])
+        if auth.snapshot.appSettingsHash != nil || !plan.appStore.listing.isEmpty {
+            let settings = try await appStoreSettings(plan: plan, context: context)
+            if let sealedHash = auth.snapshot.appSettingsHash, try settings.canonicalHash() != sealedHash {
+                throw ReleasePlanValidationError(issues: [
+                    "app listing or age rating settings changed after readiness confirmation; re-seal readiness and confirm again"
+                ])
+            }
         }
         // The sealed manifest pins display order, which the storefront hash
         // ignores. Seals without a manifest compare by hash alone.
@@ -385,25 +387,53 @@ extension AppStoreReleaseAdapter {
         }
     }
 
-    /// The review submission this run is about: this attempt's own response
-    /// first, then the nearest predecessor that sealed one.
+    /// An attempt can supply a new ID but cannot replace a sealed one.
     func predecessorIDs(
         _ context: ReleaseObservationContext
     ) throws -> (submission: String, item: String?) {
-        func resolve(_ key: String) -> String? {
-            string(key, in: context.attemptEvidence) ?? context.sealed.nearest(key)?[key]
+        func resolve(_ key: String) throws -> String? {
+            let attempted = string(key, in: context.attemptEvidence)
+            let sealed = context.sealed.nearest(key)?[key]
+            // A timed-out resolve had a target before the PATCH, even if no response ID arrived.
+            var initial: String?
+            if case .object(let baseline)? = context.attemptEvidence[ReleaseEvidenceKey.initialObservation],
+               baseline["review_submission_item_state"] == "REJECTED" {
+                initial = string(key, in: baseline)
+            }
+            let identities = Set([sealed, attempted, initial].compactMap { $0 })
+            guard identities.count <= 1 else {
+                throw ReleasePlanValidationError(issues: ["attempt \(key) differs from the sealed review identity"])
+            }
+            return identities.first
         }
-        guard let submission = resolve("review_submission_id") else {
+        guard let submission = try resolve("review_submission_id") else {
             throw ReleasePlanValidationError(issues: [
                 "review submission ID is missing from trusted predecessor evidence"
             ])
         }
-        return (submission, resolve("review_submission_item_id"))
+        return (submission, try resolve("review_submission_item_id"))
+    }
+
+    private func notFutureReviewDate(_ raw: String?) -> Bool {
+        guard let raw, let date = GrantWindow.timestamp(raw) else { return false }
+        return floor(date.timeIntervalSince1970) <= floor(now().timeIntervalSince1970)
+    }
+
+    /// A resubmission can reuse both IDs. Keep following the review we observed.
+    func matchesSubmittedDate(_ value: String?, context: ReleaseObservationContext) -> Bool {
+        guard let previous = context.sealed.nearestTuple(["review_submission_id", "submitted_date"])?["submitted_date"]
+        else { return true }
+        guard let value, let submitted = GrantWindow.timestamp(value),
+              let sealed = GrantWindow.timestamp(previous) else { return false }
+        return submitted == sealed
     }
 
     func observeItem(plan: ReleasePlan, context: ReleaseObservationContext) async throws -> ReleaseStepObservation {
         if string("review_submission_item_id", in: context.sealed.own)?.isEmpty == false {
             return .init(state: .satisfied, confidence: .definitive, evidence: context.sealed.own)
+        }
+        if let observed = try await itemSubmittedOutsideRun(plan: plan, context: context) {
+            return observed
         }
         let auth = try validatedSubmissionAuth(plan: plan, context: context)
         let exact = try await exact(plan: plan, context: context)
@@ -434,6 +464,10 @@ extension AppStoreReleaseAdapter {
             return reviewTransition(context: context, evidence: evidence, repeatable: false,
                 check: "Read all items on the sealed submission with app-store-versions review-submissions. An empty item list cannot exclude an in-flight creation.")
         }
+        guard ids.item == nil || ids.item == item.id else {
+            return .init(state: .unknown, confidence: .unknown,
+                recoverySuggestion: "Verify the review item from the original write attempt before proceeding.")
+        }
         evidence["review_submission_item_id"] = .string(item.id)
         evidence["review_submission_item_state"] = item.attributes?.state.map(JSONValue.string) ?? .null
         // A rejected item is the previous review's verdict; on a resubmission it
@@ -458,6 +492,52 @@ extension AppStoreReleaseAdapter {
         return .init(state: .satisfied, confidence: .definitive, evidence: evidence)
     }
 
+    /// A completed review can be the first observation after a refused item.
+    /// Only the run's own draft can supply the missing item and submission.
+    private func itemSubmittedOutsideRun(
+        plan: ReleasePlan, context: ReleaseObservationContext
+    ) async throws -> ReleaseStepObservation? {
+        guard let ids = try? predecessorIDs(context) else { return nil }
+        let submissionID = ids.submission
+        let matches = try await client.listReviewSubmissions(appID: plan.app.id).filter { $0.id == submissionID }
+        guard matches.count == 1, let submission = matches.first,
+              submission.attributes?.platform == plan.appStore.platform.rawValue,
+              let state = submission.attributes?.state,
+              ReleasePlan.pendingReviewStates.contains(state) || state == ASCReviewSubmissionState.complete.rawValue
+        else { return nil }
+        let exact = try await exact(plan: plan, context: context)
+        let items = try await client.listReviewSubmissionItems(submissionID: submissionID)
+        guard items.count == 1, let item = items.first,
+              ids.item == nil || ids.item == item.id,
+              item.relationships?.appStoreVersion?.data?.id == exact.version.id
+        else {
+            let found = items.map { "\($0.id) → \($0.relationships?.appStoreVersion?.data?.id ?? "no version linkage")" }
+            return .init(
+                state: .unknown, confidence: .unknown,
+                message: "Review submission \(submissionID) holds [\(found.joined(separator: ", "))]; expected \(ids.item ?? "exactly one item") for AppStoreVersion \(exact.version.id).",
+                recoverySuggestion: "Check the sealed submission, its items and the version together with app-store-versions review-submissions."
+            )
+        }
+        return observedWebReview(exact: exact, submission: submission, item: item, plan: plan, context: context, recordingItem: true)
+    }
+
+    /// The submission grant's binding as an earlier review step sealed it.
+    func sealedGrantBinding(from seal: [String: JSONValue]) -> [String: JSONValue]? {
+        var binding: [String: JSONValue] = [:]
+        for key in ["authorization_id", "authorization_at", "readiness_snapshot_hash",
+                    "testflight_terminal_step_id", "testflight_terminal_evidence_hash"] {
+            guard let value = string(key, in: seal), !value.isEmpty else { return nil }
+            binding[key] = .string(value)
+        }
+        return binding
+    }
+
+    private func reviewChangedBeforeWrite(_ context: ReleaseObservationContext) -> ReleaseStepApplication {
+        // Closing an earlier ambiguous dispatch would erase its attribution.
+        .init(state: context.isRecoveryDispatch || context.attemptEvidence[ReleaseEvidenceKey.attemptID] != nil ? .unknown : .abortedBeforeWrite,
+              recoverySuggestion: "Reconcile the sealed submission, item and version. No new review write was sent.")
+    }
+
     func createItem(plan: ReleasePlan, attemptID: String, context: ReleaseObservationContext) async -> ReleaseStepApplication {
         let auth: AppStoreSubmissionAuthorization
         let exact: ExactAppStoreRelease
@@ -474,16 +554,16 @@ extension AppStoreReleaseAdapter {
             // On a resubmission the version still carries the previous rejection;
             // adding the item is what moves it.
             let submissions = try await client.listReviewSubmissions(appID: plan.app.id)
-            guard let predecessorID = try? predecessorIDs(context).submission,
+            guard let ids = try? predecessorIDs(context),
                   let submission = submissions.first(where: {
-                    $0.id == predecessorID
+                    $0.id == ids.submission
                         && $0.attributes?.platform == plan.appStore.platform.rawValue
                   }),
                   [ASCReviewSubmissionState.readyForReview.rawValue,
                    ASCReviewSubmissionState.unresolvedIssues.rawValue]
                     .contains(submission.attributes?.state ?? "")
             else {
-                return .init(state: .failed, message: "Journal-sealed submission is not in a state items may be added to.")
+                return reviewChangedBeforeWrite(context)
             }
             // Separate from the cancellation rule: an active submission may hold
             // the version without being cancellable, and no item write may go
@@ -520,19 +600,22 @@ extension AppStoreReleaseAdapter {
                 ], recoverySuggestion: "Inspect the identified submissions and decide how to resolve the existing version linkage.")
             }
             guard ReleasePlan.preparableAppStoreVersionStates.contains(exact.state) else {
-                return .init(state: .failed, message: "AppStoreVersion is not in a state an item may be added from; item creation was not sent.")
+                return reviewChangedBeforeWrite(context)
             }
             // A second POST for the same version answers 409; resolving the
             // rejected item returns it to READY_FOR_REVIEW ("Update Review").
             let allItems = try await client.listReviewSubmissionItems(submissionID: submission.id)
             let existingItems = allItems.filter { $0.relationships?.appStoreVersion?.data?.id == exact.version.id }
+            try requireCurrentSubmissionGrant(auth, plan: plan, context: context)
+            guard ids.item == nil || existingItems.first?.id == ids.item else {
+                return reviewChangedBeforeWrite(context)
+            }
             guard existingItems.count <= 1, allItems.allSatisfy({ $0.relationships?.appStoreVersion?.data?.id != nil }) else {
-                return .init(state: .unknown, recoverySuggestion: "Read the complete version linkages before changing this review submission.")
+                return reviewChangedBeforeWrite(context)
             }
             if let rejected = existingItems.first(where: {
                 $0.attributes?.state == ASCReviewSubmissionItemState.rejected.rawValue
             }) {
-                try requireCurrentSubmissionGrant(auth, plan: plan, context: context)
                 resolveSent = true
                 _ = try await client.resolveReviewSubmissionItem(id: rejected.id)
                 resolveLanded = true
@@ -556,7 +639,6 @@ extension AppStoreReleaseAdapter {
             }
             submissionID = submission.id
             guard existingItems.allSatisfy({ $0.attributes?.state == ASCReviewSubmissionItemState.removed.rawValue }) else { return .init(state: .accepted, message: "Exact review submission item already exists.") }
-            try requireCurrentSubmissionGrant(auth, plan: plan, context: context)
         } catch {
             guard resolveSent else {
                 return preflightFailure(error, operation: "Review submission item create")
@@ -602,19 +684,34 @@ extension AppStoreReleaseAdapter {
         {
             return .init(state: .satisfied, confidence: .definitive, evidence: context.sealed.own)
         }
-        let auth = try validatedSubmissionAuth(plan: plan, context: context)
         let exact = try await exact(plan: plan, context: context)
         let ids = try predecessorIDs(context)
         let submissions = try await client.listReviewSubmissions(appID: plan.app.id).filter { $0.id == ids.submission }
         guard submissions.count == 1, let submission = submissions.first,
               submission.attributes?.platform == plan.appStore.platform.rawValue else {
-            return .init(state: .unknown, confidence: .unknown, recoverySuggestion: "Read the exact sealed review submission and its platform.")
+            return .init(state: .unknown, confidence: .unknown,
+                message: "App Store Connect returned \(submissions.count) review submission(s) with the sealed ID \(ids.submission) on platform \(submissions.first?.attributes?.platform ?? "none"); expected one on \(plan.appStore.platform.rawValue).",
+                recoverySuggestion: "Read the exact sealed review submission and its platform.")
         }
         let items = try await client.listReviewSubmissionItems(submissionID: ids.submission)
         guard items.count == 1, let item = items.first, item.id == ids.item,
               item.relationships?.appStoreVersion?.data?.id == exact.version.id else {
-            return .init(state: .unknown, confidence: .unknown, recoverySuggestion: "Read all items for the sealed submission. Its exact item and version must match the authorized scope.")
+            let found = items.map { "\($0.id) → \($0.relationships?.appStoreVersion?.data?.id ?? "no version linkage")" }
+            return .init(state: .unknown, confidence: .unknown,
+                message: "Review submission \(ids.submission) holds [\(found.joined(separator: ", "))]; expected only the sealed item \(ids.item ?? "(none sealed)") → \(exact.version.id).",
+                recoverySuggestion: "Read all items for the sealed submission. Its exact item and version must match the authorized scope.")
         }
+        // Possessing a grant does not prove that Pellar submitted the draft.
+        let state = submission.attributes?.state
+        let submitted = ReleasePlan.pendingReviewStates.contains(state ?? "") || state == "COMPLETE" || state == "COMPLETING"
+        // A completed automatic release still requires the full grant and readiness checks.
+        let automaticApproval = plan.appStore.releasePolicy == .automaticAfterApproval && state == "COMPLETE"
+            && ["ACCEPTED", "APPROVED"].contains(item.attributes?.state ?? "")
+            && ["PENDING_APPLE_RELEASE", "PROCESSING_FOR_DISTRIBUTION", "READY_FOR_DISTRIBUTION"].contains(exact.state)
+        if submissionAuthorization == nil || (submitted && !context.lastApplicationAccepted && !automaticApproval) {
+            return observedWebReview(exact: exact, submission: submission, item: item, plan: plan, context: context, recordingItem: false)
+        }
+        let auth = try validatedSubmissionAuth(plan: plan, context: context)
         try await validateExact(exact, auth: auth, plan: plan, context: context)
         var evidence = baseEvidence(exact, plan: plan).merging(try submissionEvidence(auth)) { _, new in new }
         evidence.merge([
@@ -626,8 +723,9 @@ extension AppStoreReleaseAdapter {
         ]) { _, new in new }
         // A rejected submission keeps its old `submittedDate`; only the state
         // says whether this submission is with Apple.
-        let state = submission.attributes?.state
-        if submission.attributes?.submittedDate != nil, ["WAITING_FOR_REVIEW", "IN_REVIEW", "COMPLETING", "COMPLETE"].contains(state ?? "") {
+        if let date = submission.attributes?.submittedDate, submitted, notFutureReviewDate(date),
+           plan.isCurrentReviewDate(date, authorizedAt: auth.authorizedAt),
+           matchesSubmittedDate(date, context: context) {
             return .init(state: .satisfied, confidence: .definitive, evidence: evidence)
         }
         let ready = state == "READY_FOR_REVIEW" && submission.attributes?.submittedDate == nil
@@ -640,6 +738,51 @@ extension AppStoreReleaseAdapter {
         return reviewTransition(context: context, evidence: evidence, repeatable: ready || rejected,
             check: "Read the submission, version and item together with app-store-versions review-submissions.")
 
+    }
+
+    /// Each step inherits the preceding seal's submission binding. A pending
+    /// write could have landed, so only a step with no open attempt can claim
+    /// the owner made the change outside Pellar.
+    private func observedWebReview(
+        exact: ExactAppStoreRelease, submission: ASCReviewSubmissionResource,
+        item: ASCReviewSubmissionItemResource, plan: ReleasePlan, context: ReleaseObservationContext,
+        recordingItem: Bool
+    ) -> ReleaseStepObservation {
+        let state = submission.attributes?.state ?? "missing"
+        let itemState = item.attributes?.state ?? "missing"
+        var evidence = baseEvidence(exact, plan: plan)
+        evidence.merge([
+            "review_submission_id": .string(submission.id),
+            "review_submission_item_id": .string(item.id),
+            "review_submission_state": .string(state),
+            "review_submission_item_state": .string(itemState),
+            "submitted_date": submission.attributes?.submittedDate.map(JSONValue.string) ?? .null,
+        ]) { _, new in new }
+        let predecessor: ReleasePlan.StepKind = recordingItem ? .createAppStoreReviewSubmission : .addAppStoreReviewSubmissionItem
+        guard let step = plan.steps.first(where: { $0.kind == predecessor }),
+              context.sealed.from(step.id)["review_submission_id"] == .string(submission.id),
+              let binding = sealedGrantBinding(from: context.sealed.from(step.id)) else {
+            return .init(
+                state: .unknown, confidence: .unknown,
+                message: "The preceding review step has no sealed submission authorization binding.",
+                recoverySuggestion: "Inspect the preceding step's sealed evidence before recording this review."
+            )
+        }
+        evidence.merge(binding) { _, new in new }
+        guard !item.id.isEmpty, plan.matchesRecoveredReview(evidence), notFutureReviewDate(submission.attributes?.submittedDate),
+              matchesSubmittedDate(submission.attributes?.submittedDate, context: context) else {
+            let date = submission.attributes?.submittedDate.map { "dated \($0)" } ?? "with no submitted date"
+            return .init(
+                state: .unknown, confidence: .unknown,
+                message: "Review submission \(submission.id) is \(state) \(date), item \(item.id) is \(itemState), AppStoreVersion \(exact.version.id) is \(exact.state). Release type \(exact.version.attributes?.releaseType ?? "missing"), expected \(plan.appStore.releasePolicy.ascReleaseType).",
+                recoverySuggestion: "Verify the release policy and a submission dated between authorization and now. Confirm the item and version are in review or approved for manual release. Do not resubmit a completed review."
+            )
+        }
+        let origin = recordingItem ? "review_submission_item_origin" : "review_submission_origin"
+        if recordingItem || !context.lastApplicationAccepted {
+            evidence[origin] = .string(context.attemptID == nil ? "outside_pellar" : "unattributed")
+        }
+        return .init(state: .satisfied, confidence: .definitive, evidence: evidence)
     }
 
     func submit(plan: ReleasePlan, attemptID: String, context: ReleaseObservationContext) async -> ReleaseStepApplication {
@@ -655,20 +798,20 @@ extension AppStoreReleaseAdapter {
             // On a resubmission the version still carries the previous rejection;
             // `PATCH submitted` moves it.
             guard ReleasePlan.preparableAppStoreVersionStates.contains(exact.state)
-            else { return .init(state: .failed, message: "AppStoreVersion is not in a submittable state after item read-back.") }
+            else { return reviewChangedBeforeWrite(context) }
             let ids = try predecessorIDs(context)
             let submissions = try await client.listReviewSubmissions(appID: plan.app.id).filter { $0.id == ids.submission }
             guard submissions.count == 1, let current = submissions.first,
                   current.attributes?.platform == plan.appStore.platform.rawValue,
                   ["READY_FOR_REVIEW", "UNRESOLVED_ISSUES"].contains(current.attributes?.state ?? "") else {
-                return .init(state: .unknown, recoverySuggestion: "Reconcile the exact submission and platform before attempting the submission transition.")
+                return reviewChangedBeforeWrite(context)
             }
             submissionID = ids.submission
             let items = try await client.listReviewSubmissionItems(submissionID: submissionID)
             guard items.count == 1, items[0].id == ids.item,
                   items[0].relationships?.appStoreVersion?.data?.id == exact.version.id,
                   items[0].attributes?.state == ASCReviewSubmissionItemState.readyForReview.rawValue else {
-                return .init(state: .unknown, recoverySuggestion: "Read every item in the sealed submission; dispatch requires the single authorized item and version.")
+                return reviewChangedBeforeWrite(context)
             }
             try requireCurrentSubmissionGrant(auth, plan: plan, context: context)
             item = items[0]
@@ -691,11 +834,20 @@ extension AppStoreReleaseAdapter {
     func observeReview(plan: ReleasePlan, context: ReleaseObservationContext) async throws -> ReleaseStepObservation {
         let exact = try await exact(plan: plan, context: context)
         let ids = try predecessorIDs(context)
-        let submissions = try await client.listReviewSubmissions(appID: plan.app.id)
-        guard let submission = submissions.first(where: { $0.id == ids.submission }), let submittedDate = submission.attributes?.submittedDate else { return .init(state: .unknown, confidence: .unknown, recoverySuggestion: "Review monitoring requires exact submitted submission evidence.") }
-        let items = try await client.listReviewSubmissionItems(submissionID: ids.submission).filter { $0.relationships?.appStoreVersion?.data?.id == exact.version.id }
-        guard items.count == 1 else { return .init(state: .unknown, confidence: .unknown, recoverySuggestion: "Review item identity is ambiguous.") }
-        let item = items[0]
+        let submissions = try await client.listReviewSubmissions(appID: plan.app.id).filter { $0.id == ids.submission }
+        guard submissions.count == 1, let submission = submissions.first,
+              submission.attributes?.platform == plan.appStore.platform.rawValue,
+              let submittedDate = submission.attributes?.submittedDate, !submittedDate.isEmpty,
+              exact.version.attributes?.releaseType == plan.appStore.releasePolicy.ascReleaseType else {
+            return .init(state: .unknown, confidence: .unknown,
+                recoverySuggestion: "Verify the exact dated submission, platform and planned release type \(plan.appStore.releasePolicy.ascReleaseType).")
+        }
+        let items = try await client.listReviewSubmissionItems(submissionID: ids.submission)
+        guard items.count == 1, let item = items.first, ids.item == nil || item.id == ids.item,
+              item.relationships?.appStoreVersion?.data?.id == exact.version.id else {
+            return .init(state: .unknown, confidence: .unknown,
+                recoverySuggestion: "Verify the submission still has only the sealed review item and version.")
+        }
         let submissionState = submission.attributes?.state
         let itemState = item.attributes?.state
         var evidence = baseEvidence(exact, plan: plan)
@@ -705,8 +857,41 @@ extension AppStoreReleaseAdapter {
             "review_submission_item_state": itemState.map(JSONValue.string) ?? .null,
             "submitted_date": .string(submittedDate), "review_approved_evidence": .string("pending"),
         ]) { _, new in new }
-        if itemState == ASCReviewSubmissionItemState.rejected.rawValue || itemState == ASCReviewSubmissionItemState.removed.rawValue || submissionState == ASCReviewSubmissionState.unresolvedIssues.rawValue || [ASCAppVersionState.rejected.rawValue, ASCAppVersionState.metadataRejected.rawValue, ASCAppVersionState.developerRejected.rawValue, ASCAppVersionState.invalidBinary.rawValue].contains(exact.state) {
-            return .init(state: .failed, confidence: .definitive, evidence: evidence, message: "App Store review reached a terminal rejection/issues state.")
+        let approvedVersionStates = ["PENDING_DEVELOPER_RELEASE", "PROCESSING_FOR_DISTRIBUTION", "PENDING_APPLE_RELEASE", "READY_FOR_DISTRIBUTION"]
+        let approved = ["APPROVED", "ACCEPTED"].contains(itemState ?? "") && approvedVersionStates.contains(exact.state)
+        if let pending = context.latestPendingReviewDate {
+            guard let earliest = GrantWindow.timestamp(pending), let observed = GrantWindow.timestamp(submittedDate),
+                  observed >= earliest else {
+                return .init(state: .unknown, confidence: .unknown,
+                    recoverySuggestion: "The review predates the last observed resubmission. Recheck the exact submission and item.")
+            }
+        }
+        if let sealedDate = string("submitted_date", in: context.sealed.own) {
+            guard let sealed = GrantWindow.timestamp(sealedDate), GrantWindow.timestamp(submittedDate) == sealed else {
+                return .init(state: .unknown, confidence: .unknown,
+                    recoverySuggestion: "The submitted date changed after approval. Verify the approved review before release.")
+            }
+        } else if !matchesSubmittedDate(submittedDate, context: context) {
+            // The owner may resubmit the same item. Only the monitor may follow a later cycle.
+            let pending = ReleasePlan.pendingReviewStates.contains(submissionState ?? "")
+                && ReleasePlan.pendingReviewStates.contains(exact.state) && itemState == "READY_FOR_REVIEW"
+            guard context.sealed.own.isEmpty, ids.item == item.id,
+                  let previous = context.sealed.nearestTuple(["review_submission_id", "submitted_date"])?["submitted_date"],
+                  let first = GrantWindow.timestamp(previous), let later = GrantWindow.timestamp(submittedDate),
+                  later > first, notFutureReviewDate(submittedDate),
+                  pending || (submissionState == "COMPLETE" && approved) else {
+                return .init(state: .unknown, confidence: .unknown,
+                    recoverySuggestion: "Verify a later submission of the same item, version and build, with consistent review states.")
+            }
+            evidence["review_resubmission_origin"] = "outside_pellar"
+        }
+        if itemState == "REMOVED" || exact.state == "INVALID_BINARY" {
+            return .init(state: .failed, confidence: .definitive, evidence: evidence, message: "The review item was removed or the binary is invalid.")
+        }
+        if itemState == "REJECTED" || submissionState == "UNRESOLVED_ISSUES"
+            || ["REJECTED", "METADATA_REJECTED", "DEVELOPER_REJECTED"].contains(exact.state) {
+            return .init(state: .unknown, confidence: .unknown, evidence: evidence,
+                recoverySuggestion: "Resolve the review issues. Reconcile after resubmitting the same item and build, or prepare a new plan for a replacement.")
         }
         if string("review_approved_evidence", in: context.sealed.own)
             == "exact_item_and_version_state",
@@ -718,8 +903,7 @@ extension AppStoreReleaseAdapter {
                 evidence: context.sealed.own
             )
         }
-        let approvedVersionStates = [ASCAppVersionState.pendingDeveloperRelease.rawValue, ASCAppVersionState.processingForDistribution.rawValue, ASCAppVersionState.pendingAppleRelease.rawValue, ASCAppVersionState.readyForDistribution.rawValue]
-        if (itemState == ASCReviewSubmissionItemState.approved.rawValue || itemState == ASCReviewSubmissionItemState.accepted.rawValue) && approvedVersionStates.contains(exact.state) {
+        if approved {
             evidence["review_approved_evidence"] = .string("exact_item_and_version_state")
             return .init(state: .satisfied, confidence: .definitive, evidence: evidence)
         }

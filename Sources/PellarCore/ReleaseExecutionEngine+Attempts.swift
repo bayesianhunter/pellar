@@ -99,6 +99,15 @@ extension ReleaseExecutionEngine {
             own: events.last(where: { $0.kind == .stepSucceeded })?.evidence ?? [:],
             predecessors: sealedPredecessors(of: stepID, in: journal)
         )
+        if plan.steps.first(where: { $0.id == stepID })?.kind == .monitorAppStoreReview {
+            var context = ReleaseObservationContext(sealed: sealed)
+            if let pending = events.last(where: {
+                $0.kind == .stepWaiting && $0.evidence["review_resubmission_origin"] == "outside_pellar"
+            }), case .string(let date) = pending.evidence["submitted_date"] {
+                context.latestPendingReviewDate = date
+            }
+            return context
+        }
         guard let started = events.last(where: { $0.kind == .applyStarted }),
             let attemptID = started.attemptID,
             !events.contains(where: {

@@ -172,7 +172,13 @@ create or renew it.
   type's screenshots. Include `manifest.appSettings.observed`: names/subtitles,
   age-rating answers and territory ratings, and show its explicit verification
   scope and portal-only checks. A manifest without appSettings did not seal
-  them; never claim those settings were confirmed.
+  them; never claim those settings were confirmed. For `sync_app_store_listing`
+  show each planned locale's name and subtitle. When any entry states a name,
+  reconcile first, then show existing rows and the exact locales to create
+  from `listingTargets` and `listingCreateLocales`. Wait for an editable app
+  info if either field is null. If the targets change, refresh the template
+  and confirm the new scope with the owner. If the listing already matches,
+  its step is sealed and the template omits it. Do not add a grant for it.
 - For an unresolved Apple setting, read the current value and official help
   first; explain the options, relevant product evidence, recommended answer
   and uncertainty, then ask the owner to decide. Do not fill every null with
@@ -208,6 +214,25 @@ create or renew it.
   sealed evidence.
 - Submission and manual-release grants expire at most 24 hours after
   authorization. Use a shorter window by default.
+- If the owner finished the run's submission in App Store Connect (for example
+  after Apple refused the item), run `pellar run reconcile` on the original
+  plan and journal; no grant is needed. Report `review_submission_item_origin`
+  and `review_submission_origin`: `outside_pellar`, or `unattributed` when a
+  Pellar attempt for that step was still open. If a manual version is already
+  approved, reconcile can record the completed review and stop at the separate
+  release decision. Never resubmit just to recover a missing seal.
+  Check the submitted date and planned release type. Warn the owner promptly
+  if a manual plan now shows automatic release. Conflicting evidence stays
+  unknown. Never adopt another submission or issue a grant to clear it.
+  After a rejection, reconcile an owner's resubmission of the same item and
+  build on the original run if it is still open. Report the new submission
+  date and ask for a fresh manual release decision after approval. A different
+  item or build needs a new plan. A manual release already completed by the
+  owner needs no release grant.
+  For a submission made outside Pellar and its subsequent automatic release,
+  follow the project's outside permissions. When the milestone is report-only,
+  ask the owner before tagging or publishing a GitHub Release. Only approval
+  for that run and milestone permits `--owner-approved <milestone>`.
 - Customer-visible manual release always gets its own prompt, including that
   there is no automated rollback. Never bundle it with submission.
 

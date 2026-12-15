@@ -32,12 +32,13 @@ extension ASCClient {
         ).items
     }
 
-    /// The subtitle belongs to the app listing but still ships only through a
-    /// version's review.
+    /// Name and subtitle belong to the app listing but still ship only
+    /// through a version's review. A nil field is left untouched, never cleared.
     public func updateAppInfoLocalization(
-        id: String, subtitle: String?
+        id: String, name: String?, subtitle: String?
     ) async throws -> ASCAppInfoLocalizationResource {
         var attributes: [String: Any] = [:]
+        if let name { attributes["name"] = name }
         if let subtitle { attributes["subtitle"] = subtitle }
         let body = try Self.jsonBody([
             "data": [
@@ -48,6 +49,26 @@ extension ASCClient {
             ASCRequest(
                 method: "PATCH", path: "/v1/appInfoLocalizations/\(id)", body: body
             )
+        )
+    }
+
+    /// Apple requires a name to create a listing locale.
+    public func createAppInfoLocalization(
+        appInfoID: String, locale: String, name: String, subtitle: String?
+    ) async throws -> ASCAppInfoLocalizationResource {
+        var attributes: [String: Any] = ["locale": locale, "name": name]
+        if let subtitle { attributes["subtitle"] = subtitle }
+        let body = try Self.jsonBody([
+            "data": [
+                "type": "appInfoLocalizations",
+                "attributes": attributes,
+                "relationships": [
+                    "appInfo": ["data": ["type": "appInfos", "id": appInfoID]]
+                ],
+            ]
+        ])
+        return try await sendAndDecodeSingle(
+            ASCRequest(method: "POST", path: "/v1/appInfoLocalizations", body: body)
         )
     }
 }

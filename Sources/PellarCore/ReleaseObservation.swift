@@ -109,6 +109,8 @@ public struct ReleaseObservationContext: Equatable, Sendable {
     public let lastApplicationAccepted: Bool
     /// What earlier steps of this run sealed, and what this step sealed itself.
     public let sealed: SealedEvidence
+    /// A read-only lower bound. A lagging response cannot replace a newer review cycle.
+    package internal(set) var latestPendingReviewDate: String?
     private let recoveryWriteCheck: (@Sendable () throws -> Void)?
 
     public init(
@@ -155,6 +157,7 @@ public struct ReleaseObservationContext: Equatable, Sendable {
         lhs.attemptID == rhs.attemptID && lhs.attemptStartedAt == rhs.attemptStartedAt
             && lhs.attemptEvidence == rhs.attemptEvidence && lhs.sealed == rhs.sealed
             && lhs.lastApplicationAccepted == rhs.lastApplicationAccepted
+            && lhs.latestPendingReviewDate == rhs.latestPendingReviewDate
             && lhs.isRecoveryDispatch == rhs.isRecoveryDispatch
     }
 

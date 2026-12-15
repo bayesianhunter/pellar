@@ -254,16 +254,21 @@ extension ReleasePlanFactory {
             issues.append("appStore.listing locales must be explicit and trimmed")
         }
         // The grant template is built from this array and requires a sorted locale set.
-        if Set(listingLocales).count != listingLocales.count
+        if Set(listingLocales.map { $0.lowercased() }).count != listingLocales.count
             || listingLocales != listingLocales.sorted()
         {
-            issues.append("appStore.listing locales must be unique and canonically sorted")
+            issues.append("appStore.listing locales must be unique ignoring case and canonically sorted")
         }
         // An entry without a subtitle would patch `nil` and clear the live subtitle.
         if listing.contains(where: {
             ($0.subtitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }) {
             issues.append("each appStore.listing entry must set a non-empty subtitle")
+        }
+        if listing.contains(where: {
+            $0.name.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
+        }) {
+            issues.append("an appStore.listing name, when set, must be non-empty")
         }
         if appStore.metadataAuthoring == .enabled, !localizations.isEmpty {
             let required = Set(appStore.readiness.requiredLocales)

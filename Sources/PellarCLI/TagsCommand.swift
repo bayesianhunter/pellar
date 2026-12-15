@@ -152,6 +152,8 @@ public struct TagsPlanCommand: AsyncParsableCommand {
     var project: String?
     @Option(name: .customLong("registry-directory"), help: "Absolute project-registry directory.")
     var registryDirectory: String?
+    @Option(name: .customLong("owner-approved"), help: "A milestone of this run whose follow-up the owner approved in this conversation, for example a release they made in App Store Connect. Repeatable; nothing is stored.")
+    var ownerApproved: [MilestoneOption] = []
 
     public init() {}
 
@@ -188,7 +190,9 @@ public struct TagsPlanCommand: AsyncParsableCommand {
                 throw OpsError(code: .configurationError,
                     message: "Remote \(policy.remote) is not \(target.repository.display); refusing to compute tags against it.")
             }
-            let tasks = ReleaseAgentTasks.derive(plan: plan, journal: journal, binding: target.binding)
+            let tasks = ReleaseAgentTasks.approvedByOwner(
+                ReleaseAgentTasks.derive(plan: plan, journal: journal, binding: target.binding),
+                milestones: Set(ownerApproved.map(\.milestone)))
             let facts = try await reader.read(
                 policy: policy,
                 globs: ReleaseTagPlanner.tagGlobs(
@@ -212,6 +216,7 @@ public struct TagsPlanCommand: AsyncParsableCommand {
                 "tagSchemeSuggestion": suggestion.map(JSONValue.string) ?? .null,
                 "milestones": try JSONDecoder().decode(JSONValue.self, from: CanonicalJSON.data(for: milestones)),
                 "remoteWrites": .bool(false),
+                "ownerApproved": .array(ownerApproved.map { .string($0.rawValue) }),
             ], human: milestones.isEmpty ? ["no milestone reached; nothing to tag"] : milestones.map {
                 "\($0.milestone.rawValue): \($0.status.rawValue) \($0.tagName ?? "-") → \($0.target)"
                     + ($0.findings.isEmpty ? "" : " [" + $0.findings.map(\.code).joined(separator: ", ") + "]")

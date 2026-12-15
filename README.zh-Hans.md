@@ -44,11 +44,13 @@ pellar release --project "$PROJECT_ID" --checkout "$APP_CHECKOUT" \
 可以直接问「上个月首次下载的变化主要来自哪些市场和来源？建议我先改一处，告诉我怎么验证。」
 没有接入账号也可以先问「在中国区搜这三个词，会看到哪些 App？」
 
-以下流程需要包含 0.67.0 ASO 命令的版本。让 Agent 先用 `pellar guide --topic aso --json`
+以下流程需要包含 0.68.0 ASO 命令的版本。让 Agent 先用 `pellar guide --topic aso --json`
 检查当前版本支持的命令，再按[首次接入指引](Skills/pellar/references/aso-data.md#first-use)操作。
 
 - **看公开搜索结果**无需登录。位置只代表这次 API 返回的顺序。
 - **复盘下载**复用 App Store Connect 分析报告。数据缺哪几天，Agent 会告诉你。
+- **对照关键词与商店文案**：读取指定版本的名称、副标题和关键词，结合已保存的热度，
+  列出未覆盖、未查询和重复的词，以及每个抽样词前几名结果的公开事实。不计算难度分。
 - **查关键词相对热度**才需要 Apple Ads。首次安装时可配，也能随时对 Agent 说
   「帮我补上 Apple Ads 只读查询，保留现有发版配置」。Agent 用
   `pellar init --goal apple-ads` 检查并引导接入。管理员在

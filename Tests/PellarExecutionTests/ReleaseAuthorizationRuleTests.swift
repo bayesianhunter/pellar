@@ -112,7 +112,8 @@ struct AuthorizationRuleFixtures {
             testFlightTerminalEvidence: submission.testFlightTerminalEvidence,
             appStoreVersionID: "version-1", reviewSubmissionID: "submission-1",
             releaseSideEffectsAcknowledged: true, marketingVersion: "1.8.0", platform: "IOS",
-            releaseType: "MANUAL", localizationLocales: ["en-US"], usesNonExemptEncryption: false,
+            releaseType: "MANUAL", localizationLocales: ["en-US"],
+            listingTargets: ["app_info": "info-1"], listingCreateLocales: ["en-US"], usesNonExemptEncryption: false,
             phasedReleaseState: "ACTIVE", screenshotTargets: ["en-US/APP_IPHONE_67"],
             screenshotSHA256: Self.hex("d"), readinessSealSHA256: Self.hex("e")
         )

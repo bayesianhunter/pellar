@@ -63,6 +63,7 @@ struct CommandCatalogDescriptionTests {
             return parameter?.allValues ?? []
         }
         #expect(try allowed(["release"], "--channel") == ["testflight", "app-store"])
+        #expect(try allowed(["aso", "listing"], "--platform") == ["IOS", "MAC_OS", "TV_OS", "VISION_OS"])
         #expect(try allowed(["release"], "--stage")
             == ["preflight", "inspect", "prepare", "status", "authorization-template", "reconcile", "resume"])
         #expect(try allowed(["release"], "--beta-review") == ["none", "submit"])

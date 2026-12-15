@@ -986,7 +986,7 @@ struct AppStoreReleaseAdapterTests {
                 "review_submission_id": .string("review-1"),
             ])
         )
-        #expect(advancedItemResult.state == .failed)
+        #expect(advancedItemResult.state == .abortedBeforeWrite)
         #expect(await advancedBeforeItem.writeCount() == 0)
 
         let submittedContainer = try FakeAppStoreClient(
@@ -1004,8 +1004,18 @@ struct AppStoreReleaseAdapterTests {
                 "review_submission_id": .string("review-1"),
             ])
         )
-        #expect(containerResult.state == .failed)
+        #expect(containerResult.state == .abortedBeforeWrite)
         #expect(await submittedContainer.writeCount() == 0)
+
+        let submit = try #require(plan.steps.first { $0.kind == .submitAppStoreReview })
+        let submitted = try await AppStoreReleaseAdapter(
+            client: advancedBeforeItem, submissionAuthorization: auth, now: { AppStoreFixtures.now }
+        ).apply(plan: plan, step: submit, attemptID: UUID().uuidString.lowercased(),
+                artifactFingerprint: nil, context: try submissionContext(auth, sealedByEarlierSteps: [
+                    "review_submission_id": "review-1", "review_submission_item_id": "item-1"
+                ]))
+        #expect(submitted.state == .abortedBeforeWrite)
+        #expect(await advancedBeforeItem.writeCount() == 0)
 
         // A rejected version before our item exists is the previous review's
         // verdict; adding the item moves it.
@@ -1166,7 +1176,8 @@ struct AppStoreReleaseAdapterTests {
         ).state == .unknown)
         await client.setItems([try AppStoreFixtures.item(state: "READY_FOR_REVIEW")])
         let itemAttempt = ReleaseObservationContext(attemptID: UUID().uuidString.lowercased(), attemptStartedAt: "2026-08-08T00:00:02.000Z", sealedByEarlierSteps: ["review_submission_id": .string("review-1")])
-        #expect(try await adapter.observe(plan: plan, step: item, artifactFingerprint: nil, context: itemAttempt).state == .satisfied)
+        let sealedItem = try await adapter.observe(plan: plan, step: item, artifactFingerprint: nil, context: itemAttempt)
+        #expect(sealedItem.state == .satisfied)
 
         let submit = try #require(plan.steps.first { $0.kind == .submitAppStoreReview })
         await client.setWriteFailures(submit: true)
@@ -1179,8 +1190,14 @@ struct AppStoreReleaseAdapterTests {
             ])
         ).state == .unknown)
         await client.setSubmissions([try AppStoreFixtures.submission(state: "WAITING_FOR_REVIEW")])
-        let submitAttempt = ReleaseObservationContext(attemptID: UUID().uuidString.lowercased(), attemptStartedAt: "2026-08-08T00:00:03.000Z", sealedByEarlierSteps: ["review_submission_id": .string("review-1"), "review_submission_item_id": .string("item-1")])
-        #expect(try await adapter.observe(plan: plan, step: submit, artifactFingerprint: nil, context: submitAttempt).state == .satisfied)
+        let submitAttempt = ReleaseObservationContext(
+            attemptID: UUID().uuidString.lowercased(), attemptStartedAt: "2026-08-08T00:00:03.000Z",
+            sealed: .init(predecessors: [(item.id, sealedItem.evidence)]))
+        #expect(try await adapter.observe(plan: plan, step: submit, artifactFingerprint: nil, context: submitAttempt).state == .unknown)
+        await client.setVersion(try AppStoreFixtures.version(state: "WAITING_FOR_REVIEW"))
+        let recovered = try await adapter.observe(plan: plan, step: submit, artifactFingerprint: nil, context: submitAttempt)
+        #expect(recovered.state == .satisfied)
+        #expect(recovered.evidence["review_submission_origin"] == "unattributed")
         #expect(await client.writeCount() == 3)
     }
 
@@ -3225,7 +3242,6 @@ struct AppStoreListingTests {
         #expect(result.state == expected)
     }
 
-    /// ASC took the call but the row holds the old subtitle.
     @Test("multiple editable app infos never authorize or apply a listing update")
     func multipleEditableInfosFailClosed() async throws {
         let client = try FakeAppStoreClient(version: AppStoreFixtures.version())
@@ -3236,7 +3252,9 @@ struct AppStoreListingTests {
         let adapter = AppStoreReleaseAdapter(client: client, now: { AppStoreFixtures.now })
         let release = try plan([.init(locale: "zh-Hans", subtitle: "planned")])
         #expect(try await adapter.observe(plan: release, step: step(), artifactFingerprint: nil, context: .init()).state == .unknown)
-        #expect(try await adapter.apply(plan: release, step: step(), attemptID: "a-1", artifactFingerprint: nil, context: .init()).state == .unknown)
+        #expect(try await adapter.apply(plan: release, step: step(), attemptID: "a-1", artifactFingerprint: nil, context: .init()).state == .abortedBeforeWrite)
+        let replay = ReleaseObservationContext(attemptID: "a-1", attemptEvidence: [ReleaseEvidenceKey.attemptID: "a-1"])
+        #expect(try await adapter.apply(plan: release, step: step(), attemptID: "a-1", artifactFingerprint: nil, context: replay).state == .unknown)
         #expect(await client.appInfoWrites == 0)
     }
 
@@ -3250,7 +3268,7 @@ struct AppStoreListingTests {
         let adapter = AppStoreReleaseAdapter(client: client, now: { AppStoreFixtures.now })
         let release = try plan([.init(locale: "zh-Hans", subtitle: "planned")])
         #expect(try await adapter.observe(plan: release, step: step(), artifactFingerprint: nil, context: .init()).state == .unknown)
-        #expect(try await adapter.apply(plan: release, step: step(), attemptID: "a-1", artifactFingerprint: nil, context: .init()).state == .unknown)
+        #expect(try await adapter.apply(plan: release, step: step(), attemptID: "a-1", artifactFingerprint: nil, context: .init()).state == .abortedBeforeWrite)
         #expect(await client.appInfoWrites == 0)
     }
 
@@ -3337,15 +3355,208 @@ struct AppStoreListingTests {
         #expect(result.evidence["listing_locales"] == .string("en-US,zh-Hans"))
     }
 
-    @Test("a locale the listing has no row for fails rather than inventing one")
-    func missingLocaleFails() async throws {
+    /// The owner can add the locale and resume; a terminal failure would strand the run.
+    @Test("a missing locale without a planned name waits for the owner and writes nothing")
+    func unnamedMissingLocaleIsUnknown() async throws {
         let client = try FakeAppStoreClient(version: AppStoreFixtures.version())
+        let adapter = AppStoreReleaseAdapter(client: client, now: { AppStoreFixtures.now })
+        let release = try plan([.init(locale: "ja", subtitle: "フィットネス記録")])
+        let observed = try await adapter.observe(plan: release, step: step(), artifactFingerprint: nil, context: .init())
+        #expect(observed.state == .unknown)
+        let applied = try await adapter.apply(plan: release, step: step(), attemptID: "a-1", artifactFingerprint: nil, context: .init())
+        #expect(applied.state == .abortedBeforeWrite)
+        #expect(await client.appInfoWrites == 0)
+        let replay = ReleaseObservationContext(attemptID: "a-1", attemptEvidence: ["attempt_id": .string("a-1")])
+        let replayed = try await adapter.apply(plan: release, step: step(), attemptID: "a-1", artifactFingerprint: nil, context: replay)
+        #expect(replayed.state == .unknown)
+        // The apply gate stops this replay first; the step itself must not claim nothing was sent either.
+        #expect(await adapter.syncListing(plan: release, context: replay).state == .unknown)
+        #expect(await client.appInfoWrites == 0)
+    }
+
+    @Test("a missing locale with a planned name is created on the editable app info and read back")
+    func missingLocaleIsCreated() async throws {
+        let client = try FakeAppStoreClient(version: AppStoreFixtures.version())
+        await client.setListingRows(liveAndEditableRows(zhSubtitle: "健身记录", enSubtitle: "Track."))
+        let release = try plan([
+            .init(locale: "en-GB", name: "Sample! Gym Log", subtitle: "Strength log for Apple Watch"),
+            .init(locale: "zh-Hans", subtitle: "健身记录"),
+        ])
+        let adapter = AppStoreReleaseAdapter(client: client, now: { AppStoreFixtures.now })
+        let before = try await adapter.observe(plan: release, step: step(), artifactFingerprint: nil, context: .init())
+        #expect(before.state == .notSatisfied)
+        #expect(before.evidence["listing_missing_locales"] == .array([.string("en-GB")]))
+        let result = try await adapter.apply(plan: release, step: step(), attemptID: "a-1", artifactFingerprint: nil, context: .init())
+        #expect(result.state == .accepted)
+        let creates = await client.appInfoCreates
+        #expect(creates.count == 1)
+        #expect(creates.first?.appInfoID == "editable" && creates.first?.locale == "en-GB")
+        #expect(creates.first?.name == "Sample! Gym Log" && creates.first?.subtitle == "Strength log for Apple Watch")
+        #expect(await client.appInfoWrites == 1)
+        #expect(try await adapter.observe(plan: release, step: step(), artifactFingerprint: nil, context: .init()).state == .satisfied)
+    }
+
+    @Test("a created row is read back by the ID the create returned")
+    func createdRowIsBoundByID() async throws {
+        let client = try FakeAppStoreClient(version: AppStoreFixtures.version())
+        await client.setCreateReturnsForeignID(true)
         let result = try await AppStoreReleaseAdapter(client: client, now: { AppStoreFixtures.now })
             .apply(
-                plan: try plan([.init(locale: "ja", subtitle: "フィットネス記録")]),
+                plan: try plan([.init(locale: "en-GB", name: "Sample! Gym Log", subtitle: "Strength log")]),
                 step: step(), attemptID: "a-1", artifactFingerprint: nil, context: .init()
             )
-        #expect(result.state == .failed)
+        #expect(result.state == .unknown)
+    }
+
+    @Test func successfulCreateIsBoundEvenIfALaterPatchFails() async throws {
+        let client = try FakeAppStoreClient(version: AppStoreFixtures.version())
+        let adapter = AppStoreReleaseAdapter(client: client, now: { AppStoreFixtures.now })
+        let release = try plan([
+            .init(locale: "en-GB", name: "Sample", subtitle: "New"),
+            .init(locale: "zh-Hans", subtitle: "New"),
+        ])
+        await client.setAppInfoWriteError(.init(code: .remoteStateError, message: "Response lost"))
+        let result = try await adapter.apply(plan: release, step: step(), attemptID: "a-1", artifactFingerprint: nil, context: .init())
+        #expect(result.state == .unknown)
+        #expect(result.evidence["listing_created_ids"] == ["en-GB": "appinfo-1-en-GB"])
+        await client.setListingRows([
+            .init(infoID: "appinfo-1", rowID: "different", locale: "en-GB", subtitle: "New", name: "Sample"),
+            .init(infoID: "appinfo-1", rowID: "appinfo-loc-1", locale: "zh-Hans", subtitle: "New"),
+        ])
+        let context = ReleaseObservationContext(attemptID: "a-1", attemptEvidence: result.evidence)
+        let check = try await adapter.observe(plan: release, step: step(), artifactFingerprint: nil, context: context)
+        #expect(check.state == .unknown && check.recoveryProof == nil)
+        #expect(await client.appInfoCreates.count == 1)
+    }
+
+    /// The owner confirmed updates to rows that existed; one removed before the
+    /// first write must not quietly become a create.
+    @Test("a row removed between observation and the first write aborts the whole batch")
+    func removedRowAbortsBeforeAnyWrite() async throws {
+        let client = try FakeAppStoreClient(version: AppStoreFixtures.version())
+        await client.setListingRows([
+            .init(infoID: "appinfo-1", rowID: "row-gb", locale: "en-GB", subtitle: "old gb"),
+            .init(infoID: "appinfo-1", rowID: "row-zh", locale: "zh-Hans", subtitle: "old zh"),
+        ])
+        let release = try plan([
+            .init(locale: "en-GB", name: "Sample! Gym Log", subtitle: "Strength log"),
+            .init(locale: "zh-Hans", subtitle: "健身记录"),
+        ])
+        let adapter = AppStoreReleaseAdapter(client: client, now: { AppStoreFixtures.now })
+        let observed = try await adapter.observe(plan: release, step: step(), artifactFingerprint: nil, context: .init())
+        #expect(observed.state == .notSatisfied)
+        await client.setListingRows([
+            .init(infoID: "appinfo-1", rowID: "row-zh", locale: "zh-Hans", subtitle: "old zh"),
+        ])
+        let firstDispatch = ReleaseObservationContext(
+            attemptID: "a-1", attemptEvidence: [ReleaseEvidenceKey.initialObservation: .object(observed.evidence)])
+        let result = await adapter.syncListing(plan: release, context: firstDispatch)
+        #expect(result.state == .abortedBeforeWrite)
+        #expect(result.message?.contains("en-GB") == true)
+        #expect(await client.appInfoWrites == 0)
+        #expect(await client.appInfoCreates.isEmpty)
+    }
+
+    @Test("an existing row whose locale differs only in case is patched, never created")
+    func localeCaseMatchesExistingRow() async throws {
+        let client = try FakeAppStoreClient(version: AppStoreFixtures.version())
+        await client.setListingRows([.init(infoID: "appinfo-1", rowID: "row-gb", locale: "en-GB", subtitle: "old gb")])
+        let release = try plan([.init(locale: "en-gb", name: "Sample! Gym Log", subtitle: "Strength log")])
+        let adapter = AppStoreReleaseAdapter(client: client, now: { AppStoreFixtures.now })
+        let observed = try await adapter.observe(plan: release, step: step(), artifactFingerprint: nil, context: .init())
+        #expect(observed.evidence["listing_missing_locales"] == .array([]))
+        let result = try await adapter.apply(plan: release, step: step(), attemptID: "a-1", artifactFingerprint: nil, context: .init())
+        #expect(result.state == .accepted)
+        #expect(await client.appInfoCreates.isEmpty)
+        #expect(await client.appInfoWrites == 1)
+        #expect(try await adapter.observe(plan: release, step: step(), artifactFingerprint: nil, context: .init()).state == .satisfied)
+        #expect(throws: ReleasePlanValidationError.self) {
+            try self.plan([
+                .init(locale: "en-GB", subtitle: "Strength log"),
+                .init(locale: "en-gb", subtitle: "Strength log"),
+            ])
+        }
+    }
+
+    @Test("a planned name is patched with only the fields that differ")
+    func nameIsPatched() async throws {
+        let client = try FakeAppStoreClient(version: AppStoreFixtures.version())
+        let release = try plan([.init(locale: "zh-Hans", name: "Sample! - 健身记录", subtitle: "Train smarter!")])
+        let adapter = AppStoreReleaseAdapter(client: client, now: { AppStoreFixtures.now })
+        let before = try await adapter.observe(plan: release, step: step(), artifactFingerprint: nil, context: .init())
+        #expect(before.state == .notSatisfied)
+        guard case .object(let differences)? = before.evidence["setting_differences"] else {
+            Issue.record("differences are recorded by field")
+            return
+        }
+        #expect(Set(differences.keys) == ["zh-Hans.name"])
+        let result = try await adapter.apply(plan: release, step: step(), attemptID: "a-1", artifactFingerprint: nil, context: .init())
+        #expect(result.state == .accepted)
+        #expect(await client.appInfoUpdateFields == [["name"]])
+        #expect(await client.listingRows.first?.name == "Sample! - 健身记录")
+    }
+
+    @Test("a plan without a name never touches the live name")
+    func absentNameIsLeftAlone() async throws {
+        let client = try FakeAppStoreClient(version: AppStoreFixtures.version())
+        await client.setListingName("Live name")
+        let result = try await AppStoreReleaseAdapter(client: client, now: { AppStoreFixtures.now })
+            .apply(
+                plan: try plan([.init(locale: "zh-Hans", subtitle: "planned")]),
+                step: step(), attemptID: "a-1", artifactFingerprint: nil, context: .init()
+            )
+        #expect(result.state == .accepted)
+        #expect(await client.appInfoUpdateFields == [["subtitle"]])
+        #expect(await client.listingName == "Live name")
+    }
+
+    @Test("a name that did not read back equal is not success", arguments: ["en-GB", "zh-Hans"])
+    func nameDriftIsNotSuccess(_ locale: String) async throws {
+        let client = try FakeAppStoreClient(version: AppStoreFixtures.version())
+        await client.setDriftName(true)
+        let subtitle = locale == "zh-Hans" ? "Train smarter!" : "Strength log"
+        let result = try await AppStoreReleaseAdapter(client: client, now: { AppStoreFixtures.now })
+            .apply(
+                plan: try plan([.init(locale: locale, name: "Sample! Gym Log", subtitle: subtitle)]),
+                step: step(), attemptID: "a-1", artifactFingerprint: nil, context: .init()
+            )
+        #expect(result.state == .unknown)
+        #expect(await client.appInfoWrites == 1)
+    }
+
+    /// A create cannot be repeated safely: the earlier POST may have landed.
+    @Test("a replay after an unresolved create stays observe-only")
+    func replayAfterCreateIsObserveOnly() async throws {
+        let client = try FakeAppStoreClient(version: AppStoreFixtures.version())
+        let release = try plan([.init(locale: "en-GB", name: "Sample! Gym Log", subtitle: "Strength log")])
+        let adapter = AppStoreReleaseAdapter(client: client, now: { AppStoreFixtures.now })
+        let initial = try await adapter.observe(plan: release, step: step(), artifactFingerprint: nil, context: .init())
+        let context = ReleaseObservationContext(attemptID: "attempt", attemptEvidence: [
+            "_ops_initial_observation": .object(initial.evidence), "attempt_id": .string("attempt")
+        ])
+        let observed = try await adapter.observe(plan: release, step: step(), artifactFingerprint: nil, context: context)
+        #expect(observed.state == .notSatisfied && observed.recoveryProof == nil)
+        let replay = try await adapter.apply(plan: release, step: step(), attemptID: "attempt", artifactFingerprint: nil, context: context)
+        #expect(replay.state == .unknown)
+        #expect(await client.appInfoWrites == 0)
+    }
+
+    @Test("a refused create is classified like every other store write",
+          arguments: [
+            (422, OpsErrorCode.remoteStateError, ReleaseStepApplication.State.failed),
+            (403, .authorizationError, .abortedBeforeWrite),
+            (418, .remoteStateError, .unknown),
+          ])
+    func refusedCreateIsClassified(status: Int, code: OpsErrorCode,
+                                   expected: ReleaseStepApplication.State) async throws {
+        let client = try FakeAppStoreClient(version: AppStoreFixtures.version())
+        await client.setAppInfoCreateError(.init(code: code, message: "refused", details: ["httpStatus": .int(status)]))
+        let result = try await AppStoreReleaseAdapter(client: client, now: { AppStoreFixtures.now })
+            .apply(
+                plan: try plan([.init(locale: "en-GB", name: "Sample! Gym Log", subtitle: "Strength log")]),
+                step: step(), attemptID: "a-1", artifactFingerprint: nil, context: .init()
+            )
+        #expect(result.state == expected)
     }
 }
 
@@ -3659,6 +3870,43 @@ struct GrantMeaningTests {
                 )
             ))
         }
+    }
+
+    @Test("a listing name round-trips through the sealed plan and an empty one is refused")
+    func listingNameRoundTripsAndEmptyIsRefused() throws {
+        let base = try AppStoreFixtures.authoringPlan()
+        func draft(_ name: String?) -> ReleasePlanDraft {
+            .init(
+                createdAt: "2026-08-08T00:00:00Z",
+                app: base.app, release: base.release, build: base.build,
+                archive: base.archive, export: base.export, source: base.source,
+                artifact: base.artifact, testFlight: base.testFlight,
+                appStore: .init(
+                    submission: base.appStore.submission,
+                    platform: base.appStore.platform,
+                    releasePolicy: base.appStore.releasePolicy,
+                    phasedRelease: base.appStore.phasedRelease,
+                    readiness: base.appStore.readiness,
+                    localizations: base.appStore.localizations,
+                    listing: [.init(locale: "zh-Hans", name: name, subtitle: "健身记录")],
+                    metadataAuthoring: .enabled,
+                    reviewDetail: base.appStore.reviewDetail,
+                    usesNonExemptEncryption: base.appStore.usesNonExemptEncryption
+                )
+            )
+        }
+        let named = try ReleasePlanFactory.create(from: draft("Sample! 健身"))
+        let decoded = try ReleasePlanFile.decodePlan(try CanonicalJSON.data(for: named))
+        #expect(decoded.appStore.listing.first?.name == "Sample! 健身")
+        #expect(decoded.planHash == named.planHash)
+        // Unnamed entries keep their sealed bytes, so existing plans keep their hashes.
+        let unnamed = try ReleasePlanFactory.create(from: draft(nil))
+        let bytes = String(decoding: try CanonicalJSON.data(for: unnamed.appStore.listing), as: UTF8.self)
+        #expect(!bytes.contains("\"name\""))
+        #expect(throws: (any Error).self) { _ = try ReleasePlanFactory.create(from: draft("  ")) }
+        // The draft file an agent writes keeps the name through decoding.
+        let file = try ReleasePlanFile.decodeDraft(try CanonicalJSON.data(for: draft("Sample! 健身")))
+        #expect(file.appStore.listing == [.init(locale: "zh-Hans", name: "Sample! 健身", subtitle: "健身记录")])
     }
 
     @Test("an export-compliance grant contradicting the plan is refused")

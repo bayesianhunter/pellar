@@ -383,18 +383,35 @@ extension AppStoreReleaseAdapter {
         }
     }
 
-    func listingInfo(_ infos: [ASCAppInfoResource], forWrite: Bool) -> ASCAppInfoResource? {
-        let editable: Set<String> = ["PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED"]
-        let submitted: Set<String> = ["READY_FOR_REVIEW", "WAITING_FOR_REVIEW", "IN_REVIEW", "ACCEPTED", "PENDING_RELEASE"]
-        let known = editable.union(submitted).union(["READY_FOR_DISTRIBUTION", "REPLACED_WITH_NEW_INFO"])
-        func state(_ info: ASCAppInfoResource) -> String? {
-            if let state = info.attributes?.state { return state }
-            switch info.attributes?.appStoreState {
-            case "READY_FOR_SALE": return "READY_FOR_DISTRIBUTION"
-            case "PENDING_DEVELOPER_RELEASE", "PENDING_APPLE_RELEASE": return "PENDING_RELEASE"
-            default: return info.attributes?.appStoreState
-            }
+    /// `live`, `editable`, `in_review`, `replaced` or `other`, reading the deprecated `appStoreState` when `state` is absent.
+    package static func appInfoRole(_ info: ASCAppInfoResource) -> String {
+        let state = appInfoState(info) ?? ""
+        if editableAppInfoStates.contains(state) { return "editable" }
+        if submittedAppInfoStates.contains(state) { return "in_review" }
+        switch state {
+        case "READY_FOR_DISTRIBUTION": return "live"
+        case "REPLACED_WITH_NEW_INFO": return "replaced"
+        default: return "other"
         }
+    }
+
+    static let editableAppInfoStates: Set<String> = ["PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED"]
+    static let submittedAppInfoStates: Set<String> = ["READY_FOR_REVIEW", "WAITING_FOR_REVIEW", "IN_REVIEW", "ACCEPTED", "PENDING_RELEASE"]
+
+    static func appInfoState(_ info: ASCAppInfoResource) -> String? {
+        if let state = info.attributes?.state { return state }
+        switch info.attributes?.appStoreState {
+        case "READY_FOR_SALE": return "READY_FOR_DISTRIBUTION"
+        case "PENDING_DEVELOPER_RELEASE", "PENDING_APPLE_RELEASE": return "PENDING_RELEASE"
+        default: return info.attributes?.appStoreState
+        }
+    }
+
+    func listingInfo(_ infos: [ASCAppInfoResource], forWrite: Bool) -> ASCAppInfoResource? {
+        let editable = Self.editableAppInfoStates
+        let submitted = Self.submittedAppInfoStates
+        let known = editable.union(submitted).union(["READY_FOR_DISTRIBUTION", "REPLACED_WITH_NEW_INFO"])
+        func state(_ info: ASCAppInfoResource) -> String? { Self.appInfoState(info) }
         guard infos.allSatisfy({ known.contains(state($0) ?? "") }) else { return nil }
         let candidates = infos.filter { editable.contains(state($0) ?? "") }
         if forWrite || !candidates.isEmpty { return candidates.count == 1 ? candidates[0] : nil }
@@ -402,6 +419,23 @@ extension AppStoreReleaseAdapter {
         if !active.isEmpty { return active.count == 1 ? active[0] : nil }
         let live = infos.filter { state($0) == "READY_FOR_DISTRIBUTION" }
         return live.count == 1 ? live[0] : nil
+    }
+
+    /// Fields the plan states that differ from one app info localization row.
+    static func listingMismatches(
+        _ row: ASCAppInfoLocalizationResource.Attributes?,
+        intent: ReleasePlan.AppStoreIntent.ListingLocalization
+    ) -> [String] {
+        var fields: [String] = []
+        if let name = intent.name, row?.name != name { fields.append("name") }
+        if row?.subtitle != intent.subtitle { fields.append("subtitle") }
+        return fields
+    }
+
+    private static func listingValue(
+        _ row: ASCAppInfoLocalizationResource.Attributes?, field: String
+    ) -> String? {
+        field == "name" ? row?.name : row?.subtitle
     }
 
     func observeListing(plan: ReleasePlan, context: ReleaseObservationContext) async throws -> ReleaseStepObservation {
@@ -413,27 +447,62 @@ extension AppStoreReleaseAdapter {
         }
         let rows = try await client.listAppInfoLocalizations(appInfoID: info.id)
         var byLocale: [String: ASCAppInfoLocalizationResource] = [:]
+        // Locale codes compare case-insensitively, so a plan's `en-gb` never
+        // creates a second row beside an existing `en-GB`.
         for row in rows {
             guard let locale = row.attributes?.locale,
-                byLocale.updateValue(row, forKey: locale) == nil else {
+                byLocale.updateValue(row, forKey: locale.lowercased()) == nil else {
                 return .init(state: .unknown, confidence: .unknown,
                     recoverySuggestion: "Resolve unreadable or duplicate app info localizations.")
             }
         }
         var targets = ["app_info": info.id]
         var differences: [String: String] = [:]
+        var missing: [String] = []
         for intent in plan.appStore.listing {
-            guard let row = byLocale[intent.locale], let attributes = row.attributes else {
+            guard let row = byLocale[intent.locale.lowercased()] else {
+                // Only a named entry can create the locale; otherwise the owner adds it.
+                guard intent.name != nil else {
+                    return .init(state: .unknown, confidence: .unknown,
+                        recoverySuggestion: "Add the \(intent.locale) listing in App Store Connect, or prepare a new plan that states its name.")
+                }
+                missing.append(intent.locale)
+                continue
+            }
+            guard let attributes = row.attributes else {
                 return .init(state: .unknown, confidence: .unknown,
                     recoverySuggestion: "Read the existing editable localization for \(intent.locale).")
             }
             targets["locale." + intent.locale] = row.id
-            if attributes.subtitle != intent.subtitle {
-                differences[intent.locale + ".subtitle"] = try CanonicalJSON.sha256(of: attributes.subtitle)
+            for field in Self.listingMismatches(attributes, intent: intent) {
+                differences[intent.locale + "." + field] = try CanonicalJSON.sha256(of: Self.listingValue(attributes, field: field))
             }
         }
-        if !differences.isEmpty {
-            return pendingSetting(context: context, targets: targets, differences: differences, eligible: listingInfo(infos, forWrite: true)?.id == info.id)
+        if case .object(let initial)? = context.attemptEvidence[ReleaseEvidenceKey.initialObservation],
+           case .object(let original)? = initial["setting_targets"],
+           !original.allSatisfy({ key, id in targets[key].map(JSONValue.string) == id }) {
+            return .init(state: .unknown, confidence: .unknown,
+                recoverySuggestion: "Verify the original app info and listing rows before reconciling this attempt.")
+        }
+        // Apple may replace localization rows on publication. Correlate IDs only while the write is open.
+        if let created = context.attemptEvidence["listing_created_ids"] {
+            guard case .object(let ids) = created, ids.allSatisfy({ locale, id in
+                guard let actual = targets["locale." + locale], !actual.isEmpty else { return false }
+                return id == .string(actual)
+            }) else {
+                return .init(state: .unknown, confidence: .unknown,
+                    recoverySuggestion: "Verify the localization IDs returned by creation. Do not repeat the create.")
+            }
+        }
+        if !differences.isEmpty || !missing.isEmpty {
+            guard listingInfo(infos, forWrite: true)?.id == info.id else {
+                return .init(state: .unknown, confidence: .unknown,
+                    recoverySuggestion: "Reconcile when an editable app info is available for the planned listing changes.")
+            }
+            // A missing locale is created, so a replay after an ambiguous create has no target to prove.
+            return pendingSetting(context: context, targets: targets, differences: differences,
+                eligible: missing.isEmpty,
+                evidence: ["listing_missing_locales": .array(missing.sorted().map(JSONValue.string))])
         }
         return .init(state: .satisfied, confidence: .definitive, evidence: [
             "app_info_id": .string(info.id),
@@ -444,46 +513,105 @@ extension AppStoreReleaseAdapter {
     }
 
     func syncListing(plan: ReleasePlan, context: ReleaseObservationContext) async -> ReleaseStepApplication {
+        // Even a later write or read failure must preserve every ID Apple already returned.
+        var created: [String: String] = [:]
+        let result = await syncListing(plan: plan, context: context, created: &created)
+        guard !created.isEmpty else { return result }
+        var evidence = result.evidence
+        evidence["listing_created_ids"] = .object(created.mapValues(JSONValue.string))
+        return .init(state: result.state, evidence: evidence, message: result.message,
+                     retryAfterSeconds: result.retryAfterSeconds, recoverySuggestion: result.recoverySuggestion)
+    }
+
+    private func syncListing(
+        plan: ReleasePlan, context: ReleaseObservationContext, created: inout [String: String]
+    ) async -> ReleaseStepApplication {
         let intents = plan.appStore.listing
+        // Only a first dispatch can prove nothing of this attempt was sent.
+        let firstDispatch = context.attemptEvidence[ReleaseEvidenceKey.attemptID] == nil
         guard !intents.isEmpty else {
             return .init(state: .failed, message: "The plan carries no listing copy.")
         }
         var writes = AuthoringWrites()
         do {
             guard let info = listingInfo(try await client.listAppInfos(appID: plan.app.id), forWrite: true) else {
-                return .init(state: .unknown, recoverySuggestion: "Resolve the unique editable app info before changing listing copy.")
+                return .init(state: firstDispatch ? .abortedBeforeWrite : .unknown,
+                    recoverySuggestion: "Resolve the unique editable app info before changing listing copy.")
             }
             let rows = try await client.listAppInfoLocalizations(appInfoID: info.id)
             var byLocale: [String: ASCAppInfoLocalizationResource] = [:]
             for row in rows {
                 guard let locale = row.attributes?.locale,
-                    byLocale.updateValue(row, forKey: locale) == nil else {
-                    return .init(state: .unknown, recoverySuggestion: "Resolve unreadable or duplicate listing localizations.")
+                    byLocale.updateValue(row, forKey: locale.lowercased()) == nil else {
+                    return .init(state: firstDispatch ? .abortedBeforeWrite : .unknown,
+                        recoverySuggestion: "Resolve unreadable or duplicate listing localizations.")
                 }
             }
             var targets = ["app_info": info.id]
             var differences: [String: String] = [:]
+            var missing: [ReleasePlan.AppStoreIntent.ListingLocalization] = []
             for intent in intents {
-                guard let row = byLocale[intent.locale], let attributes = row.attributes else {
-                    return .init(state: .failed, message: "No app info localization for \(intent.locale).")
+                guard let row = byLocale[intent.locale.lowercased()] else {
+                    missing.append(intent)
+                    continue
+                }
+                guard let attributes = row.attributes else {
+                    return .init(state: firstDispatch ? .abortedBeforeWrite : .unknown,
+                        recoverySuggestion: "Read the existing editable localization for \(intent.locale).")
                 }
                 targets["locale." + intent.locale] = row.id
-                if attributes.subtitle != intent.subtitle {
-                    differences[intent.locale + ".subtitle"] = try CanonicalJSON.sha256(of: attributes.subtitle)
+                for field in Self.listingMismatches(attributes, intent: intent) {
+                    differences[intent.locale + "." + field] = try CanonicalJSON.sha256(of: Self.listingValue(attributes, field: field))
                 }
+            }
+            if let unnamed = missing.first(where: { $0.name == nil }) {
+                return .init(state: firstDispatch ? .abortedBeforeWrite : .unknown,
+                    message: "No app info localization for \(unnamed.locale), and the plan states no name to create it with.",
+                    recoverySuggestion: "Add the \(unnamed.locale) listing in App Store Connect, or prepare a new plan that states its name.")
+            }
+            // The owner confirmed the rows observed before this attempt; a row
+            // removed or replaced since would turn an update into a create.
+            if case .object(let initial)? = context.attemptEvidence[ReleaseEvidenceKey.initialObservation],
+               initial["setting_targets"] != .object(targets.mapValues(JSONValue.string))
+                || (initial["listing_missing_locales"] ?? .array([]))
+                    != .array(missing.map(\.locale).sorted().map(JSONValue.string)) {
+                return .init(state: firstDispatch ? .abortedBeforeWrite : .unknown,
+                    message: "The listing rows changed after they were observed; missing now: \(missing.map(\.locale).sorted().joined(separator: ", ")).",
+                    recoverySuggestion: "Reconcile to observe the current listing and confirm the locales it would create, then resume.")
+            }
+            if context.attemptEvidence[ReleaseEvidenceKey.attemptID] != nil, !missing.isEmpty {
+                return .init(state: .unknown,
+                    recoverySuggestion: "Reconcile the missing listing localization before applying; an earlier create may have landed.")
             }
             guard recoveryStillSafe(context: context, targets: targets, differences: differences) else {
                 return .init(state: .unknown, recoverySuggestion: "Reconcile the original listing targets and values.")
             }
             for intent in intents {
-                guard let row = byLocale[intent.locale] else { continue }
-                if row.attributes?.subtitle != intent.subtitle {
+                if let row = byLocale[intent.locale.lowercased()] {
+                    let fields = Set(Self.listingMismatches(row.attributes, intent: intent))
+                    guard !fields.isEmpty else { continue }
                     writes.begin()
                     do {
-                        _ = try await client.updateAppInfoLocalization(id: row.id, subtitle: intent.subtitle)
+                        _ = try await client.updateAppInfoLocalization(
+                            id: row.id,
+                            name: fields.contains("name") ? intent.name : nil,
+                            subtitle: fields.contains("subtitle") ? intent.subtitle : nil
+                        )
                     } catch {
                         return authoringFailure(
-                            error, operation: "updating the \(intent.locale) listing subtitle", writes: writes
+                            error, operation: "updating the \(intent.locale) listing", writes: writes
+                        )
+                    }
+                    writes.landed()
+                } else if let name = intent.name {
+                    writes.begin()
+                    do {
+                        created[intent.locale] = try await client.createAppInfoLocalization(
+                            appInfoID: info.id, locale: intent.locale, name: name, subtitle: intent.subtitle
+                        ).id
+                    } catch {
+                        return authoringFailure(
+                            error, operation: "creating the \(intent.locale) listing", writes: writes
                         )
                     }
                     writes.landed()
@@ -494,9 +622,10 @@ extension AppStoreReleaseAdapter {
             }
             let after = try await client.listAppInfoLocalizations(appInfoID: info.id)
             for intent in intents {
-                let matches = after.filter { $0.attributes?.locale == intent.locale }
-                guard matches.count == 1, matches[0].id == byLocale[intent.locale]?.id,
-                    matches[0].attributes?.subtitle == intent.subtitle else {
+                let matches = after.filter { $0.attributes?.locale?.lowercased() == intent.locale.lowercased() }
+                guard matches.count == 1,
+                    matches[0].id == (byLocale[intent.locale.lowercased()]?.id ?? created[intent.locale]),
+                    Self.listingMismatches(matches[0].attributes, intent: intent).isEmpty else {
                     return .init(state: .unknown, message: "Listing copy did not read back equal for \(intent.locale).",
                                  recoverySuggestion: "Reconcile the exact editable localization.")
                 }

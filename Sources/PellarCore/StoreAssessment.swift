@@ -18,7 +18,7 @@ package enum StoreAssessment {
     }
 
     package static func review(market: StoreMarket, history: [(path: String, observation: StoreObservation)],
-                               acquisition: [String: JSONValue]?) throws -> [String: JSONValue] {
+                               acquisition: [String: JSONValue]?, top: Int = 10) throws -> [String: JSONValue] {
         var positions: [Series: [Point]] = [:]
         var profiles: [String: [Profile]] = [:]
         var popularity: [JSONValue] = []
@@ -42,6 +42,8 @@ package enum StoreAssessment {
                 var json = try sample.summary()
                 json["capturedAt"] = .string(at)
                 popularity.append(.object(json))
+            case .listing:
+                source = "app_store_connect_listing"
             }
             sources.append(["path": .string(path), "source": .string(source), "capturedAt": .string(at)])
         }
@@ -63,6 +65,9 @@ package enum StoreAssessment {
         if popularity.isEmpty {
             checks.append("Relative demand unknown. Use an authorized Apple Ads popularity query if available.")
         }
+        if !history.contains(where: { if case .listing = $0.observation.evidence { return true } else { return false } }) {
+            checks.append("Keyword coverage unknown. Capture the exact version's store copy with aso listing.")
+        }
         if history.contains(where: {
             guard case .popularity(let sample) = $0.observation.evidence else { return false }
             return sample.rows.isEmpty || sample.rows.count == sample.query.limit || sample.rows.count < sample.query.terms.count
@@ -83,10 +88,12 @@ package enum StoreAssessment {
         }
         checks.append("Review listing changes and concurrent events against the exact acquisition windows. Test one hypothesis with a defined follow-up.")
         return [
-            "schemaVersion": "pellar/store-assessment/1.0.0", "market": .object(try CanonicalJSON.object(from: market)),
+            "schemaVersion": "pellar/store-assessment/1.1.0", "market": .object(try CanonicalJSON.object(from: market)),
             "sources": .array(sources), "visibility": .array(series),
             "listings": .array(profiles.keys.sorted().map { profile($0, profiles[$0] ?? [], market) }),
             "popularity": .array(popularity), "acquisition": acquisition.map(JSONValue.object) ?? .null,
+            "keywordCoverage": try StoreKeywordCoverage.review(market: market, history: history),
+            "competition": try StoreCompetition.review(market: market, history: history, top: top),
             "nextChecks": .array(checks),
             "limitations": [
                 "Search API position is a sample, not verified device rank. Missing results and unavailable fields remain unknown.",

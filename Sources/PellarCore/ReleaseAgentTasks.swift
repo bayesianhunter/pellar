@@ -53,7 +53,9 @@ public struct ReleaseAgentTask: Codable, Equatable, Sendable {
         /// follow-up permissions), `project_unresolved` (no registered
         /// project matches the plan's bundle ID exactly once), or
         /// `released_outside_pellar` (a release no Pellar grant or sealed automatic
-        /// policy covers, which has its own permission).
+        /// policy covers), `submitted_outside_pellar` (the owner submitted the
+        /// run's review in App Store Connect), each with its own permission, or
+        /// `owner_approved` (the owner approved this run's milestone).
         public let reason: String
         /// Whether the project declares a tag policy (`tags plan` computes it).
         public let tagPolicy: Bool
@@ -147,11 +149,14 @@ public struct ReleaseFollowUpPolicy: Codable, Equatable, Sendable {
     /// A release Pellar observed without its own release grant or a sealed
     /// automatic-release policy (for example a manual release in the web UI).
     public let releasedOutsidePellar: Permission
+    /// A review submission the owner made in App Store Connect for this run.
+    public let submittedOutsidePellar: Permission
 
     public init(
         rulesSection: String? = nil, buildProcessed: Permission = .reportOnly,
         testflightDistributed: Permission = .reportOnly, submittedForReview: Permission = .reportOnly,
-        released: Permission = .reportOnly, releasedOutsidePellar: Permission = .reportOnly
+        released: Permission = .reportOnly, releasedOutsidePellar: Permission = .reportOnly,
+        submittedOutsidePellar: Permission = .reportOnly
     ) {
         self.rulesSection = rulesSection
         self.buildProcessed = buildProcessed
@@ -159,10 +164,12 @@ public struct ReleaseFollowUpPolicy: Codable, Equatable, Sendable {
         self.submittedForReview = submittedForReview
         self.released = released
         self.releasedOutsidePellar = releasedOutsidePellar
+        self.submittedOutsidePellar = submittedOutsidePellar
     }
 
     enum CodingKeys: String, CodingKey {
         case rulesSection, buildProcessed, testflightDistributed, submittedForReview, released, releasedOutsidePellar
+        case submittedOutsidePellar
     }
 
     public init(from decoder: Decoder) throws {
@@ -173,6 +180,7 @@ public struct ReleaseFollowUpPolicy: Codable, Equatable, Sendable {
         submittedForReview = try values.decodeIfPresent(Permission.self, forKey: .submittedForReview) ?? .reportOnly
         released = try values.decodeIfPresent(Permission.self, forKey: .released) ?? .reportOnly
         releasedOutsidePellar = try values.decodeIfPresent(Permission.self, forKey: .releasedOutsidePellar) ?? .reportOnly
+        submittedOutsidePellar = try values.decodeIfPresent(Permission.self, forKey: .submittedOutsidePellar) ?? .reportOnly
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -184,6 +192,7 @@ public struct ReleaseFollowUpPolicy: Codable, Equatable, Sendable {
         try values.encode(submittedForReview, forKey: .submittedForReview)
         try values.encode(released, forKey: .released)
         try values.encode(releasedOutsidePellar, forKey: .releasedOutsidePellar)
+        if submittedOutsidePellar != .reportOnly { try values.encode(submittedOutsidePellar, forKey: .submittedOutsidePellar) }
     }
 
     public func permission(for milestone: ReleaseAgentTask.Milestone) -> Permission {
@@ -265,6 +274,8 @@ public enum ReleaseAgentTasks {
                 return .init(permission: policy.buildProcessed, reason: "project_policy", tagPolicy: binding.tagPolicyDeclared, completionPolicy: binding.completion)
             case (.testflightDistributed, _):
                 return .init(permission: policy.testflightDistributed, reason: "project_policy", tagPolicy: binding.tagPolicyDeclared, completionPolicy: binding.completion)
+            case (.submittedForReview, "outside_pellar"):
+                return .init(permission: policy.submittedOutsidePellar, reason: "submitted_outside_pellar", tagPolicy: binding.tagPolicyDeclared, completionPolicy: binding.completion)
             case (.submittedForReview, _):
                 return .init(permission: policy.submittedForReview, reason: "project_policy", tagPolicy: binding.tagPolicyDeclared, completionPolicy: binding.completion)
             case (.released, "outside_pellar"):
@@ -275,7 +286,7 @@ public enum ReleaseAgentTasks {
         }
         func task(
             _ milestone: ReleaseAgentTask.Milestone, _ event: ReleaseJournalEvent,
-            appleTimestamp: String?, authority: String?
+            appleTimestamp: String?, authority: String?, origin: String? = nil
         ) -> ReleaseAgentTask {
             .init(
                 kind: "release_milestone", milestone: milestone,
@@ -294,7 +305,7 @@ public enum ReleaseAgentTasks {
                 appleTimestampSource: appleTimestamp != nil ? submittedDateSource
                     : milestone == .released ? notExposedByASC : notRecorded,
                 releaseAuthority: authority,
-                followUp: followUp(milestone, authority: authority),
+                followUp: followUp(milestone, authority: authority ?? origin),
                 stepID: event.stepID ?? "", eventSequence: event.sequence
             )
         }
@@ -311,11 +322,42 @@ public enum ReleaseAgentTasks {
            }) {
             tasks.append(task(.testflightDistributed, distributed, appleTimestamp: nil, authority: nil))
         }
-        if let submit = sealedStep(.submitAppStoreReview) {
+        // A granted seal of an automatic approval carries no origin, so the journal
+        // decides: Pellar sent the submit only if an attempt was accepted or still
+        // open when the step sealed. Closure matches `unresolvedAttempt`.
+        let submitStep = stepID(.submitAppStoreReview)
+        let reviewStep = stepID(.monitorAppStoreReview)
+        let resubmissions = journal.events.lazy.filter {
+            $0.stepID == reviewStep && ($0.kind == .stepWaiting || $0.kind == .stepSucceeded)
+                && $0.evidence["review_resubmission_origin"] == "outside_pellar"
+        }
+        // The monitor enforces nondecreasing dates. Polls and approval must keep the first observation of that cycle.
+        let resubmission = resubmissions.last.map { latest in
+            guard let raw = string(latest, "submitted_date"), let instant = GrantWindow.timestamp(raw) else { return latest }
+            return resubmissions.first { event in
+                guard let date = string(event, "submitted_date") else { return false }
+                return date == raw || GrantWindow.timestamp(date) == instant
+            } ?? latest
+        }
+        let submittedOutside = resubmission != nil || (sealedStep(.submitAppStoreReview).map { seal in
+            switch string(seal, "review_submission_origin") {
+            case "outside_pellar": return true
+            case "unattributed": return false
+            default:
+                let attempts = journal.events.filter { $0.stepID == submitStep && $0.sequence < seal.sequence }
+                if attempts.contains(where: { $0.kind == .applyAccepted }) { return false }
+                guard let started = attempts.last(where: { $0.kind == .applyStarted }) else { return true }
+                return attempts.contains {
+                    $0.sequence > started.sequence && $0.kind == .stepWaiting && $0.attemptID == started.attemptID
+                }
+            }
+        } ?? false)
+        if let submit = resubmission ?? sealedStep(.submitAppStoreReview) {
             let submittedDate = string(submit, "submitted_date").flatMap {
                 $0.isEmpty || $0 == BetaReviewEvidence.submittedDateNotReported ? nil : $0
             }
-            tasks.append(task(.submittedForReview, submit, appleTimestamp: submittedDate, authority: nil))
+            tasks.append(task(.submittedForReview, submit, appleTimestamp: submittedDate, authority: nil,
+                              origin: submittedOutside ? "outside_pellar" : nil))
         }
         guard let monitor = stepID(.monitorAppStoreRelease) else { return tasks }
         // Observations are trusted only for the version this run sealed.
@@ -329,10 +371,11 @@ public enum ReleaseAgentTasks {
         }
         if let released {
             let authority: String
-            if sealedStep(.requestAppStoreRelease) != nil {
+            if let request = sealedStep(.requestAppStoreRelease),
+               request.evidence["release_request_correlation"] != "already_released" {
                 authority = "pellar_release_grant"
             } else if plan.appStore.releasePolicy == .automaticAfterApproval,
-                      sealedStep(.submitAppStoreReview) != nil {
+                      sealedStep(.submitAppStoreReview) != nil, !submittedOutside {
                 authority = "pellar_automatic_after_approval"
             } else {
                 authority = "outside_pellar"
@@ -341,5 +384,32 @@ public enum ReleaseAgentTasks {
             tasks.append(task(.released, released, appleTimestamp: nil, authority: authority))
         }
         return tasks
+    }
+
+    /// The owner took these milestones of this run back after making them in
+    /// App Store Connect. Nothing is stored: the tag or release is the record.
+    /// A project's own report-only choice is never widened.
+    static let outsideReasons: Set<String> = ["released_outside_pellar", "submitted_outside_pellar"]
+
+    public static func approvedByOwner(
+        _ tasks: [ReleaseAgentTask], milestones: Set<ReleaseAgentTask.Milestone>
+    ) -> [ReleaseAgentTask] {
+        tasks.map { task in
+            guard milestones.contains(task.milestone), task.followUp.permission != .act,
+                  outsideReasons.contains(task.followUp.reason) else { return task }
+            var follow = ReleaseAgentTask.FollowUp(permission: .act, reason: "owner_approved", tagPolicy: task.followUp.tagPolicy)
+            follow.completionPolicy = task.followUp.completionPolicy
+            return task.replacingFollowUp(follow)
+        }
+    }
+}
+
+extension ReleaseAgentTask {
+    func replacingFollowUp(_ followUp: FollowUp) -> ReleaseAgentTask {
+        .init(kind: kind, milestone: milestone, channel: channel, project: project, repository: repository, rules: rules,
+              app: app, marketingVersion: marketingVersion, build: build, sourceCommit: sourceCommit, planHash: planHash,
+              runID: runID, promotion: promotion, occurredAt: occurredAt, appleTimestamp: appleTimestamp,
+              appleTimestampSource: appleTimestampSource, releaseAuthority: releaseAuthority, followUp: followUp,
+              stepID: stepID, eventSequence: eventSequence)
     }
 }

@@ -426,7 +426,10 @@ enum ProjectConfiguration {
         var follow: [String: JSONValue] = if case .object(let saved)? = object["followUp"] { saved } else { [:] }
         follow["submittedForReview"] = .string(permission.rawValue)
         follow["released"] = .string(permission.rawValue)
-        if let outside = r.answers["outside_pellar"] { follow["releasedOutsidePellar"] = .string(outside) }
+        if let outside = r.answers["outside_pellar"] {
+            follow["releasedOutsidePellar"] = .string(outside)
+            follow["submittedOutsidePellar"] = .string(outside)
+        }
         object["followUp"] = .object(follow)
         return []
     }

@@ -54,11 +54,27 @@ package struct StoreHistory {
             requiresPrivateOwnership: true, subject: "Store observation")
     }
 
+    /// An empty or absent history is empty; anything present must load.
+    package func loadIfPresent() throws -> [(path: String, observation: StoreObservation)] {
+        try load(allowEmpty: true)
+    }
+
     package func load() throws -> [(path: String, observation: StoreObservation)] {
+        try load(allowEmpty: false)
+    }
+
+    private func load(allowEmpty: Bool) throws -> [(path: String, observation: StoreObservation)] {
         try checkPath()
-        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path).filter({ $0.hasSuffix(".json") }),
-              !names.isEmpty else {
-            throw OpsError(code: .configurationError, message: "No readable history for this app and country. Run aso observe or aso popularity first.")
+        let names: [String]
+        do {
+            names = try FileManager.default.contentsOfDirectory(atPath: directory.path).filter { $0.hasSuffix(".json") }
+        } catch CocoaError.fileReadNoSuchFile {
+            names = []
+        } catch {
+            throw OpsError(code: .configurationError, message: "Cannot list the store history. Check the directory and its permissions.")
+        }
+        guard allowEmpty || !names.isEmpty else {
+            throw OpsError(code: .configurationError, message: "No readable history for this app and country. Run aso observe, aso popularity or aso listing first.")
         }
         var total = 0
         return try names.sorted().map { name in

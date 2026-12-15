@@ -98,7 +98,7 @@ struct ReleaseProjectDescriptor: Decodable, Equatable, Sendable {
         try fields(project["testFlight"], ["defaultGroups"])
         try fields(project["completion"], ["githubRelease", "githubPrerelease", "notesFile", "assets"])
         let milestones = Set(ReleaseAgentTask.Milestone.allCases.map(\.policyKey))
-        try fields(project["followUp"], milestones.union(["rulesSection", "releasedOutsidePellar"]))
+        try fields(project["followUp"], milestones.union(["rulesSection", "releasedOutsidePellar", "submittedOutsidePellar"]))
         let tags = try fields(project["tags"], milestones.union(["remote", "baseBranch", "releaseBranches", "timeZone",
             "releaseNotesLocale", "adoptedAt", "previousNames"]))
         for milestone in milestones { try fields(tags[milestone], ["name", "message"]) }

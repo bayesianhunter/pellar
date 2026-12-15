@@ -175,8 +175,18 @@ Lane-specific recovery proof:
 - **Existing App Store settings.** Proof binds the original target IDs and the
   observed values of fields that still differ from the plan; a field may already
   equal the planned value, but a third value or changed target blocks. Listing
-  observation and updates address the same unique editable app info and its
-  existing locale rows, never a matching live row. Localization recovery
+  observation and writes address the same unique editable app info, never a
+  matching live row. A locale it lacks is created only on a first dispatch,
+  only when the plan names it, and only if the target IDs and missing locales
+  still equal the observation the attempt recorded; a missing locale gives no proof, and an unnamed
+  one is unknown for the owner to add. Once a create lands the target set no
+  longer equals the first observation, so a later ambiguous write in that
+  attempt gets no proof either. An open attempt checks every localization ID
+  returned by a create, even when a later operation failed. An equal row with
+  a different ID cannot settle the attempt. Publication can replace rows, so
+  the successful step seals the app info and copy without pinning row IDs.
+  Readiness and submission check the active app info against the listing seal
+  and compare its current rows with the planned fields. Localization recovery
   patches only differing fields on the original rows; missing or replaced rows
   cannot turn an ambiguous PATCH into a POST. A version can be bound only when
   its build relationship explicitly contains `data: null`; an omitted
@@ -419,13 +429,45 @@ pagination and keep version linkage: an explicit null version relationship
 proves an item does not hold this version, while missing or links-only
 relationships and malformed version identities need readback. Submission
 requires the exact authorized submission and its single sealed version item; a
-historical submitted date on a draft is insufficient. For a pending state
+historical submitted date on a draft is insufficient. The owner may add the
+version to the run's own draft and submit it in App Store Connect. Once that
+sealed submission holds exactly one READY_FOR_REVIEW item for this version,
+the item step can record it while both submission and version are
+WAITING_FOR_REVIEW or IN_REVIEW. At first observation the submitted date must
+be at least as recent as both plan creation and submission authorization.
+It cannot be later than the observation. Compare to the second. The version must
+keep the planned release type. A manual plan can also first observe the review
+after approval. The submission must be COMPLETE, its only item APPROVED or
+ACCEPTED, and the exact version MANUAL and PENDING_DEVELOPER_RELEASE. The
+engine checks these conditions together.
+The item step inherits the create step's binding. With or without a grant,
+recovering a submission checks the same conditions against the sealed item
+and inherits its binding. Any item ID already returned by the open attempt
+must match. A change in review state before an item or submit write closes
+the first attempt as `abortedBeforeWrite`. Reconcile the run before retrying.
+An ambiguous earlier dispatch stays open.
+
+Review monitoring keeps the same submission, single item, platform, version,
+build and release type. A rejection that can be resolved with the same item
+leaves the monitor open for reconciliation. A removed item or invalid binary
+is terminal. Before approval the monitor may follow a later, non-future
+submitted date only when both resources are pending with a ready item or a
+completed submission has an approved or accepted item and an approved version.
+The later date belongs to an external resubmission. It cannot go backwards,
+and the date sealed at approval must match on all subsequent reads. A manual
+release grant must cover the latest submission. Reconciliation never
+dispatches the manual release. The item and submit steps record their origins
+(`review_submission_item_origin`, `review_submission_origin`): `outside_pellar`,
+or `unattributed` while that step's own attempt is still open. Anything else
+stays unknown; version state alone never adopts another submission. For a pending state
 transition, wait at least 60 seconds from the latest dispatch and compare the
 current target and states with the journaled observation before redispatch.
 Multiple plausible targets or conflicting reads return an actionable unknown.
 Manual release has no release-request GET: the exact response ID or an advanced
 state of the bound version proves completion, and an unchanged pending version
-cannot authorize a second POST.
+cannot authorize a second POST. An already released manual version observed
+without an open request records an external release without a grant. It must
+still pass the approved review and final distribution checks.
 
 ### Compound writes and export recovery
 

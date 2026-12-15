@@ -334,7 +334,7 @@ extension AppStoreReleaseAdapter {
         } else if try await phasedReleaseExists(versionID: exact.version.id) {
             blockers.append("phased_release_disabled_but_configured")
         }
-        let appSettings = try await appStoreSettings(appID: plan.app.id)
+        let appSettings = try await appStoreSettings(plan: plan, context: context)
         blockers += appSettings.blockers()
         blockers = Array(Set(blockers)).sorted()
         // Only proof of an earlier released version drops the first-production gate.
@@ -488,12 +488,24 @@ extension AppStoreReleaseAdapter {
         return nil
     }
 
-    func appStoreSettings(appID: String) async throws -> AppStoreSettingsSnapshot {
-        guard let info = listingInfo(try await client.listAppInfos(appID: appID), forWrite: false) else {
+    func appStoreSettings(plan: ReleasePlan, context: ReleaseObservationContext) async throws -> AppStoreSettingsSnapshot {
+        guard let info = listingInfo(try await client.listAppInfos(appID: plan.app.id), forWrite: false) else {
             throw OpsError(code: .interactionRequired, message: "Cannot prove a unique target app info for readiness settings.")
         }
+        if let sealedID = string("app_info_id", in: context.sealed.from("sync-app-store-listing")), sealedID != info.id {
+            throw OpsError(code: .interactionRequired,
+                message: "The active app info differs from the sealed listing. Verify the draft and prepare a new plan if the target changed.")
+        }
+        let rows = try await client.listAppInfoLocalizations(appInfoID: info.id)
+        for intent in plan.appStore.listing {
+            let matches = rows.filter { $0.attributes?.locale?.lowercased() == intent.locale.lowercased() }
+            guard matches.count == 1, Self.listingMismatches(matches[0].attributes, intent: intent).isEmpty else {
+                throw OpsError(code: .interactionRequired,
+                    message: "The active listing does not match the planned copy for \(intent.locale). Reconcile the listing before submission.")
+            }
+        }
         return try await AppStoreSettingsSnapshot(
-            appInfoID: info.id, localizations: client.listAppInfoLocalizations(appInfoID: info.id),
+            appInfoID: info.id, localizations: rows,
             declaration: client.getAgeRatingDeclaration(appInfoID: info.id),
             ratings: client.listTerritoryAgeRatings(appInfoID: info.id)
         )

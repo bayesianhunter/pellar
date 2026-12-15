@@ -53,6 +53,33 @@ public struct ReleasePlan: Codable, Equatable, Sendable {
         "READY_FOR_REVIEW", "REJECTED",
     ]
 
+    package static let pendingReviewStates: Set<String> = ["WAITING_FOR_REVIEW", "IN_REVIEW"]
+
+    package func isCurrentReviewDate(_ raw: String, authorizedAt: String) -> Bool {
+        guard let submitted = GrantWindow.timestamp(raw), let authorized = GrantWindow.timestamp(authorizedAt),
+              let created = GrantWindow.timestamp(createdAt) else { return false }
+        return submitted.timeIntervalSince1970 >= floor(max(created, authorized).timeIntervalSince1970)
+    }
+
+    /// A resubmission can retain the rejected review's date and item.
+    /// Observation and journal validation must require the same verdict.
+    package func matchesRecoveredReview(_ evidence: [String: JSONValue]) -> Bool {
+        guard case .string(let raw)? = evidence["submitted_date"],
+              case .string(let grant)? = evidence["authorization_at"], isCurrentReviewDate(raw, authorizedAt: grant),
+              evidence["release_type"] == .string(appStore.releasePolicy.ascReleaseType),
+              case .string(let state)? = evidence["review_submission_state"],
+              case .string(let version)? = evidence["app_version_state"] else { return false }
+        if Self.pendingReviewStates.contains(state) {
+            return Self.pendingReviewStates.contains(version)
+                && evidence["review_submission_item_state"] == "READY_FOR_REVIEW"
+        }
+        return appStore.releasePolicy == .manual
+            && state == "COMPLETE"
+            && (evidence["review_submission_item_state"] == "APPROVED"
+                || evidence["review_submission_item_state"] == "ACCEPTED")
+            && version == "PENDING_DEVELOPER_RELEASE"
+    }
+
     public static let supportedSealedPredecessorSchemaVersions: Set<String> = [currentSchemaVersion]
     public static let executableSealedSchemaVersions: Set<String> = [currentSchemaVersion]
 
@@ -503,15 +530,18 @@ public struct ReleasePlan: Codable, Equatable, Sendable {
             }
         }
 
-        /// Listing copy — subtitle today. It belongs to the app rather than to
+        /// Listing copy: name and subtitle. It belongs to the app rather than to
         /// one release, but it can only be changed through a version's review,
-        /// so a release is exactly where it gets stated.
+        /// so a release is exactly where it gets stated. A nil name is left as
+        /// the live listing has it and is omitted from the sealed bytes.
         public struct ListingLocalization: Codable, Equatable, Sendable {
             public let locale: String
+            public let name: String?
             public let subtitle: String?
 
-            public init(locale: String, subtitle: String? = nil) {
+            public init(locale: String, name: String? = nil, subtitle: String? = nil) {
                 self.locale = locale
+                self.name = name
                 self.subtitle = subtitle
             }
         }

@@ -108,6 +108,10 @@ package struct StoreSample: Codable, Sendable {
 }
 
 package struct PopularityQuery: Codable, Equatable, Sendable {
+    /// Genre values the search term popularity report accepts.
+    package static let genres = ["BUSINESS", "EDUCATION", "ENTERTAINMENT", "FINANCE", "FOOD_DRINK", "GAMES", "HEALTH_FITNESS",
+                                 "LIFESTYLE", "NEW_PUBLICATION", "PHOTO_VIDEO", "PRODUCTIVITY_UTILITIES", "SHOPPING",
+                                 "SOCIAL_NETWORKING", "SPORTS", "TRAVEL"]
     package let genre: String
     package let month: String?
     package let weekStart: String?
@@ -117,11 +121,9 @@ package struct PopularityQuery: Codable, Equatable, Sendable {
     package let end: String
 
     package init(genre: String, month: String?, weekStart: String?, terms: [String], limit: Int) throws {
-        let invalid = OpsError(code: .usageError, message: "Choose one month (YYYY-MM) or Sunday week start (YYYY-MM-DD), an Apple Ads genre and a limit of 1–200.")
-        let genres = ["BUSINESS", "EDUCATION", "ENTERTAINMENT", "FINANCE", "FOOD_DRINK", "GAMES", "HEALTH_FITNESS",
-                      "LIFESTYLE", "NEW_PUBLICATION", "PHOTO_VIDEO", "PRODUCTIVITY_UTILITIES", "SHOPPING",
-                      "SOCIAL_NETWORKING", "SPORTS", "TRAVEL"]
-        guard genres.contains(genre), (1...200).contains(limit) else { throw invalid }
+        let invalid = OpsError(code: .usageError, message: "Choose one month (YYYY-MM) or Sunday week start (YYYY-MM-DD), an Apple Ads genre and a limit of 1–200.",
+                               details: ["genres": .array(Self.genres.map(JSONValue.string))])
+        guard Self.genres.contains(genre), (1...200).contains(limit) else { throw invalid }
         self.genre = genre
         self.month = month
         self.weekStart = weekStart
@@ -195,16 +197,173 @@ package struct PopularitySample: Codable, Sendable {
     }
 }
 
+package struct ListingSample: Codable, Sendable {
+    package struct Record: Codable, Equatable, Sendable {
+        package let id: String
+        package let state: String?
+        package let appStoreState: String?
+
+        package init(id: String, state: String?, appStoreState: String?) {
+            self.id = id
+            self.state = state
+            self.appStoreState = appStoreState
+        }
+    }
+
+    package struct Version: Codable, Equatable, Sendable {
+        package let id: String
+        package let versionString: String
+        package let platform: String
+        package let appVersionState: String?
+        package let appStoreState: String?
+
+        package init(id: String, versionString: String, platform: String, appVersionState: String?, appStoreState: String?) {
+            self.id = id
+            self.versionString = versionString
+            self.platform = platform
+            self.appVersionState = appVersionState
+            self.appStoreState = appStoreState
+        }
+    }
+
+    package struct Copy: Codable, Equatable, Sendable {
+        package let locale: String
+        package let name: String?
+        package let subtitle: String?
+        package let keywords: String?
+
+        package init(locale: String, name: String?, subtitle: String?, keywords: String?) {
+            self.locale = locale
+            self.name = name
+            self.subtitle = subtitle
+            self.keywords = keywords
+        }
+    }
+
+    /// `apple_storefront_languages` or `requested`.
+    package let localeSource: String
+    package let locales: [String]
+    package let appInfo: Record
+    package let version: Version
+    package let copy: [Copy]
+    /// Selected locales with an app info row and with a version row; nil in captures that did not record them.
+    package let appInfoLocales: [String]?
+    package let versionLocales: [String]?
+
+    package init(localeSource: String, locales: [String], appInfo: Record, version: Version, copy: [Copy],
+                 appInfoLocales: [String]? = nil, versionLocales: [String]? = nil) {
+        self.localeSource = localeSource
+        self.locales = locales
+        self.appInfo = appInfo
+        self.version = version
+        self.copy = copy.sorted { $0.locale < $1.locale }
+        self.appInfoLocales = appInfoLocales?.sorted()
+        self.versionLocales = versionLocales?.sorted()
+    }
+
+    /// ASC matches locale codes without regard to case, so codes differing only in case are one locale.
+    package static func locales(_ values: [String]) throws -> [String] {
+        guard !values.isEmpty, values.count <= 50, Set(values.map { $0.lowercased() }).count == values.count,
+              values.allSatisfy({ $0.wholeMatch(of: /[A-Za-z]{2,3}(-[A-Za-z0-9]{2,4})?/) != nil }) else {
+            throw OpsError(code: .usageError, message: "Supply 1–50 distinct App Store Connect locale codes such as zh-Hans or en-GB.")
+        }
+        return values.sorted()
+    }
+
+    func valid() -> Bool {
+        func text(_ value: String?, _ bytes: Int) -> Bool {
+            value.map { $0.utf8.count <= bytes && $0.rangeOfCharacter(from: .controlCharacters) == nil } ?? true
+        }
+        return ["apple_storefront_languages", "requested"].contains(localeSource)
+            && (try? Self.locales(locales)) == locales && !appInfo.id.isEmpty && !version.id.isEmpty
+            && !version.versionString.isEmpty && !version.platform.isEmpty
+            && Set(copy.map(\.locale)).count == copy.count && Set(copy.map(\.locale)).isSubset(of: locales)
+            && [appInfoLocales, versionLocales].allSatisfy { list in
+                list.map { Set($0).count == $0.count && Set($0).isSubset(of: locales) } ?? true
+            }
+            && copy.allSatisfy { text($0.name, 1024) && text($0.subtitle, 1024) && text($0.keywords, 4096) }
+    }
+}
+
 package struct StoreObservation: Codable, Sendable {
-    package enum Evidence: Codable, Sendable {
+    package enum Evidence: Sendable {
         case search(StoreSample)
         case popularity(PopularitySample)
+        case listing(ListingSample)
     }
-    static let schema = "pellar/store-observation/1.0.0"
+    /// Stores `evidence` as `{"<kind>": sample}`.
+    static let schema = "pellar/store-observation/1.1.0"
+    /// Read-only: search and popularity evidence nested under `_0`.
+    static let legacySchema = "pellar/store-observation/1.0.0"
     package let schemaVersion: String
     package let market: StoreMarket
     package let capturedAt: String
     package let evidence: Evidence
+
+    private enum CodingKeys: String, CodingKey { case schemaVersion, market, capturedAt, evidence }
+    private enum Kind: String, CodingKey { case search, popularity, listing }
+    /// Reads every key, so an unknown kind or a stray wrapper is seen, not skipped.
+    private struct AnyKey: CodingKey {
+        let stringValue: String
+        var intValue: Int? { nil }
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+    private struct Legacy: CodingKey {
+        let stringValue = "_0"
+        var intValue: Int? { nil }
+        init() {}
+        init?(stringValue: String) { guard stringValue == "_0" else { return nil } }
+        init?(intValue: Int) { nil }
+    }
+
+    package init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let version = try container.decode(String.self, forKey: .schemaVersion)
+        schemaVersion = version
+        market = try container.decode(StoreMarket.self, forKey: .market)
+        capturedAt = try container.decode(String.self, forKey: .capturedAt)
+        let raw = try container.nestedContainer(keyedBy: AnyKey.self, forKey: .evidence)
+        let kinds = try container.nestedContainer(keyedBy: Kind.self, forKey: .evidence)
+        guard raw.allKeys.count == 1, kinds.allKeys.count == 1, let kind = kinds.allKeys.first else {
+            throw DecodingError.dataCorruptedError(forKey: .evidence, in: container, debugDescription: "Expected exactly one known evidence kind.")
+        }
+        // A wrapped listing is a complete sample. Never choose between nested and flat fields.
+        let wrapper = try kinds.nestedContainer(keyedBy: AnyKey.self, forKey: kind).allKeys.map(\.stringValue)
+        let wrapped = wrapper == ["_0"]
+        let legacy = version == Self.legacySchema && kind != .listing && wrapped
+        let current = version == Self.schema && (!wrapper.contains("_0") || (kind == .listing && wrapped))
+        guard legacy || current else {
+            throw DecodingError.dataCorruptedError(forKey: .evidence, in: container, debugDescription: "The evidence wrapper does not match the schema version.")
+        }
+        func sample<T: Decodable>(_ type: T.Type) throws -> T {
+            guard wrapped else { return try kinds.decode(type, forKey: kind) }
+            return try kinds.nestedContainer(keyedBy: Legacy.self, forKey: kind).decode(type, forKey: Legacy())
+        }
+        switch kind {
+        case .search: evidence = .search(try sample(StoreSample.self))
+        case .popularity: evidence = .popularity(try sample(PopularitySample.self))
+        case .listing: evidence = .listing(try sample(ListingSample.self))
+        }
+    }
+
+    package func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(schemaVersion, forKey: .schemaVersion)
+        try container.encode(market, forKey: .market)
+        try container.encode(capturedAt, forKey: .capturedAt)
+        var kinds = container.nestedContainer(keyedBy: Kind.self, forKey: .evidence)
+        func put<T: Encodable>(_ value: T, _ kind: Kind) throws {
+            guard schemaVersion == Self.legacySchema else { return try kinds.encode(value, forKey: kind) }
+            var legacy = kinds.nestedContainer(keyedBy: Legacy.self, forKey: kind)
+            try legacy.encode(value, forKey: Legacy())
+        }
+        switch evidence {
+        case .search(let sample): try put(sample, .search)
+        case .popularity(let sample): try put(sample, .popularity)
+        case .listing(let sample): try put(sample, .listing)
+        }
+    }
 
     package init(market: StoreMarket, at date: Date, evidence: Evidence) throws {
         self.schemaVersion = Self.schema
@@ -217,11 +376,15 @@ package struct StoreObservation: Codable, Sendable {
     }
 
     package func valid(for expected: StoreMarket) -> Bool {
-        guard schemaVersion == Self.schema, market == expected,
+        let format: Bool
+        if case .listing = evidence { format = schemaVersion == Self.schema }
+        else { format = [Self.schema, Self.legacySchema].contains(schemaVersion) }
+        guard format, market == expected,
               (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(capturedAt)) != nil else { return false }
         switch evidence {
         case .search(let sample): return sample.valid(for: market)
         case .popularity(let sample): return sample.valid(for: market)
+        case .listing(let sample): return sample.valid()
         }
     }
 }

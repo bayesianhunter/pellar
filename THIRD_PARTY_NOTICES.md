@@ -20,6 +20,8 @@ Exact dependency revisions are recorded in `Package.resolved`.
 Pellar downloads the full [App Store Connect OpenAPI specification](https://developer.apple.com/sample-code/app-store-connect/app-store-connect-openapi-specification.zip)
 from Apple on demand. It ships interface metadata and SHA-256 fingerprints
 derived from the specification and [App Store Connect Help](https://developer.apple.com/help/app-store-connect/reference/app-information/required-localizable-and-editable-properties).
+It also ships the storefront language table from [App Store localizations](https://developer.apple.com/help/app-store-connect/reference/app-information/app-store-localizations)
+with Apple's [locale shortcodes](https://developer.apple.com/documentation/appstoreconnectapi/managing-metadata-in-your-app-by-using-locale-shortcodes).
 `pellar api summary --json` reports the pinned specification version and
 checksum. See the [Apple Developer Program License Agreement](https://developer.apple.com/support/terms/apple-developer-program-license-agreement/)
 for use of Apple's services.
