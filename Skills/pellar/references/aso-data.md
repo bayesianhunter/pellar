@@ -101,7 +101,9 @@ before proceeding. Keep the same profile across all reads.
 2. **Owner registration**. For a new registration confirm an API user
    exists. The admin follows Apple's [API user setup](https://ads.apple.com/app-store/help/campaigns/0022-use-the-apple-ads-platform-api)
    in **Account Settings → User Management** and designates or invites an
-   **API Read Only** user for the intended campaign group. The invitee
+   **API Read Only** user for the intended campaign group for research.
+   Only for separately requested [campaign management](ads.md), register
+   a distinct write-capable user for the selected account. The invitee
    accepts and signs in. Give the API user only the returned public PEM
    for **Account Settings → API**, including both header and footer.
    Reconcile existing registrations before acting. Never replace or revoke

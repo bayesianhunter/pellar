@@ -20,13 +20,19 @@ package struct StoreResearchHTTP: Sendable {
         let (bytes, response) = try await StatelessHTTP.session.bytes(for: request, delegate: RefuseHTTPRedirects.shared)
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        guard http.statusCode == 200 else { return ASCResponse(statusCode: http.statusCode) }
+        let limit = http.statusCode == 200 ? 8 * 1024 * 1024 : 64 * 1024
         var data = Data()
         for try await byte in bytes {
-            guard data.count < 8 * 1024 * 1024 else { throw URLError(.dataLengthExceedsMaximum) }
+            guard data.count < limit else {
+                if http.statusCode == 200 { throw URLError(.dataLengthExceedsMaximum) }
+                break
+            }
             data.append(byte)
         }
-        return ASCResponse(statusCode: http.statusCode, body: data)
+        let headers = ["Retry-After", "RateLimit-Reset"].reduce(into: [String: String]()) { headers, name in
+            headers[name] = http.value(forHTTPHeaderField: name)
+        }
+        return ASCResponse(statusCode: http.statusCode, headers: headers, body: data)
     }, pace: { try await Task.sleep(for: .milliseconds(3100)) })
 
     func decode<T: Decodable>(_ type: T.Type, _ request: URLRequest, service: String) async throws -> T {
@@ -46,14 +52,54 @@ package struct StoreResearchHTTP: Sendable {
         case 500...599: code = .transportError
         default: code = .remoteStateError
         }
-        throw OpsError(code: code, message: "\(service) returned HTTP \(response.statusCode). No observation saved.",
-                       details: ["httpStatus": .int(response.statusCode)])
+        var details: [String: JSONValue] = ["httpStatus": .int(response.statusCode)]
+        var message = "\(service) returned HTTP \(response.statusCode)."
+        if let value = try? JSONDecoder().decode(JSONValue.self, from: response.body) {
+            let error = value[ads: "error"]
+            let candidates = [error[ads: "code"], error[ads: "errors"].adsArray?.first?[ads: "messageCode"] ?? .null, value[ads: "code"]]
+            if let code = candidates.compactMap(Self.symbol).first {
+                details["appleErrorCode"] = .string(code)
+                message += " Apple error \(code)."
+            }
+            if service == "Apple Ads", let issues = (error == .null ? value : error)[ads: "details"].adsArray {
+                let safe = issues.prefix(8).compactMap(Self.validationDetail)
+                if !safe.isEmpty { details["appleErrorDetails"] = .array(safe) }
+            }
+        }
+        if response.statusCode == 429 {
+            // Apple Ads sends Retry-After on 429 and RateLimit-Reset (delta seconds) on every response.
+            let seconds = response.headers["Retry-After"].flatMap { ASCClient.retryAfterSeconds(header: $0, now: now()) }
+                ?? response.headers["RateLimit-Reset"].flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }.map { max(0, $0) }
+            if let seconds {
+                details["retryAfterSeconds"] = .int(seconds)
+                message += " Retry after \(seconds)s."
+            }
+        }
+        throw OpsError(code: code, message: message + " No observation saved.", details: details)
+    }
+
+    private static func symbol(_ value: JSONValue) -> String? {
+        guard let code = value.adsString, code.wholeMatch(of: /[A-Z][A-Z0-9_.]{0,63}/) != nil else { return nil }
+        return code
+    }
+
+    // Never persist Apple's free-form messages or arbitrary info fields in a write journal.
+    private static func validationDetail(_ issue: JSONValue) -> JSONValue? {
+        guard let code = symbol(issue[ads: "code"]) else { return nil }
+        var result: AdsFields = ["code": .string(code)]
+        let fields = ["name", "status", "adGroupId", "campaignId", "creativeId", "creativeType", "destination",
+                      "bid", "bidStrategy", "dailyBudget", "matchType", "text", "startTime", "endTime", "filters", "timeRange"]
+        if let field = issue[ads: "info"][ads: "field"].adsString, fields.contains(field) {
+            result["field"] = .string(field)
+        }
+        return .object(result)
     }
 }
 
 package struct AdsInsights {
     let http: StoreResearchHTTP
     private let bearer: String
+    let identitySHA256: String
 
     package static func connect(directory: String, http: StoreResearchHTTP) async throws -> Self {
         try await connect(profile: AdsProfile.legacy(directory: directory), http: http)
@@ -89,13 +135,30 @@ package struct AdsInsights {
             throw OpsError(code: .authenticationError, message: "Invalid Apple Ads access token response.")
         }
         OpsContext.current.secretVault.registerSensitive(token.access_token)
-        return Self(http: http, bearer: token.access_token)
+        return try Self(http: http, bearer: token.access_token,
+                        identitySHA256: CanonicalJSON.sha256(of: [client, team, kid, profile.publicKeySHA256]))
     }
 
     private func request(_ url: URL) -> URLRequest {
         var request = URLRequest(url: url, timeoutInterval: 30)
         request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
         return request
+    }
+
+    func platform(_ path: String, account: Int, method: String, body: AdsFields? = nil) async throws -> JSONValue {
+        var req = request(URL(string: "https://api.ads.apple.com/v1/" + path)!)
+        req.httpMethod = method
+        req.setValue("adAccountId=\(account)", forHTTPHeaderField: "X-AP-Context")
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try CanonicalJSON.data(for: body)
+        }
+        let value = try await http.decode(JSONValue.self, req, service: "Apple Ads")
+        guard value[ads: "error"] == .null, value[ads: "result"] != .null,
+              try !CanonicalJSON.string(for: value).contains(bearer) else {
+            throw OpsError(code: .remoteStateError, message: "Unexpected Apple Ads envelope or sensitive content.")
+        }
+        return value
     }
 
     package struct ACL: Codable {
@@ -111,9 +174,12 @@ package struct AdsInsights {
         struct Response: Decodable {
             struct Result: Decodable { let acls: [ACL] }
             let result: Result
+            let error: JSONValue?
         }
         let req = request(URL(string: "https://api.ads.apple.com/v1/acls")!)
-        let rows = try await http.decode(Response.self, req, service: "Apple Ads account discovery").result.acls
+        let response = try await http.decode(Response.self, req, service: "Apple Ads account discovery")
+        guard response.error == nil else { throw OpsError(code: .authorizationError, message: "Apple Ads account discovery returned an error.") }
+        let rows = response.result.acls
         func safe(_ value: String) -> Bool {
             value.rangeOfCharacter(from: .controlCharacters) == nil && !value.contains(bearer)
         }

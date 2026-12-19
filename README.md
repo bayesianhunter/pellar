@@ -65,4 +65,13 @@ check `pellar guide --topic aso --json` and use the [first-use guide](Skills/pel
 Repeat the review after a listing change. Keep keyword signals separate from
 download attribution.
 
+## Apple Ads paid search
+
+Ask “Which purchased keywords spent the most last week, and what did people
+actually search for?” Use `pellar guide --topic ads` for
+[paid search](Skills/pellar/references/ads.md). Use read-only access for
+reports. To manage a single-storefront search results campaign, select a
+separate authorized profile. Review each proposed effect. New campaigns
+start paused. Every activation and spending increase needs fresh approval.
+
 [Command contract](docs/contract.md) · [Security](SECURITY.md) · [Apache-2.0](LICENSE) · [Notices](NOTICE)

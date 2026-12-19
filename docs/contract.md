@@ -1,6 +1,6 @@
 # Pellar Agent Contract
 
-This is Pellar's machine contract (`contractVersion` **0.68.0**). Code and tests
+This is Pellar's machine contract (`contractVersion` **0.69.0**). Code and tests
 conform to it; a machine-behavior change lands here first (see
 [Versioning](#22-versioning-capabilities-and-verification)). Engine semantics
 (`observe`/`apply` results, precondition ownership, authorization hierarchy,
@@ -103,7 +103,7 @@ requests time out after 30 seconds (`transport_error`).
   `availability-preflight`, `territories list` (18.2); `subscriptions inspect`
   (18.3); `apps …`, `app-store-versions list` / `screenshots`, `builds list` /
   `show` / `status` (a poll target), `sandbox-testers list` (18.4);
-  `feedback …` (18.5).
+  `feedback …` (18.5), `aso …` (18.6), `ads …` (18.7).
 - `tags plan` (19.3); `completion plan` (19.4); `versions plan`
   (19.5).
 - `retention-messages …` ("Retention message workflow", after 22.3).
@@ -166,9 +166,9 @@ commit.
 {
   "ok": true,
   "command": "pellar version",
-  "data": { "tool": "pellar", "version": "0.68.0", "capabilities": { "acquisitionReports": "implemented", "storeResearch": "implemented", "apiCatalog": "implemented", "apiMutations": "implemented", "apiProtectedPreparation": "implemented", "apiRead": "implemented", "apiValidation": "implemented", "testflight": "implemented", "appStore": "implemented", "assetLibrary": "implemented", "betaDescriptions": "implemented", "betaGroupManagement": "implemented", "customProductPages": "implemented", "productPageExperiments": "implemented", "productReview": "implemented", "retentionMessaging": "implemented", "performance": "implemented", "phasedReleases": "implemented", "availability": "implemented", "subscriptionMarkets": "implemented", "reports": "implemented", "subscriptionReportDiscovery": "implemented" } },
+  "data": { "tool": "pellar", "version": "0.69.0", "capabilities": { "acquisitionReports": "implemented", "storeResearch": "implemented", "appleAds": "implemented", "apiCatalog": "implemented", "apiMutations": "implemented", "apiProtectedPreparation": "implemented", "apiRead": "implemented", "apiValidation": "implemented", "testflight": "implemented", "appStore": "implemented", "assetLibrary": "implemented", "betaDescriptions": "implemented", "betaGroupManagement": "implemented", "customProductPages": "implemented", "productPageExperiments": "implemented", "productReview": "implemented", "retentionMessaging": "implemented", "performance": "implemented", "phasedReleases": "implemented", "availability": "implemented", "subscriptionMarkets": "implemented", "reports": "implemented", "subscriptionReportDiscovery": "implemented" } },
   "error": null,
-  "contractVersion": "0.68.0"
+  "contractVersion": "0.69.0"
 }
 ```
 
@@ -178,7 +178,7 @@ commit.
   "command": "pellar builds list",
   "data": null,
   "error": { "code": "rate_limited", "message": "App Store Connect rate limit hit (HTTP 429). Retry after 30s.", "details": { "httpStatus": 429, "retryAfterSeconds": 30, "path": "/v1/builds" } },
-  "contractVersion": "0.68.0"
+  "contractVersion": "0.69.0"
 }
 ```
 
@@ -3257,6 +3257,134 @@ preserving pending and insufficient states.
   `aso competition` returns the same object offline with market and
   `continuations.assess`. No difficulty or volume is computed.
 
+### 18.7 Apple Ads paid search
+
+The `appleAds` capability uses the separate Ads profile or explicit legacy
+Ads directory. `aso accounts` discovers the account. `ads inventory` returns
+account ID, currency, timezone, roles, `hasWriteRole`, app ID, country and
+placement. The unexpanded view includes app availability, storefront
+eligibility, campaigns and default creatives. An expanded campaign includes
+its ad groups, keywords and ads. This is current, nondeleted configuration.
+The expanded inventory and all plan views include `defaultAdNotice`.
+Apple can automatically supply a default ad from the App Store product
+page even when the API returns no ad records. The dashboard can label
+that default ad active under paused parents. Never infer a resource ID
+or a lack of delivery risk from an empty `ads` array.
+
+`ads inventory --creative ID` is a read-only alternative to `--campaign`.
+It verifies the account, default product page and app before looking up
+[creative review records](https://developer.apple.com/documentation/apple-ads-platform-api/find-rejection-reasons)
+by app ID. It returns `creative`, `matchingRejections` and `coverage`.
+Only records linked to the selected creative with matching or unspecified
+market, source and placement are included. The projection omits comments
+and returns record IDs, country, placement and available symbolic reason
+codes, levels and types. Missing eligibility remains unknown even when
+the creative is VALID. An empty list does not establish approval, diagnose
+an ad validation error or resolve an uncertain write.
+
+`status` is advertiser intent. `systemStatus`, limiting reasons and
+`displayStatus` come from Apple. `hasWriteRole` is true when the selected
+account's ACL contains an exact match for `Admin`, `API Account Manager`,
+`API Campaign Manager` or `Limited Access: API Read & Write`. A recognized
+role is required at both plan and apply time. It does not establish resource-level
+write access, billing readiness or consent. Reads never change roles.
+
+**Attribution.** `ads report` returns `source=apple_ads_attribution`,
+`observedAt`, `timeRange` (1–90 inclusive ORTZ days), the selected single-market
+campaign and separate spend-ordered `campaigns`, `keywords` and `searchterms`
+arrays. The campaign report filters by `id`, while the keyword and search
+term reports filter by `campaignId`. Campaign and keyword requests include
+`EMPTY_METRICS` so Apple can return inactive entities. A returned row alone
+does not establish delivery. The search term report only requests observed
+terms. An empty result object without a rows key is valid only on an initial
+page with offset, page size and total count all zero.
+These are campaign-wide historical totals, even if targeting has
+changed. A range longer than one day is requested with `DAILY`
+granularity, which Apple limits to 90 days; Pellar keeps only each row's
+`totalMetrics`, and a row without it fails the report. Rows identify the ad group, purchased keyword ID, text and match,
+observed search term text and source where available. `totalMetrics` retains
+reported counts and money including `localSpend`, `impressions`, `taps`,
+`tapInstalls`, `viewInstalls` and `totalInstalls`. The `computed` fields
+`perTap`, `perTapInstall`, `perTotalInstall` divide spend by the corresponding
+count with decimal rounding to six places. Money uses decimal strings and
+account currency. Missing rows, suppressed fields, null metrics and costs
+without a positive denominator convey no measured value. No level is added
+to another. Apple Ads attribution is independent of ASC search totals.
+
+`ads weekly-terms` returns `source=apple_ads_low_volume`, UTC weeks selected
+by Sunday within a 1–28 day range starting within 65 weeks, for the whole
+app and country across campaigns. Its `rows` retain search term, week,
+low-volume share and available metrics. Standard and weekly reports are
+separate. Both support private, exclusive output. Query pagination must
+prove a consistent offset and total count (maximum 50,000 rows per query).
+An interrupted or inconsistent report produces no saved comparison.
+An Apple Ads HTTP failure carries `httpStatus` and, when Apple names one,
+its symbolic `appleErrorCode`. HTTP 429 is `rate_limited` with
+`retryAfterSeconds` from `Retry-After`, else `RateLimit-Reset`. Pellar
+neither waits nor retries. String sets such as status reasons are sorted,
+because Apple returns them in varying order.
+
+**Single effects.** `ads plan` seals one request from the validated
+`change`, OAuth identity fingerprint, `context` snapshot, original `before`
+fields, `createdAt` and required `authority` in `draft`. `planHash` is the
+canonical SHA-256 of this draft. The plan and sibling `.jsonl` journal
+are private, exclusive files. `ads status` loads both offline. `ads cancel`
+closes only an undispatched local proposal as `cancelled`. It cannot pause
+delivery or close an unknown write. Both previews
+show proposed `after` configuration, UTC schedules, current serving evidence
+when available, daily amounts and full unchanged month equivalents.
+The monthly comparison uses 30.4 times average daily budget. Days can exceed
+the average, edits can be prorated and shorter flights affect the limit.
+
+- `create-campaign`, `create-group`, `create-keyword`, `create-creative` and
+  `create-ad` require `create_inactive`. Serving objects start PAUSED.
+  The reusable creative is the app's default product page. Campaigns use
+  PAYG, TAPS, MANUAL_CPT, a single country and search results. New groups
+  turn Search Match off. Campaigns and new groups need ordered bounded
+  UTC timestamps with milliseconds. Keywords require EXACT or BROAD and
+  an explicit bid. Text and match cannot be updated in place.
+- `budget`, `group-bid` and `keyword-bid` change exactly one monetary setting.
+  Positive decimal input has at most nine integer and two fractional digits
+  without leading zeros. This is a local representation limit. Apple may
+  impose additional limits. Increases and replacing an inherited keyword
+  bid require `increase_spend`, decreases require `decrease_spend`.
+- `enable` requires `enable_delivery` for each campaign, group, keyword or ad.
+  `pause` requires `pause_delivery`. Neither action changes a bid or budget.
+
+Management beyond pause requires an eligible app and, for existing
+campaigns, a bounded manual CPT schedule with no shared orders, known group
+bids and Search Match off. Active ads checked for a bid or budget edit
+must reference this app's default page. Enable also checks validation and
+placement eligibility of linked active creatives. A mismatch observed after
+dispatch keeps the run unknown and exposes the recorded observation in
+`lastEvent.evidence`. Check delivery immediately.
+
+**Consent and recovery.** Only `awaiting_authorization` offers an incomplete
+`authorizationTemplate`. The private grant requires its own schema,
+`planHash`, `runID`, UUID `authorizationID`, exact `authority`, direct
+`confirmationText`, `authorizedAt` and exclusive `expiresAt` (RFC 3339,
+at most 900 seconds). `ads apply` checks the selected identity, ACL and
+fresh configuration, records the intent with the grant digest and checks
+the grant again before dispatch. No remote compare-and-swap is assumed.
+A pre-dispatch abort invalidates that grant. A changed baseline requires a
+new plan. A dispatched or ambiguous write is never repeated. A failed
+dispatch or failed readback may return `interaction_required` with
+`status=unknown`. The unknown event keeps `httpStatus`, `appleErrorCode`
+and `retryAfterSeconds` when Apple answered, even when Apple refused.
+For platform errors, optional `appleErrorDetails` preserves symbolic
+codes from the first eight details and recognized field names only.
+Free-form messages and submitted values stay out of the journal.
+Always inspect the journal after interruption.
+
+`ads reconcile` reads by recorded resource ID only. A lost creation ID
+stays unknown pending owner investigation. A returned ID alone cannot
+complete a change. Only matching remote configuration after a separate
+read produces `complete` and records the ID, app, configuration and observation
+hashes, plus available status evidence. An OK envelope can still report
+`unknown`. Completion establishes configuration, without proving delivery,
+attribution or revenue. Prior ASO, ASC and release artifacts confer no
+authority and remain unchanged.
+
 ## 19. Milestones (agentTasks) and release tags
 
 ### 19.1 `agentTasks`
@@ -3713,6 +3841,7 @@ the journal or authorizes a replay from an incomplete record.
 | Storefront manifest, archive provenance sidecar, export distribution manifest, report download owner | `pellar/1.0.0` |
 | Acquisition comparison | `pellar/acquisition/1.0.0` |
 | Store observation (reads search and popularity `1.0.0`) | `pellar/store-observation/1.1.0` |
+| Apple Ads plan / grant / journal start | `pellar/ads-plan/1.0.0` / `pellar/ads-grant/1.0.0` / `pellar/ads-journal/1.0.0` |
 | Store assessment | `pellar/store-assessment/1.1.0` |
 | Export Build Upload reservation sidecar | `pellar/3.0.0` |
 | Machine-local configuration, registry descriptor | `pellar/1.0.0` |
@@ -3725,13 +3854,13 @@ the journal or authorizes a replay from an incomplete record.
 
 ### 22.2 Capabilities
 
-`data.capabilities` is one map on `pellar`, covering release and read-only
+`data.capabilities` is one map on `pellar`, covering release, advertising and
 reporting capabilities: `apiCatalog`, `apiMutations`, `apiProtectedPreparation`,
 `apiRead`, `apiValidation`, `testflight`, `appStore`, `assetLibrary`,
 `betaDescriptions`, `betaGroupManagement`, `customProductPages`,
 `productPageExperiments`, `productReview`, `retentionMessaging`,
 `performance`, `phasedReleases`, `availability`, `subscriptionMarkets`,
-`reports`, `acquisitionReports`, `storeResearch`, `subscriptionReportDiscovery`. All are currently `implemented`.
+`reports`, `acquisitionReports`, `storeResearch`, `appleAds`, `subscriptionReportDiscovery`. All are currently `implemented`.
 
 Status enum (contract-frozen): `planned` (no usable surface yet) →
 `implemented` (surface and code complete, not yet verified against production)

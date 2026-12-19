@@ -96,7 +96,7 @@ enum AdsOnboarding {
             let destination = existing ? legacy : key
             let explanation = existing ? "Save the Apple Ads identifiers and reference the existing key without moving or rewriting its files?"
                 : (canReuse ? "Reuse the existing P-256 file for this Apple Ads profile?"
-                    : "Confirm an API Read Only user is available. Create a new private P-256 key and save a pending Apple Ads profile?")
+                    : "Confirm an API Read Only user for research or a separate authorized Ads manager for campaign work. Create a new private P-256 key and save a pending Apple Ads profile?")
             if answers.isEmpty {
                 let choice = InitQuestion(id: "ads_key", prompt: explanation + " " + destination
                     + " Use Pellar 0.67.0 or newer for all clients sharing this config.", options: [action])
@@ -165,7 +165,7 @@ extension AdsOnboarding {
                 guard !rows.isEmpty else {
                     throw OpsError(code: .authorizationError, message: "No accessible Apple Ads accounts. Check invitation acceptance and group scope.")
                 }
-                report.add("apple_ads_access", .pass, "OAuth and account discovery verified. Select an account before a popularity query.",
+                report.add("apple_ads_access", .pass, "OAuth and account discovery verified. Select an account before research or campaign work. Write access remains unverified.",
                            evidence: ["accountCount": .int(rows.count)])
             }
         } catch {

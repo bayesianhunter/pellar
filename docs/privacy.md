@@ -13,6 +13,7 @@ are contacted.
 | Public store observations | Send country, watched app IDs and search terms to the iTunes Search API. Store the result order and public listing evidence locally. |
 | Store copy for keyword coverage | `aso listing` reads one version's name, subtitle and keywords from App Store Connect with GET requests and stores them in the private history. `aso competition` and `aso assess` run offline. |
 | Optional Apple Ads research | Exchange a signed client secret for an in-memory OAuth token. Read accessible accounts and send the selected account, market, genre, period and optional terms to Apple Ads. The query uses POST and cannot change campaigns. |
+| Apple Ads paid search | Read scoped Apple Ads inventory and attribution, including spend and search terms. Only `ads apply` can send a separately granted campaign, group, keyword, default creative or ad change to Apple. |
 | Optional Sentry checks | Pellar makes read-only requests to the configured Sentry region over HTTPS using the Keychain token, organization and project slugs, and the build's dSYM debug UUIDs. |
 | Optional Sentry symbol upload | If you enable symbol upload in your app's archive build phase during setup, Xcode runs `sentry-cli` during an archive. It sends the build's dSYM debug symbol files to your configured Sentry organization and project. |
 | Optional source tags and GitHub releases | Tag planning queries the configured Git remote for branch and tag references. Your agent or shell sends tags or creates a GitHub release when you authorize the proposed commands. |
@@ -32,6 +33,10 @@ Keep the private key and any legacy directory outside version control.
 `doctor --goal apple-ads`, `aso accounts` and `aso popularity` can use
 the selected Ads identity online. Purging the configuration removes profiles
 and keeps private keys and recognized legacy Ads credential directories.
+Ads inventory, reports, plans, journals and grants can include account IDs,
+provider IDs, targeting, budgets, bids, search terms and owner confirmation.
+Keep these files and captured command output private. The Ads plan binds the
+OAuth identity by hash and never stores the signing key or access token.
 Saved observations may contain account IDs, terms and public text.
 Listing observations also hold your keyword field and the copy of the chosen
 version, which may be unreleased and is not otherwise public.

@@ -4,6 +4,15 @@ Pellar has one version number, reported as `version` and as `contractVersion`
 in every JSON envelope. See [docs/contract.md](docs/contract.md) §22 for the
 versioning rules.
 
+## 0.69.0 (unreleased)
+
+- Inspect Apple Ads paid search inventory, compare keyword and search term
+  attribution and review weekly low-volume queries separately.
+- Plan one search results change at a time. New serving objects start paused.
+  Each write requires a short-lived grant and ID-based verification. Ads
+  plans, grants and journals have independent schemas. Existing ASO and
+  release files remain readable under their original rules.
+
 ## 0.68.0 (2026-12-15)
 
 - Keep the first observation of a resubmission as the source of its tag

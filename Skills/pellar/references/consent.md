@@ -4,6 +4,8 @@ How to turn a request into a confirmed, exactly scoped write. Pellar validates
 a grant's structure and text digest. Whether the prompt truthfully described
 every effect is on you, and no parser can check that.
 
+For Apple Ads follow the separate [paid search preview and grant](ads.md#confirm-each-effect). Release inputs and grants do not apply.
+
 ## Contents
 
 1. What a write intent must resolve

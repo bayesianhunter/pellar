@@ -25,6 +25,7 @@ public enum KnownValueOptions {
         "--processing-date",
         "--manifest", "--requests", "--end", "--baseline-end", "--exposure-date", "--days", "--device", "--resume",
         "--history", "--term", "--competitor", "--country", "--ad-account", "--ads-directory",
+        "--campaign", "--keyword", "--ad", "--creative", "--text", "--match", "--amount", "--currency", "--start",
         "--genre", "--month", "--week-start", "--acquisition", "--app-info", "--top",
         "--resume-policy", "--owner-approved",
         "--input",

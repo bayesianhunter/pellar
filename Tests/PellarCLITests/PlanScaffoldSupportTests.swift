@@ -767,7 +767,7 @@ struct CommandSurfaceTests {
             .map { $0.configuration.commandName ?? "\($0)" }
             .sorted()
         #expect(names == [
-            "api", "app-store-versions", "apps", "artifacts", "aso", "asset-library", "assets", "beta-descriptions", "beta-groups", "beta-review", "builds", "commands", "completion",
+            "ads", "api", "app-store-versions", "apps", "artifacts", "aso", "asset-library", "assets", "beta-descriptions", "beta-groups", "beta-review", "builds", "commands", "completion",
             "custom-product-pages", "doctor", "experiments", "feedback", "guide", "init", "phased-releases", "plan",
             "ppo-promotions", "product-pages", "product-review", "profiles", "projects", "release", "release-records", "reports", "retention-messages", "run", "sandbox-testers", "settings", "skill", "subscriptions", "tags", "territories", "uninstall", "version", "versions",
         ])

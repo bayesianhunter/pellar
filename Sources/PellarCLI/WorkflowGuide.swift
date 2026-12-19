@@ -1,5 +1,6 @@
 import ArgumentParser
 import PellarCore
+import PellarExecution
 
 public enum GuideTopic: String, CaseIterable, ExpressibleByArgument, Sendable {
     case overview, setup, credentials, testflight
@@ -18,7 +19,7 @@ public enum GuideTopic: String, CaseIterable, ExpressibleByArgument, Sendable {
     case phasedReleases = "phased-releases"
     case api
     case milestones
-    case aso
+    case aso, ads
 
     static func available(for tool: String) -> [GuideTopic] {
         allCases
@@ -56,6 +57,31 @@ enum WorkflowGuide {
 
     static func content(_ topic: GuideTopic, tool: String) -> Topic {
         switch topic {
+        case .ads:
+            return .init(
+                purpose: "Review Apple Ads attribution and manage single-storefront App Store search results campaigns with manual CPT bids.",
+                reads: [
+                    .init(path: "profiles list", reason: "Resolve the dedicated Apple Ads profile."),
+                    .init(path: "doctor", reason: "Verify OAuth and ACL discovery using the apple-ads goal."),
+                    .init(path: "aso accounts", reason: "Select the exact account and check roles."),
+                    .init(path: "ads inventory", reason: "Check currency, time zone, eligibility and IDs. Use --campaign for the delivery tree or --creative for matching default page review records."),
+                    .init(path: "ads report", reason: "Compare spend, taps and attributed installs by purchased keyword and matched search term."),
+                    .init(path: "ads weekly-terms", reason: "Inspect low-volume terms separately across campaigns in a storefront."),
+                    .init(path: "ads status", reason: "Inspect the local preview and run state. No remote request.")
+                ],
+                steps: [
+                    "Read Skills/pellar/references/ads.md. Use init --goal apple-ads if needed. Keep research read-only. Select one ad account, app and country. Check active delivery, eligibility, budget, ad groups, creatives and existing keywords before proposing changes.",
+                    "Use ads report over comparable ORTZ periods. Rank keyword spend, distinguish tap and total installs and check sample size, lag and search intent. Compare tap CPI with an owner target. Keep suppressed terms unknown. Use ads weekly-terms for independent UTC week discovery.",
+                    "For a new search campaign use ads plan for create-campaign (name, amount and bounded UTC start/end), create-group (campaign, name, default bid amount and schedule), then create-keyword (campaign, group, text, EXACT or BROAD match and bid amount). Complete each separately and use its verified ID.",
+                    AdsAccount.defaultAdNotice + " Only plan create-creative (account-wide default product page) or create-ad (campaign, group, creative ID and name) for an explicitly requested and supported association. Check the dashboard and reuse verified creatives.",
+                    "Use budget with campaign, group-bid with campaign and group, or keyword-bid with campaign, group and keyword. Give one amount and the account currency. For pause or enable select exactly one target with all parent IDs. For a new campaign enable children individually while the campaign remains paused. Confirm the entire active tree before enabling the campaign last.",
+                    "Show the ads plan output and record the owner's direct reply in one short-lived grant. Use ads apply once or retire an unused proposal locally with ads cancel. Read ads status after interruption and ads reconcile for an unknown ID-bound result. Check system status, then compare reports against the saved baseline."
+                ],
+                boundaries: [
+                    "Daily budget is an average. A day may exceed it. A full unchanged month uses 30.4 days. A CPT bid limits price per tap. Neither is an experiment-wide stop.",
+                    "Every enable, resume and spending increase requires its own explicit consent. Never replay an intent or infer a missing creation ID from a name. Configured ENABLED does not prove serving.",
+                    "No CPP binding, automated bidding, negative keywords, deletions, billing changes or revenue attribution. Match type is immutable. Use an independent pause and new paused keyword."
+                ])
         case .aso:
             return .init(
                 purpose: "Research keywords and storefront opportunities, agree on concrete proposals, execute exact authorized changes and evaluate available acquisition evidence.",

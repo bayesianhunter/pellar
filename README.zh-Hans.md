@@ -51,7 +51,7 @@ pellar release --project "$PROJECT_ID" --checkout "$APP_CHECKOUT" \
 - **复盘下载**复用 App Store Connect 分析报告。数据缺哪几天，Agent 会告诉你。
 - **对照关键词与商店文案**：读取指定版本的名称、副标题和关键词，结合已保存的热度，
   列出未覆盖、未查询和重复的词，以及每个抽样词前几名结果的公开事实。不计算难度分。
-- **查关键词相对热度**才需要 Apple Ads。首次安装时可配，也能随时对 Agent 说
+- **查关键词相对热度**需要 Apple Ads。首次安装时可配，也能随时对 Agent 说
   「帮我补上 Apple Ads 只读查询，保留现有发版配置」。Agent 用
   `pellar init --goal apple-ads` 检查并引导接入。管理员在
   `Account Settings → User Management` 指定 `API Read Only` 用户。
@@ -60,5 +60,12 @@ pellar release --project "$PROJECT_ID" --checkout "$APP_CHECKOUT" \
   Pellar 将标识存入对应账号。无需编辑文件或发送密钥，Agent 接着验权、试查。
 
 改完商店页后，可以用相同口径再复盘一次。关键词热度不能证明某个词带来了多少下载。
+
+## Apple Ads 搜索广告
+
+可以问「上周哪些购买词花费最高？用户实际搜了什么？」用
+`pellar guide --topic ads` 查看[投放与复盘流程](Skills/pellar/references/ads.md)。
+查报表可用只读身份。管理单市场搜索结果广告时，另选有写权限的身份，
+逐项预览并确认。新建时保持暂停，每次启用或增支都需单独授权。
 
 [命令约定](docs/contract.md) · [安全](SECURITY.md) · [Apache-2.0](LICENSE) · [声明](NOTICE)
