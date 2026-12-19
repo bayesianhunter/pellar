@@ -4,7 +4,7 @@ Pellar has one version number, reported as `version` and as `contractVersion`
 in every JSON envelope. See [docs/contract.md](docs/contract.md) §22 for the
 versioning rules.
 
-## 0.69.0 (unreleased)
+## 0.69.0 (2026-12-19)
 
 - Inspect Apple Ads paid search inventory, compare keyword and search term
   attribution and review weekly low-volume queries separately.
