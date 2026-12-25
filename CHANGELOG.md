@@ -4,6 +4,28 @@ Pellar has one version number, reported as `version` and as `contractVersion`
 in every JSON envelope. See [docs/contract.md](docs/contract.md) §22 for the
 versioning rules.
 
+## 0.70.0 (2026-12-25)
+
+- Explore storefronts and categories without an owned app. Capture public
+  charts, searches, competitor histories, purchase labels and reviews.
+- Combine saved evidence or optional Apple Ads Insights with transparent
+  category and query screens, trend checks and cross-market comparisons.
+  Each query counts its newcomers and can list more than the first five results.
+  Market snapshots have an independent schema.
+- List products worth a closer look in one country with `market leads`: new
+  products that took off, earners with low ratings, no updates or no local
+  language, steady earners, and changes since an earlier snapshot. Compare with
+  other countries to tell local leads from worldwide launches. Top-grossing
+  charts cover free apps that earn through in-app purchases.
+- Find gaps between countries with `market cross` and `market gaps`. Products
+  charted in one storefront are looked up by ID in the others, in both
+  directions and without a term or app ID.
+- Local languages follow Apple's table for each storefront. Where Apple shows
+  English first, store text is also read in the local language, and English
+  alone is not a finding unless most charted products there add another one.
+- Market runs save their progress, wait out short rate limits and continue
+  after an interruption with `--reuse`.
+
 ## 0.69.0 (2026-12-19)
 
 - Inspect Apple Ads paid search inventory, compare keyword and search term

@@ -137,7 +137,7 @@ struct StoreResearchTests {
         #expect(StorePopularityCommand.helpMessage().contains("HEALTH_FITNESS"))
     }
 
-    private func signIn(acl: Int = 22, country: String = "AA", month: String = "2024-02", empty: Bool = false, term: String = "running",
+    private func signIn(acl: Int = 22, country: String = "AA", requested: String = "AA", month: String = "2024-02", empty: Bool = false, term: String = "running",
                         name: String = "Test", pageSize: Int = 50, offset: Int = 0,
                         identifiers: String = "clientId SEARCHADS.test-client\nteamId SEARCHADS.test-team\nkeyId test-key\n") throws -> StoreResearchHTTP {
         let key = P256.Signing.PrivateKey()
@@ -148,11 +148,11 @@ struct StoreResearchTests {
             + key.publicKey.x963Representation
         let pem = "-----BEGIN EC PRIVATE KEY-----\n" + sec1.base64EncodedString(options: [.lineLength64Characters, .endLineWithLineFeed]) + "\n-----END EC PRIVATE KEY-----\n"
         try SecureLocalFile.writePrivate(Data(pem.utf8), to: root.appendingPathComponent("private-key.pem").path)
-        return adsHTTP(verification: key.publicKey, acl: acl, country: country, month: month,
+        return adsHTTP(verification: key.publicKey, acl: acl, country: country, requested: requested, month: month,
             empty: empty, term: term, name: name, pageSize: pageSize, offset: offset)
     }
 
-    private func adsHTTP(verification: P256.Signing.PublicKey, acl: Int = 22, country: String = "AA",
+    private func adsHTTP(verification: P256.Signing.PublicKey, acl: Int = 22, country: String = "AA", requested: String = "AA",
                          month: String = "2024-02", empty: Bool = false, term: String = "running",
                          name: String = "Test", pageSize: Int = 50, offset: Int = 0) -> StoreResearchHTTP {
         return StoreResearchHTTP(fetch: { req in
@@ -183,7 +183,7 @@ struct StoreResearchTests {
             #expect(req.value(forHTTPHeaderField: "X-AP-Context") == "adAccountId=22")
             let body = try CanonicalJSON.value(from: #require(req.httpBody))
             #expect(body["timeRange"]["start"] == "2024-02-01" && body["timeRange"]["end"] == "2024-02-29")
-            #expect(body["filters"][0]["value"] == "AA" && body["filters"][1]["value"] == "SPORTS")
+            #expect(.string(requested) == body["filters"][0]["value"] && body["filters"][1]["value"] == "SPORTS")
             let row = empty ? "" : #"{"countryOrRegion":"\#(country)","genre":"SPORTS","month":"\#(month)","rankInGenre":7,"searchTerm":"\#(term)","searchPopularity1to100":66}"#
             return response(#"{"result":{"rows":[\#(row)]},"pagination":{"offset":\#(offset),"pageSize":\#(pageSize)}}"#)
         })
@@ -596,5 +596,95 @@ struct StoreResearchTests {
         #expect(noRows["status"] == "empty")
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: root.appendingPathComponent("private-key.pem").path)
         _ = try await runStore(query, exit: 78)
+    }
+}
+
+extension StoreResearchTests {
+    @Test("market demand without an app uses only the selected Ads identity and scoped period")
+    func marketPopularity() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = root.appendingPathComponent("market.json").path
+        let args = ["market", "scan", "--country", "nz", "--genre", "SPORTS", "--period", "2024-02",
+                    "--ad-account", "22", "--skip-charts", "--depth", "0", "--output", path] + ads
+        let result = try await machine(args, http: signIn(country: "NZ", requested: "NZ", pageSize: 100))
+        #expect(result["status"] == "captured")
+        let report = try await machine(["market", "report", "--snapshot", path, "--all-terms"])
+        let term = report["markets"][0]["terms"][0]
+        #expect(term["trend"]["popularity"] == 66 && term["screen"] == "not_sampled")
+        #expect(term["demandSource"] == "ads" && term["trend"]["rankInGenre"] == 7)
+        let second = args.map { $0 == path ? path + ".second" : $0 }
+        let wrong = try await machine(second, http: signIn(country: "IE", requested: "NZ", pageSize: 100))
+        #expect(wrong["status"] == "empty" && wrong["failures"][0]["reason"] == "remote_state_error")
+    }
+}
+
+extension StoreResearchTests {
+    @Test("market pagination validates offsets and never treats a repeated page as fresh demand")
+    func marketPages() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = root.appendingPathComponent("paged.json").path
+        let auth = try signIn()
+        let http = StoreResearchHTTP(fetch: { request in
+            guard request.url?.path.hasSuffix("/search-term-popularity/query") == true else {
+                return try await auth.fetch(request)
+            }
+            let body = try CanonicalJSON.value(from: #require(request.httpBody))
+            let offset = try #require(body["pagination"]["offset"].adsInt)
+            #expect(offset == 0 || offset == 100)
+            let rows = (1...100).map { i in
+                #"{"countryOrRegion":"NZ","genre":"SPORTS","month":"2024-02","rankInGenre":\#(i),"searchTerm":"sample \#(i)","searchPopularity1to100":64}"#
+            }.joined(separator: ",")
+            return response(#"{"result":{"rows":[\#(rows)]},"pagination":{"offset":\#(offset),"pageSize":100}}"#)
+        })
+        let result = try await machine(["market", "scan", "--country", "NZ", "--genre", "SPORTS", "--period", "2024-02",
+                                        "--pages", "3", "--ad-account", "22", "--skip-charts", "--depth", "0",
+                                        "--output", path] + ads, http: http)
+        #expect(result["status"] == "partial" && result["records"] == 1)
+        #expect(result["failures"][0]["page"] == 2)
+    }
+
+    @Test("an Apple Ads rate limit is not waited out and defers public reads too")
+    func marketAdsRateLimit() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = root.appendingPathComponent("limited.json").path
+        let auth = try signIn(), calls = OutputLines()
+        let http = StoreResearchHTTP(fetch: { request in
+            if request.url?.path == "/search" { calls.append("search") }
+            guard request.url?.path.hasSuffix("/search-term-popularity/query") == true else { return try await auth.fetch(request) }
+            calls.append("ads")
+            return .init(statusCode: 429, headers: ["Retry-After": "5"])
+        }, wait: { _ in calls.append("wait") })
+        let result = try await machine(["market", "scan", "--country", "NZ", "--genre", "SPORTS", "--period", "2024-01", "--period", "2024-02",
+                                        "--term", "trail", "--ad-account", "22", "--skip-charts", "--depth", "0", "--output", path] + ads, http: http)
+        #expect(calls.lines == ["ads"] && result["records"] == 0)
+        #expect(result["failures"][0]["retryAfterSeconds"] == 5)
+        #expect(result["failures"].adsArray?.map { $0["reason"] } == ["rate_limited", "rate_limited", "rate_limited"])
+    }
+
+    @Test("market pages continue at the next offset, stop at a short page and read the account list once")
+    func marketPagesContinue() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = root.appendingPathComponent("continued.json").path
+        let auth = try signIn(), calls = OutputLines()
+        let http = StoreResearchHTTP(fetch: { request in
+            guard request.url?.path.hasSuffix("/search-term-popularity/query") == true else {
+                if request.url?.path.hasSuffix("/acls") == true { calls.append("acls") }
+                return try await auth.fetch(request)
+            }
+            let body = try CanonicalJSON.value(from: #require(request.httpBody))
+            let offset = try #require(body["pagination"]["offset"].adsInt)
+            calls.append("\(offset)")
+            let count = offset == 0 ? 100 : 30
+            let rows = (1...count).map { i in
+                #"{"countryOrRegion":"NZ","genre":"SPORTS","month":"2024-02","rankInGenre":\#(offset + i),"searchTerm":"sample \#(offset + i)","searchPopularity1to100":64}"#
+            }.joined(separator: ",")
+            return response(#"{"result":{"rows":[\#(rows)]},"pagination":{"offset":\#(offset),"pageSize":\#(count)}}"#)
+        })
+        let result = try await machine(["market", "scan", "--country", "NZ", "--genre", "SPORTS", "--period", "2024-02",
+                                        "--pages", "5", "--ad-account", "22", "--skip-charts", "--depth", "0",
+                                        "--output", path] + ads, http: http)
+        #expect(result["status"] == "captured" && result["records"] == 2 && calls.lines == ["acls", "0", "100"])
+        let report = try await machine(["market", "report", "--snapshot", path, "--all-terms"])
+        #expect(report["markets"][0]["terms"].adsArray?.count == 130)
     }
 }

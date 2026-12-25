@@ -768,7 +768,7 @@ struct CommandSurfaceTests {
             .sorted()
         #expect(names == [
             "ads", "api", "app-store-versions", "apps", "artifacts", "aso", "asset-library", "assets", "beta-descriptions", "beta-groups", "beta-review", "builds", "commands", "completion",
-            "custom-product-pages", "doctor", "experiments", "feedback", "guide", "init", "phased-releases", "plan",
+            "custom-product-pages", "doctor", "experiments", "feedback", "guide", "init", "market", "phased-releases", "plan",
             "ppo-promotions", "product-pages", "product-review", "profiles", "projects", "release", "release-records", "reports", "retention-messages", "run", "sandbox-testers", "settings", "skill", "subscriptions", "tags", "territories", "uninstall", "version", "versions",
         ])
     }

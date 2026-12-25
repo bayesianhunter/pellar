@@ -1,6 +1,6 @@
 # Pellar Agent Contract
 
-This is Pellar's machine contract (`contractVersion` **0.69.0**). Code and tests
+This is Pellar's machine contract (`contractVersion` **0.70.0**). Code and tests
 conform to it; a machine-behavior change lands here first (see
 [Versioning](#22-versioning-capabilities-and-verification)). Engine semantics
 (`observe`/`apply` results, precondition ownership, authorization hierarchy,
@@ -103,7 +103,7 @@ requests time out after 30 seconds (`transport_error`).
   `availability-preflight`, `territories list` (18.2); `subscriptions inspect`
   (18.3); `apps …`, `app-store-versions list` / `screenshots`, `builds list` /
   `show` / `status` (a poll target), `sandbox-testers list` (18.4);
-  `feedback …` (18.5), `aso …` (18.6), `ads …` (18.7).
+  `feedback …` (18.5), `aso …` (18.6), `ads …` (18.7), `market …` (18.8).
 - `tags plan` (19.3); `completion plan` (19.4); `versions plan`
   (19.5).
 - `retention-messages …` ("Retention message workflow", after 22.3).
@@ -166,9 +166,9 @@ commit.
 {
   "ok": true,
   "command": "pellar version",
-  "data": { "tool": "pellar", "version": "0.69.0", "capabilities": { "acquisitionReports": "implemented", "storeResearch": "implemented", "appleAds": "implemented", "apiCatalog": "implemented", "apiMutations": "implemented", "apiProtectedPreparation": "implemented", "apiRead": "implemented", "apiValidation": "implemented", "testflight": "implemented", "appStore": "implemented", "assetLibrary": "implemented", "betaDescriptions": "implemented", "betaGroupManagement": "implemented", "customProductPages": "implemented", "productPageExperiments": "implemented", "productReview": "implemented", "retentionMessaging": "implemented", "performance": "implemented", "phasedReleases": "implemented", "availability": "implemented", "subscriptionMarkets": "implemented", "reports": "implemented", "subscriptionReportDiscovery": "implemented" } },
+  "data": { "tool": "pellar", "version": "0.70.0", "capabilities": { "acquisitionReports": "implemented", "storeResearch": "implemented", "marketDiscovery": "implemented", "appleAds": "implemented", "apiCatalog": "implemented", "apiMutations": "implemented", "apiProtectedPreparation": "implemented", "apiRead": "implemented", "apiValidation": "implemented", "testflight": "implemented", "appStore": "implemented", "assetLibrary": "implemented", "betaDescriptions": "implemented", "betaGroupManagement": "implemented", "customProductPages": "implemented", "productPageExperiments": "implemented", "productReview": "implemented", "retentionMessaging": "implemented", "performance": "implemented", "phasedReleases": "implemented", "availability": "implemented", "subscriptionMarkets": "implemented", "reports": "implemented", "subscriptionReportDiscovery": "implemented" } },
   "error": null,
-  "contractVersion": "0.69.0"
+  "contractVersion": "0.70.0"
 }
 ```
 
@@ -178,7 +178,7 @@ commit.
   "command": "pellar builds list",
   "data": null,
   "error": { "code": "rate_limited", "message": "App Store Connect rate limit hit (HTTP 429). Retry after 30s.", "details": { "httpStatus": 429, "retryAfterSeconds": 30, "path": "/v1/builds" } },
-  "contractVersion": "0.69.0"
+  "contractVersion": "0.70.0"
 }
 ```
 
@@ -3385,6 +3385,173 @@ hashes, plus available status evidence. An OK envelope can still report
 attribution or revenue. Prior ASO, ASC and release artifacts confer no
 authority and remain unchanged.
 
+### 18.8 Market intelligence and product discovery
+
+`guide --topic market` links the [discovery workflow](../Skills/pellar/references/discovery.md).
+`market scan` and `market research` make read-only requests. Public requests
+have no credentials. Only `--ad-account` with explicit periods uses the
+existing Ads identity and ACL. No owned app is required. Public search uses
+software samples of 5–200 rows. Free charts request 100 per chart. Ads pages
+contain up to 100 terms each. Review pages stop at the requested bound or
+end of feed. Developer lookup requests up to 50 software entries. The live
+transport rejects redirects and paces public reads. When a public read gets
+HTTP 429 with a `Retry-After` of up to 60 seconds, the run saves its progress,
+announces the pause on stderr, waits that long and tries the request once more.
+A run waits up to ten minutes in all. A longer or missing delay, a second 429 for the same
+request and any 429 from Apple Ads defer all outstanding work. Missing fields,
+omitted feeds and incomplete pages remain unknown.
+
+`market replay` imports an offline manifest (up to 500 files, 8 MiB each,
+256 MiB total). Each capture writes a new private `pellar/market/1` snapshot
+(up to 128 MiB) with country, recipe, source records, timestamps and failures.
+Where Apple shows English by default and supports another local language, live
+searches ask for local titles, except in English-speaking regions. The
+language changes neither the results nor their order. A failed request that Apple
+redirected names the target in `redirect`. A successful command means the file was saved. Inspect `status` (captured,
+partial or empty), `failures` and `unavailable`. For partial live runs use
+`--reuse` with identical settings and a new destination. Live runs also save
+progress to `--output` after every ten successful requests and before each
+rate limit pause. If the process
+stops early that file remains, with a `checkpoint` failure whose reason is
+`unfinished`. A file of a run that is still going looks the same. Pass it to `--reuse` to continue. `market cross` counts those
+ten requests per country and saves every country each time. With `--reuse`, the
+file of an unfinished run also holds the earlier answers it has not reached yet. A short run can still stop without a file. A missing or
+unreadable snapshot or manifest, a snapshot that is not 0600 and an unsupported
+snapshot schema are `configuration_error`. The message tells a missing snapshot from an unreadable one. A malformed snapshot is `integrity_error`.
+Replay rejects a search file whose store links name another country. It keeps the first copy
+of a review per app. A file with only known reviews fails as
+`duplicate_reviews`. Weekly and monthly periods from one source need separate
+snapshots. Later files of the other length fail as `mixed_period_lengths`
+and `market report` rejects a mixed snapshot with `usage_error`. Public response
+bodies are normalized. Reviewer identities and OAuth secrets are excluded.
+Keep these files private, including account IDs, terms and raw review text.
+
+`market report` reads snapshots offline. It emits `markets`, `pairedSupply`,
+`criteria` and `limits`. Each market has source summaries, categories, terms,
+top-five overlap by app ID and optional full `--evidence`. Category totals
+count distinct sampled queries within a genre. A query with several demand
+sources keeps one term row per source and counts once. Order by matches,
+supply leads, evaluable rows, demand coverage, chart size and genre. The
+denominators are selected samples. For a duplicate query use the latest
+search and list the duplicate. For a chart sampled twice use the latest sample. Capture times compare as instants and capture
+days in UTC. The newest period per source determines
+current popularity. Conflicting scores suppress the full screen. Annual
+range, peak weeks and median require 52 consecutive weeks. Four-week change
+requires both endpoints. No interpolation. Across countries `--pair` aligns
+user-selected queries for inspection with no pooled score.
+`sameDayLimitAndAdequate` also requires the same `media` search filter.
+Replayed `search` files carry no `media` filter, so a pair with a live scan
+stays false.
+
+`market cross` samples 1–5 storefronts without a term or an app ID. It reads up
+to 100 free, paid and top-grossing positions per chart in each country. All
+categories except `CATALOGS`, whose feeds are empty, are included by default. It then
+looks every product up to `--top` up by ID in all of them, up to 100 IDs per
+request. IDs missing from an answer are asked for once more. It writes one
+market snapshot per country (`JP.json`) into `--output-directory`. The
+storefronts share one request pace and one rate limit. `--reuse` takes the
+directory of an earlier run with the same settings, keeps its answers and
+sends the rest. Lookup records list the requested `ids` and drop screenshots,
+device lists and long texts. Where Apple shows English by default and supports
+another local language, a last pass (`localMatch`), again except in
+English-speaking regions, asks for the title and
+description of every returned product in that language. `localName` is the title
+Apple returned then, when it differs. A country code
+outside Apple's table is a `usage_error`. `market report` ignores these lookups and the paid
+and top-grossing charts.
+
+`market leads` lists products in one country that merit a closer look. It reads
+up to 20 `cross` and `scan` snapshots of that country offline and draws no
+conclusion. `leads` holds one group per kind with the number `matching` and up
+to `--rows` products. `fast_start` is a recent release with votes, next to the
+median votes of other new products in the same genre and searches. Its cautions
+are `low_rating`, `not_charted_here` (only looked up because another country
+charts it) and `older_app_id` (the ID precedes long-released products). `earning_low_rating`, `earning_stale` and `earning_not_localized`
+need a place on a paid or top-grossing chart. They mark a low rating, no
+recent update, and no local language declared or detected in the store text or a
+text in the wrong Chinese script.
+`local_listing_unchecked` warns that the local store text was not read.
+`earning_steady` lists the others there with enough votes and none of these
+weaknesses, with `languages_unknown` or `update_unknown` when one could not be checked. `seller_has_newer_app` warns that the developer may have moved on. With an
+earlier `--baseline`, `recent_low_ratings` marks products whose new votes
+average well below their earlier rating, and `rank_rise` those that climbed or
+entered the same chart. A group without its evidence has `checked: false` and
+names it in `missing`: `finished_snapshot` (every group of an unfinished run), `listings`, `paid_or_grossing_chart`, `language`,
+`baseline`, `chart_in_baseline`, `longer_chart` (the earlier charts are shorter
+than `--min-rise`), `listings_in_baseline` or `products_in_scope`
+(all sampled products are games or outside `--genre`). With `--genre` only
+evidence in that category counts. A product known only from searches belongs to
+its store genres. Its zero is not a finding. A product can appear in several groups, named in `alsoIn`. Games are left out
+unless `--games` or `--genre GAMES` is given. `because` carries the measured values and
+`criteria` echoes every threshold and the order of each group. `coverage`
+counts the charts, searches and listings behind the result, the listings that
+reach `minRatings` and the charted products below the looked-up ranks.
+`coverage.earning` counts the listings on paid and top-grossing charts, those with
+`minRatings` votes and those rated below `maxRating`. `--compare` takes snapshots
+of other countries. Each lead then shows its chart, rank, votes and rating there
+in `elsewhere`, products charted in fewer of those countries come first, and
+`compared` counts the charts both snapshots sampled.
+
+`market gaps` reads those snapshots offline and compares every ordered pair.
+`from` is where a product is charted and `to` is where a gap is sought.
+`directions` hold `statuses`, `categories`, the number `matching` and up to
+`--rows` products. A product's status is `returned`, `not_returned` (two
+completed lookups without it), `unconfirmed` (one), `query_failed` or
+`not_queried`. The last three are never gaps. Kinds are `not_returned`,
+`no_local_language` (declared languages exclude the target's, insufficient
+when the description there is already in one),
+`listing_not_localized` (declared, but the description there is detected as
+another language, and Apple gave no local text when asked for one, it matches the
+one at home, or it is in the wrong Chinese script) and `low_local_rating` (a local
+language is declared, ignored on too few votes when another kind matches).
+Descriptions are compared on their first 600 characters. A returned product
+without declared languages, or whose local store text was not read, is `unknown`
+unless a kind matches. A product screens as `gap` when a kind matches and
+its rating and votes at home meet the thresholds. With thinner evidence it is
+`insufficient`, listed on `--include-insufficient`. Each product carries both
+storefronts' metrics, chart positions, product and lookup links, capture
+times, the matched conditions, cautions and weak local peers. Those share a
+chart and store genres and are evidence only. `criteria`
+echoes every threshold. `--app` shows full evidence for any charted product and
+lists other IDs in `notCharted`.
+Local languages are Apple's languages for the storefront and the most likely
+one for the region, without English unless Apple supports no other. In
+English-speaking regions, such as US, CA and SG, only English counts. Where
+Apple shows English first, English counts as well unless at least half of 20 or
+more charted products declare another local language. `languageSource` then is
+`storefront_or_english` instead of `storefront`, and `localLanguageDeclared`
+carries the counts. `--language` replaces the set (`option`). A country outside
+Apple's table can have none (`unknown`). Categories order by gaps, evaluated products and
+name. They count each product once per category. Statuses and kinds are
+evidence for research, not proof of publication, usable localization or
+demand.
+
+A supply lead needs five results with known vote counts, at least three
+sufficiently rated, no unclassified high-vote incumbent, at most one strong
+app (4.2+ and 1,000+ votes) and at least two low-rated apps (positive rating
+below 4, at least 50 votes). A candidate also needs relative demand of 55+
+by default. `--rows` lists more results per query without changing a score.
+`supply.games` counts confirmed games in the first five results. Genre IDs
+take precedence (6014 for games). Without IDs, a primary name of `Games`
+confirms a game. Other results without IDs count toward
+`supply.gameGenreUnknown` because secondary genres are missing. A confirmed
+game outside a games query adds the `games_in_top_five` caution.
+`newcomers` counts all returned products released within 365 days and
+`newcomersWithFewRatings` those of them known to be below `--min-ratings` votes.
+Both are absent when no release date is known. In
+`market leads`, `newcomers` are products released within `--new-days`.
+The value must be positive and leave room for the additional 365 days used
+to identify established products.
+`--strong-ratings` replaces the 1,000 votes for small storefronts.
+Filters are echoed. The broader sensitivity count uses 4+ and half those votes. Order by screen, supply lead, higher popularity, fewer strong
+apps, more low-rated apps, then term, genre and source. Seller HHI sums
+squared shares of the top five positions when every seller is known.
+Recent launches are at most 180 days old. Stale versions are at least 730
+days old. Growth flags require comparable older searches and at least five
+points of popularity growth without an increase in strong apps. These are
+screening heuristics. Chart rank, term rank and search API position have
+different meanings and provide no install or revenue estimates.
+
 ## 19. Milestones (agentTasks) and release tags
 
 ### 19.1 `agentTasks`
@@ -3843,6 +4010,7 @@ the journal or authorizes a replay from an incomplete record.
 | Store observation (reads search and popularity `1.0.0`) | `pellar/store-observation/1.1.0` |
 | Apple Ads plan / grant / journal start | `pellar/ads-plan/1.0.0` / `pellar/ads-grant/1.0.0` / `pellar/ads-journal/1.0.0` |
 | Store assessment | `pellar/store-assessment/1.1.0` |
+| Market snapshot | `pellar/market/1` |
 | Export Build Upload reservation sidecar | `pellar/3.0.0` |
 | Machine-local configuration, registry descriptor | `pellar/1.0.0` |
 | Asset Library plan / authorization / journal start | `pellar/1.0.0` |
@@ -3860,7 +4028,8 @@ reporting capabilities: `apiCatalog`, `apiMutations`, `apiProtectedPreparation`,
 `betaDescriptions`, `betaGroupManagement`, `customProductPages`,
 `productPageExperiments`, `productReview`, `retentionMessaging`,
 `performance`, `phasedReleases`, `availability`, `subscriptionMarkets`,
-`reports`, `acquisitionReports`, `storeResearch`, `appleAds`, `subscriptionReportDiscovery`. All are currently `implemented`.
+`reports`, `acquisitionReports`, `storeResearch`, `marketDiscovery`, `appleAds`,
+`subscriptionReportDiscovery`. All are currently `implemented`.
 
 Status enum (contract-frozen): `planned` (no usable surface yet) →
 `implemented` (surface and code complete, not yet verified against production)

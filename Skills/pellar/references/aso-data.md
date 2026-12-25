@@ -85,6 +85,17 @@ block, a private key or a token to chat. Use `pellar profiles list` to
 find an existing Apple Ads label. With several, resolve the exact profile
 before proceeding. Keep the same profile across all reads.
 
+When the owner asked for research with an existing connection or agreed to
+it, check access before setup. A saved profile or key alone is not consent. Run
+`pellar aso accounts --profile LABEL --json`. If no Ads profile is registered,
+a legacy connection the owner names can still work. Use
+`pellar aso accounts --ads-directory DIR --json` with its
+known directory (the legacy default is `~/.config/pellar/apple-ads`). Use the
+same option instead of `--profile` on subsequent reads. Let Pellar read the
+credentials. Never inspect key contents, change configuration, or start
+enrollment as part of a market scan. Resolve ambiguous identities first.
+Continue below only for requested setup.
+
 1. **Choose the key**. Run `pellar init --goal apple-ads` with JSON and
    non-interactive mode. `pellar aso setup` resumes that same flow. Follow
    `data.setup.nextAction` or `error.details.setup.nextAction`. For an

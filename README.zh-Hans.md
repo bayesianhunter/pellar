@@ -39,6 +39,17 @@ pellar release --project "$PROJECT_ID" --checkout "$APP_CHECKOUT" \
 用 `pellar guide --json` 查工作流，`pellar commands --path release --json` 查
 发版参数，`pellar api summary --json` 查 App Store Connect API 覆盖。
 
+## 从市场寻找产品机会
+
+可以直接问「哪些小工具用户不满意却还在赚钱？」「哪些产品在一个国家已被验证，在另一个国家还没有？」
+还没有想法时，也可以只问「有什么值得细看？」告诉 Agent 你能接触哪些用户、能支持哪些语言。
+它应当说明为什么选择这个市场，并列出每条线索的依据和反面证据。拆解哪一条由你决定。
+
+公开榜单、搜索样本和竞品调研无需登录。从 `pellar guide --topic market --json`
+和[产品发现流程](Skills/pellar/references/discovery.md)开始。没有留存的搜索热度数据，
+也没有同意用自己的 Apple Ads 账号做只读调研时，搜索需求保持未知。
+跨市场比较每次最多支持五个国家或地区。
+
 ## 让 Agent 帮你做 ASO
 
 可以直接问「上个月首次下载的变化主要来自哪些市场和来源？建议我先改一处，告诉我怎么验证。」

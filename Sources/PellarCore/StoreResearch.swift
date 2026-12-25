@@ -142,7 +142,7 @@ package struct PopularityQuery: Codable, Equatable, Sendable {
         } else { throw invalid }
     }
 
-    package func body(country: String) -> JSONValue {
+    package func body(country: String, offset: Int = 0) -> JSONValue {
         var filters: [JSONValue] = [
             ["field": "countryOrRegion", "operator": "EQUALS", "value": .string(country)],
             ["field": "genre", "operator": "EQUALS", "value": .string(genre)]
@@ -154,7 +154,7 @@ package struct PopularityQuery: Codable, Equatable, Sendable {
             "filters": .array(filters), "fields": ["rankInGenre", "searchPopularityInGenre", "searchPopularity1to100", "searchPopularity1to5"],
             "timeRange": ["start": .string(start), "end": .string(end), "granularity": month == nil ? "WEEKLY_SUN_SAT" : "MONTHLY"],
             "sorting": [["field": "rankInGenre", "order": "ASC"]],
-            "pagination": ["offset": 0, "pageSize": .int(limit)]
+            "pagination": ["offset": .int(offset), "pageSize": .int(limit)]
         ]
     }
 }
@@ -182,12 +182,14 @@ package struct PopularitySample: Codable, Sendable {
         self.accountID = accountID
     }
 
-    func valid(for market: StoreMarket) -> Bool {
+    func valid(for market: StoreMarket) -> Bool { valid(country: market.country) }
+
+    package func valid(country: String) -> Bool {
         guard accountID > 0, rows.count <= query.limit, Set(rows.map(\.searchTerm)).count == rows.count,
               (try? PopularityQuery(genre: query.genre, month: query.month, weekStart: query.weekStart,
                                     terms: query.terms, limit: query.limit)) == query else { return false }
         return rows.allSatisfy { row in
-            row.countryOrRegion == market.country && row.genre == query.genre
+            row.countryOrRegion == country && row.genre == query.genre
                 && row.week == query.weekStart && row.month == query.month
                 && !row.searchTerm.isEmpty && row.searchTerm.rangeOfCharacter(from: .controlCharacters) == nil
                 && (query.terms.isEmpty || query.terms.contains(row.searchTerm))

@@ -41,6 +41,20 @@ release requests, follow the skill's approval and recovery rules.
 Use `pellar guide --json` for workflow topics, `pellar commands --path release --json`
 for release flags, and `pellar api summary --json` for App Store Connect API coverage.
 
+## Find a product opportunity
+
+Ask “Which small tools earn money although their users are unhappy?”, “Which
+apps are proven in one country and missing in another?” or simply “I have no idea
+yet. What is worth a closer look?” Tell the agent which users you can reach or
+languages you can support. It should explain the market choice and show what
+speaks for and against each lead. You decide which ones to take apart.
+
+Public charts, searches and competitor research need no login. Start with
+`pellar guide --topic market --json` and the [discovery workflow](Skills/pellar/references/discovery.md).
+Search demand stays unknown unless you have saved popularity data or agree to
+read-only research with your Apple Ads account. Cross-market comparisons support
+up to five storefronts per run.
+
 ## Try App Store optimization with your agent
 
 Ask “Where did first downloads change last month? Compare with the previous

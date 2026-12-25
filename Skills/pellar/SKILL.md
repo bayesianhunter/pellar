@@ -1,6 +1,6 @@
 ---
 name: pellar
-description: Operate Apple app releases through the Pellar CLI — inspect a checkout, archive and upload, deliver to TestFlight and Beta Review, submit to App Store review, request release, run phased rollouts, manage screenshots, store copy, Asset Library media, custom product pages, product-version review, PPO promotion, TestFlight groups and descriptions, call official App Store Connect APIs, recover interrupted runs, read analytics, performance and feedback, manage Apple Ads paid search and attribution, and guide agent-led App Store optimization (ASO). Use this whenever the user wants to ship, upload, distribute, submit, release, check the status of, fix, or read data about an iOS/macOS app in App Store Connect or TestFlight, even if they never say "Pellar", and whenever the workspace has a Pellar project registry. A casual mention of a release is not permission to write anything.
+description: Operate Apple app releases through the Pellar CLI — inspect a checkout, archive and upload, deliver to TestFlight and Beta Review, submit to App Store review, request release, run phased rollouts, manage screenshots, store copy, Asset Library media, custom product pages, product-version review, PPO promotion, TestFlight groups and descriptions, call official App Store Connect APIs, recover interrupted runs, read analytics, performance and feedback, manage Apple Ads paid search and attribution, discover market gaps and product opportunities without an app ID, and guide agent-led App Store optimization (ASO). Use this whenever the user wants to ship, upload, distribute, submit, release, check the status of, fix, or read data about an iOS/macOS app in App Store Connect or TestFlight, even if they never say "Pellar", and whenever the workspace has a Pellar project registry. A casual mention of a release is not permission to write anything.
 ---
 
 # Pellar
@@ -50,7 +50,12 @@ release cannot be taken back.
 
 1. Use the [README quickstart](../../README.md#agent-quickstart) to resolve Pellar
    before entering the app checkout. Run `pellar version --json` and `pellar guide --json`.
-2. For paid search, follow `guide --topic ads` and [Apple Ads](references/ads.md).
+2. For market intelligence, product discovery or choosing an app to build, start with
+   `guide --topic market` and [Discovery](references/discovery.md). No project is required.
+   Explain the market choice. Without an account or a term, start with
+   `market cross` and `market leads`. Use Apple Ads for search demand only when
+   the user asked for it or agreed. Otherwise report demand as unknown.
+   For paid search, follow `guide --topic ads` and [Apple Ads](references/ads.md).
    For ASO, follow `guide --topic aso` and [ASO data](references/aso-data.md)
    first. Public search and optional Apple Ads research need no ASC setup,
    release checkout or project registration. For acquisition use the reports
@@ -81,6 +86,7 @@ it in chat, tool arguments or piped stdin.
 | The user wants | Guide topic | Write authority |
 | --- | --- | --- |
 | Apple Ads campaigns, PPC, spend, bids, actual search terms or attributed installs | `ads` | Load [Apple Ads](references/ads.md). Independent per-effect grants, including each enable and increase |
+| Market, category and niche exploration, reviews or cross-country comparison | `market` | Follow [Discovery](references/discovery.md). Public reads, optional authorized Ads Insights and local evidence only |
 | Recent downloads, ASO, acquisition by source or market, store-change review, keywords, competitors or storefront conversion | `aso` | Use `reports acquisition` for downloads, `aso observe`, `aso listing`, `aso competition` and `aso assess` for storefront and keyword research. For optional Apple Ads at first use or later, follow `init --goal apple-ads` and the [owner steps](references/aso-data.md#apple-ads-setup). Effects retain exact grants |
 | Status, "where did the last release stop", diagnosis | `recovery` | None. `status` reads local state; `reconcile` reads ASC and appends to the journal |
 | Apple settings inventory, interpretation or coverage changes | `app-store`, `api` | None for `settings list/gaps/diff`; setting writes still require exact independent authority |

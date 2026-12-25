@@ -7,12 +7,16 @@ package struct StoreResearchHTTP: Sendable {
     package typealias Fetch = @Sendable (URLRequest) async throws -> ASCResponse
     package let fetch: Fetch
     package let pace: @Sendable () async throws -> Void
+    /// Sleeps for the seconds Apple asked for.
+    package let wait: @Sendable (Int) async throws -> Void
     package let now: @Sendable () -> Date
 
     package init(fetch: @escaping Fetch, pace: @escaping @Sendable () async throws -> Void = {},
+                 wait: @escaping @Sendable (Int) async throws -> Void = { _ in },
                  now: @escaping @Sendable () -> Date = { Date() }) {
         self.fetch = fetch
         self.pace = pace
+        self.wait = wait
         self.now = now
     }
 
@@ -29,11 +33,11 @@ package struct StoreResearchHTTP: Sendable {
             }
             data.append(byte)
         }
-        let headers = ["Retry-After", "RateLimit-Reset"].reduce(into: [String: String]()) { headers, name in
+        let headers = ["Retry-After", "RateLimit-Reset", "Location"].reduce(into: [String: String]()) { headers, name in
             headers[name] = http.value(forHTTPHeaderField: name)
         }
         return ASCResponse(statusCode: http.statusCode, headers: headers, body: data)
-    }, pace: { try await Task.sleep(for: .milliseconds(3100)) })
+    }, pace: { try await Task.sleep(for: .milliseconds(3100)) }, wait: { try await Task.sleep(for: .seconds($0)) })
 
     func decode<T: Decodable>(_ type: T.Type, _ request: URLRequest, service: String) async throws -> T {
         let response: ASCResponse
@@ -191,24 +195,32 @@ package struct AdsInsights {
         return rows
     }
     package func popularity(market: StoreMarket, accountID: Int, query: PopularityQuery) async throws -> StoreObservation {
+        let sample = try await popularityPage(country: market.country, accountID: accountID, query: query, offset: 0)
+        return try StoreObservation(market: market, at: http.now(), evidence: .popularity(sample))
+    }
+
+    /// Pass `accountChecked` after a first page succeeded, so a long run reads the account list once.
+    func popularityPage(country: String, accountID: Int, query: PopularityQuery, offset: Int, accountChecked: Bool = false) async throws -> PopularitySample {
         struct Response: Decodable {
             struct Result: Decodable { let rows: [PopularitySample.Row] }
             struct Page: Decodable { let offset: Int; let pageSize: Int }
             let result: Result
             let pagination: Page?
         }
-        guard try await accounts().contains(where: { $0.adAccount.id == accountID }) else {
-            throw OpsError(code: .authorizationError, message: "Requested Apple Ads account is absent from this identity's ACL. Check aso accounts.")
+        if !accountChecked {
+            guard try await accounts().contains(where: { $0.adAccount.id == accountID }) else {
+                throw OpsError(code: .authorizationError, message: "Requested Apple Ads account is absent from this identity's ACL. Check aso accounts.")
+            }
         }
         var req = request(URL(string: "https://api.ads.apple.com/v1/insights/apps/search-term-popularity/query")!)
         req.httpMethod = "POST"
         req.setValue("adAccountId=\(accountID)", forHTTPHeaderField: "X-AP-Context")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try CanonicalJSON.data(for: query.body(country: market.country))
+        req.httpBody = try CanonicalJSON.data(for: query.body(country: country, offset: offset))
         let response = try await http.decode(Response.self, req, service: "Apple Ads search term popularity")
         // A short page can report the returned row count instead of the requested limit.
         if let page = response.pagination,
-           page.offset != 0 || (page.pageSize != query.limit && page.pageSize != response.result.rows.count) {
+           page.offset != offset || (page.pageSize != query.limit && page.pageSize != response.result.rows.count) {
             throw OpsError(code: .remoteStateError, message: "Unexpected popularity result page.",
                            details: ["offset": .int(page.offset), "pageSize": .int(page.pageSize),
                                      "returned": .int(response.result.rows.count), "limit": .int(query.limit)])
@@ -217,6 +229,9 @@ package struct AdsInsights {
             throw OpsError(code: .remoteStateError, message: "Unexpected sensitive content in Apple Ads results.")
         }
         let sample = PopularitySample(query: query, rows: response.result.rows, accountID: accountID)
-        return try StoreObservation(market: market, at: http.now(), evidence: .popularity(sample))
+        guard (offset == 0 || response.pagination != nil), sample.valid(country: country) else {
+            throw OpsError(code: .remoteStateError, message: "Popularity page does not match the requested scope.")
+        }
+        return sample
     }
 }

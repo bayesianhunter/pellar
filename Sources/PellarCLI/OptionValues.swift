@@ -1,5 +1,7 @@
 import ArgumentParser
+import Foundation
 import PellarCore
+import PellarExecution
 
 /// Raw values are the exact accepted spellings, published as `allowedValues`
 /// in `commands --path`; case names are internal.
@@ -112,6 +114,24 @@ enum APIVerificationStageOption: String, FixedOptionValue {
     case requestConstruction = "request_construction"
     case transportExecution = "transport_execution"
 }
+
+/// A name from a fixed list, in any letter case. The list is published as `allowedValues`.
+struct ListedName<List: NameList>: ExpressibleByArgument, Sendable {
+    let rawValue: String
+    init?(argument: String) {
+        guard let name = List.names.first(where: { $0.caseInsensitiveCompare(argument) == .orderedSame }) else { return nil }
+        rawValue = name
+    }
+    static var allValueStrings: [String] { List.names }
+    var defaultValueDescription: String { rawValue }
+}
+
+protocol NameList: Sendable { static var names: [String] { get } }
+enum MarketGenres: NameList { static var names: [String] { MarketDiscovery.charts.keys.sorted() } }
+enum ReportGenres: NameList { static var names: [String] { MarketGenres.names + ["UNASSIGNED"] } }
+enum MarketCharts: NameList { static var names: [String] { MarketDiscovery.chartKinds.keys.sorted() } }
+enum LeadKinds: NameList { static var names: [String] { MarketDiscovery.leadKinds } }
+enum GapKinds: NameList { static var names: [String] { MarketDiscovery.gapKinds } }
 
 /// Parses any string so the command refuses unknown actions with its own
 /// (non-usage) error code; only known names are published as `allowedValues`.

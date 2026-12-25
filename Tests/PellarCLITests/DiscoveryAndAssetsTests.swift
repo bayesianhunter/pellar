@@ -119,6 +119,40 @@ struct DiscoveryAndGuideTests {
         #expect(try unknown.envelope().error?.code == "usage_error")
     }
 
+    @Test("market guide starts from public charts and reads Apple Ads only with consent")
+    func marketGuide() async throws {
+        let result = await runDiscovery(
+            root: PellarCommand.self, toolName: "pellar",
+            ["guide", "--topic", "market", "--json"]
+        )
+        let envelope = try result.envelope()
+        #expect(result.exitCode == 0 && envelope.ok)
+        let data = try #require(object(envelope.data))
+        guard case .array(let reads)? = data["reads"], case .array(let steps)? = data["steps"],
+              case .array(let boundaries)? = data["boundaries"] else {
+            Issue.record("Missing market workflow")
+            return
+        }
+        let paths = reads.compactMap { object($0)?["key"]?.adsString }
+        #expect(paths.prefix(2) == ["market cross", "market leads"])
+        for path in ["profiles list", "aso accounts", "market scan", "market report"] {
+            #expect(paths.contains(path))
+        }
+        #expect(reads.contains { object($0)?["text"]?.adsString?.contains("--ads-directory") == true })
+        let instructions = steps.compactMap(\.adsString).joined(separator: " ")
+        for phrase in ["storefront", "market scan --country CODE --skip-charts --term WORDS --output sample.json",
+                       "market report --snapshot sample.json", "sameSearch", "next field", "--genre GAMES", "add --games", "the same --genre or --games", "Agree with the user which ones to take apart",
+                       "--profile", "--ads-directory", "--ad-account", "--period", "--all-terms", "unverified", "sample sizes"] {
+            #expect(instructions.contains(phrase))
+        }
+        // Someone without an account must reach public leads before any step that reads one.
+        let leads = try #require(instructions.range(of: "market cross --country CODE")?.lowerBound)
+        let consent = try #require(instructions.range(of: "only when the user asked for it or agreed")?.lowerBound)
+        let account = try #require(instructions.range(of: "--ad-account")?.lowerBound)
+        #expect(leads < consent && consent < account)
+        #expect(boundaries.contains { $0.adsString?.contains("requested or agreed to") == true })
+    }
+
     @Test("topic guide states screenshot constraints and boundaries")
     func screenshotGuideIsActionable() async throws {
         let result = await runDiscovery(

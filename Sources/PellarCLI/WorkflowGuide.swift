@@ -19,7 +19,7 @@ public enum GuideTopic: String, CaseIterable, ExpressibleByArgument, Sendable {
     case phasedReleases = "phased-releases"
     case api
     case milestones
-    case aso, ads
+    case aso, ads, market
 
     static func available(for tool: String) -> [GuideTopic] {
         allCases
@@ -57,6 +57,35 @@ enum WorkflowGuide {
 
     static func content(_ topic: GuideTopic, tool: String) -> Topic {
         switch topic {
+        case .market:
+            return .init(
+                purpose: "Discover independent product opportunities from a storefront or category without an app ID.",
+                reads: [
+                    .init(path: "market cross", reason: "Start here without a term or app ID. Sample free, paid and top-grossing charts in 1–5 countries and look every product up in all of them."),
+                    .init(path: "market leads", reason: "List products in one country that merit a closer look, with the evidence. Add search snapshots, --baseline for changes over time and --compare for other countries."),
+                    .init(path: "market scan", reason: "Search for a job in local words without signing in. With agreed Apple Ads research, discover search terms."),
+                    .init(path: "market report", reason: "Inspect sample coverage and category rankings, filter terms and compare markets or dates."),
+                    .init(path: "market research", reason: "Read public competitor listings, version history, price labels, portfolios and reviews."),
+                    .init(path: "market gaps", reason: "Classify charted products offline in both directions. Drill into one with --app."),
+                    .init(path: "market replay", reason: "Import a private manifest of saved public responses or ASO evidence offline."),
+                    .init(path: "profiles list", reason: "Only for requested or agreed Apple Ads research, find the existing profile."),
+                    .init(path: "aso accounts", reason: "Only for that research, confirm the exact account with --profile or a legacy --ads-directory.")
+                ],
+                steps: [
+                    "Read Skills/pellar/references/discovery.md. Explain the question and storefront choice. Use the requested market or justify each choice by audience, distribution or a comparison to test. State assumptions.",
+                    "Without an account, app ID or seed term, run market cross --country CODE --output-directory DIR, then the command in its next field, market leads --snapshot DIR/CODE.json. Leads leave games out. Keep the --genre GAMES that next adds after a games-only run, or add --games to include games in a mixed sample. Leads are places to look.",
+                    "Search for each job before showing it. Run market scan --country CODE --skip-charts --term WORDS --output sample.json and market report --snapshot sample.json --all-terms. Then run market leads with both snapshots and the same --genre or --games. Its sameSearch compares each new product with the others in the same results.",
+                    "Show a varied handful with evidence for and against, sample sizes and how you chose the terms. Do not rank them. Agree with the user which ones to take apart and how.",
+                    "Search demand is unknown without dated evidence or Apple Ads Insights. Insights reads the user's own account, so use it only when the user asked for it or agreed. Distinguish ambiguous accounts, request failures and omitted terms. Keep unverified leads separate.",
+                    "With that consent run market scan --country CODE --profile LABEL --ad-account ID --period PERIOD --skip-charts --depth 0 --output demand.json. For a legacy identity replace --profile LABEL with --ads-directory DIR. Omit --term to discover queries. Inspect market report --snapshot demand.json --all-terms. Repeat with a new output and positive --depth or explicit --term values to sample supply.",
+                    "Inspect sources, unavailable fields and failures. A run waits out short rate limits by itself, so let it finish. For a failure that remains respect its retry delay, then repeat the same settings with --reuse and a new output.",
+                    "For gaps between countries run market cross, then market gaps. Turn each product into a user task and check it with local queries before recommending it.",
+                    "For a lead the user picks, group related queries by intent, compare alternatives, a baseline and recent reviews, identify barriers, propose a small validation and specify a stopping rule."
+                ],
+                boundaries: [
+                    "Public GETs send queries and IDs to Apple. Use separate Ads credentials only for research the user requested or agreed to. No enrollment, campaign changes or Apple writes.",
+                    "Keep snapshots private. Separate API order, free charts and relative popularity. Missing evidence stays unknown. Never infer installs or revenue."
+                ])
         case .ads:
             return .init(
                 purpose: "Review Apple Ads attribution and manage single-storefront App Store search results campaigns with manual CPT bids.",
