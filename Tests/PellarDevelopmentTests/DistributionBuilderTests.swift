@@ -35,7 +35,7 @@ import Testing
     }
 
     @Test("documented standalone download, install and uninstall work in the user's shell",
-          arguments: ["clean", "replacement", "failed-launch"], ["sh", "zsh"])
+          arguments: ["clean", "replacement", "failed-launch", "failed-skill"], ["sh", "zsh"])
     func documentedUninstall(scenario: String, shell: String) throws {
         let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
@@ -46,6 +46,7 @@ import Testing
         }
         let downloadBlock = try block(after: "## Use a distribution")
         let installBlock = try block(after: "Then verify the archive, install it")
+        let firstLaunchBlock = try block(after: "### First launch before automation")
         let uninstallBlock = try block(after: "For a standalone installation,")
         try DevelopmentIO.temporary { root in
             let fm = FileManager.default
@@ -61,7 +62,7 @@ import Testing
                 case "$1" in
                   uninstall) [ "$2" = --purge ] ;;
                   version) [ "$LAUNCH_TEST" != failed-launch ] || exit 137 ;;
-                  skill) exit 0 ;;
+                  skill) [ "$LAUNCH_TEST" != failed-skill ] || exit 143 ;;
                   *) exit 1 ;;
                 esac
                 """#.utf8), program)
@@ -101,11 +102,14 @@ import Testing
                 "https://api.github.com/repos/bayesianhunter/pellar/releases/latest",
                 "\(base)/\(archive)", "\(base)/SHA256SUMS",
             ])
-            if scenario == "failed-launch" {
-                #expect(installation.status == 137)
+            let firstLaunch = try pasted("cd \"$install\" &&\n" + firstLaunchBlock)
+            if scenario == "failed-launch" || scenario == "failed-skill" {
+                #expect(installation.status == (scenario == "failed-launch" ? 137 : 143))
+                #expect(firstLaunch.status == installation.status)
                 #expect(try fm.contentsOfDirectory(atPath: bin.path).isEmpty)
                 return
             }
+            #expect(firstLaunch.status == 0)
             try #require(installation.status == 0, "\(String(decoding: installation.error, as: UTF8.self))")
             #expect(try fm.destinationOfSymbolicLink(atPath: launcher.path) == install.appendingPathComponent("pellar").path)
             if scenario == "replacement" {

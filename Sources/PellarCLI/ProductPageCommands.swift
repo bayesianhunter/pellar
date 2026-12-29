@@ -4,12 +4,12 @@ import PellarCore
 import PellarExecution
 import Foundation
 
-// MARK: Read-only custom product pages
+// MARK: Custom page reads and distribution preparation
 
 public struct CustomProductPagesCommand: ParsableCommand {
     public static let configuration = CommandConfiguration(commandName: "custom-product-pages",
-        abstract: "Read custom product pages, versions, localizations, deep-link URLs and attached material.",
-        subcommands: [CustomProductPagesListCommand.self, CustomProductPagesShowCommand.self, CustomProductPagesLocalizationCommand.self])
+        abstract: "Read custom pages, versions, localizations and media. Prepare keyword and visibility changes.",
+        subcommands: [CustomProductPagesListCommand.self, CustomProductPagesShowCommand.self, CustomProductPagesLocalizationCommand.self, CPPDistributionCommand.self])
     @OptionGroup public var global: GlobalOptions
     public init() {}
 }
@@ -342,7 +342,7 @@ enum ProductPagePreview {
     /// promotional text update counts as visible: on an approved page ASC
     /// applies it to the live page without another review.
     static func customerVisible(_ action: ProductPageAction) -> Bool {
-        [.submitRetentionMessage, .updatePageLocalization, .submitPageVersion, .submitExperiment, .startExperiment, .stopExperiment].contains(action)
+        [.addPageKeywords, .removePageKeywords, .pageVisibility, .submitRetentionMessage, .updatePageLocalization, .submitPageVersion, .submitExperiment, .startExperiment, .stopExperiment].contains(action)
     }
     static func actions(_ plan: ProductPagePlan) -> [String] {
         var seen: [String] = []
@@ -361,24 +361,41 @@ enum ProductPagePreview {
         op.submissionID.map { "adopts never-submitted draft \($0), which must hold nothing or only this target" } ?? "new review submission"
     }
     static func text(_ value: String?) -> String { value.map { "\"\($0)\"" } ?? "(none)" }
+    static func signer(_ identity: APICredentialIdentity) -> String {
+        switch identity {
+        case .team(let issuerID, let keyID): "team key \(keyID) (issuer \(issuerID))"
+        case .individual(let keyID): "individual key \(keyID)"
+        }
+    }
     static func line(_ op: ProductPagePlan.Operation) -> String {
         let head = "[\(op.id)] \(op.action.rawValue):"
         switch op.action {
         case .submitProductVersions:
             let review = op.productReview!, snapshot = review.snapshot
             let targets = snapshot.targets.map { "\($0.kind.rawValue) parent=\($0.parentID) version=\($0.versionID) type=\($0.productType) group=\($0.groupID ?? "(none)")" }.joined(separator: "; ")
-            return "\(head) phase=\(review.phase.rawValue) app=\(snapshot.appID) platform=\(snapshot.platform) identity=\(snapshot.identity.json); full target set: \(targets); sealed metadata/pricing/review images: \(snapshot.facts); recovery submission=\(snapshot.recoverySubmissionID ?? "(none)") items=\(snapshot.recoveryItems) originalRun=\(snapshot.originalRunID ?? "(none)"). One confirmation covers all phases for this exact action; no app binary submission, price change or sale authorization."
+            return "\(head) phase=\(review.phase.rawValue) app=\(snapshot.appID) platform=\(snapshot.platform) identity=\(signer(snapshot.identity)); full target set: \(targets); sealed metadata/pricing/review images: \(snapshot.facts); recovery submission=\(snapshot.recoverySubmissionID ?? "(none)") items=\(snapshot.recoveryItems) originalRun=\(snapshot.originalRunID ?? "(none)"). One confirmation covers all phases for this exact action; no app binary submission, price change or sale authorization."
         case .uploadProductReviewScreenshot:
             let image = op.reviewScreenshot!
-            return "\(head) app=\(image.appID) parent=\(image.parentID) kind=\(image.kind.rawValue) identity=\(image.identity.json) upload \(image.fileName) size=\(image.fileSize) SHA256=\(image.sha256). One upload grant covers reservation, transfer and commit; no review submission or replacement of an existing image."
+            return "\(head) app=\(image.appID) parent=\(image.parentID) kind=\(image.kind.rawValue) identity=\(signer(image.identity)) upload \(image.fileName) size=\(image.fileSize) SHA256=\(image.sha256). One upload grant covers reservation, transfer and commit; no review submission or replacement of an existing image."
         case .setTreatmentIcon:
             let icon = op.icon!
-            return "\(head) experiment \(ref(op.experiment)) treatment \(ref(op.treatment)) appIconName \(text(icon.baselineName)) -> \(text(icon.name)); identity=\(icon.identity.json). Published-binary availability is checked when readable and otherwise notValidated; Apple validates the field. No default icon change, test start or customer-visibility claim."
+            return "\(head) experiment \(ref(op.experiment)) treatment \(ref(op.treatment)) appIconName \(text(icon.baselineName)) -> \(text(icon.name)); identity=\(signer(icon.identity)). Published-binary availability is checked when readable and otherwise notValidated; Apple validates the field. No default icon change, test start or customer-visibility claim."
         case .createPage:
             let copies = (op.localizations ?? []).map { "\($0.locale) promo=\(text($0.promotionalText))" }.joined(separator: "; ")
             return "\(head) create page \(text(op.name)) deepLink=\(op.deepLink ?? "(none)") locales: \(copies)"
         case .createPageVersion: return "\(head) new editable version of \(ref(op.page)) deepLink=\(op.deepLink ?? "(none)")"
         case .createPageLocalization: return "\(head) add \(op.locale ?? "-") to \(ref(op.version)) promo=\(text(op.promotionalText))"
+        case .addPageKeywords, .removePageKeywords, .pageVisibility:
+            let change = op.distribution!, before = change.before, page = before.page
+            let scope = "\(head) \(page.name) page=\(page.id) approved=\(page.version) \(page.url ?? "(URL unavailable)") signer=\(signer(before.identity))"
+            if let visible = change.visible {
+                let links = before.publication?.sorted { $0.key < $1.key }.map {
+                    "\($0.key) localization=\($0.value.localization) promo=\(text($0.value.promotionalText)) keywords=\($0.value.keywords)"
+                }.joined(separator: ", ")
+                let impact = visible ? " Copy and search links in effect once visible: \(links ?? "missing, prepare a fresh plan")." : ""
+                return "\(scope) visible \(page.visible) -> \(visible) for ALL locales, shared links, search and ads." + impact
+            }
+            return "\(scope) sourceVersion=\(before.sourceVersion ?? "-") sourceLocalization=\(before.sourceLocalization ?? "-") \(page.locale) localization=\(page.localization) \(before.current) -> \((try? change.result(op.action).current) ?? []) visible=\(page.visible). Search exposure unknown."
         case .updatePageLocalization:
             return "\(head) page \(ref(op.page)) version \(ref(op.version)) locale \(op.locale ?? "-") (localization \(op.localizationID ?? "-")) promo \(text(op.baselinePromotionalText)) -> \(text(op.promotionalText))"
                 + " (if this page version is already approved, customers see the new text immediately, without review)"
@@ -386,7 +403,7 @@ enum ProductPagePreview {
         case .createExperiment:
             return "\(head) create experiment \(text(op.name)) platform=\(op.platform ?? "-") traffic=\(op.trafficProportion.map(String.init) ?? "-")%"
         case .createTreatment:
-            let icon = op.icon.map { " appIconName=\(text($0.name)) identity=\($0.identity.json); published-binary availability remains notValidated unless observed" } ?? ""
+            let icon = op.icon.map { " appIconName=\(text($0.name)) identity=\(signer($0.identity)); published-binary availability remains notValidated unless observed" } ?? ""
             return "\(head) add treatment \(text(op.name)) to \(ref(op.experiment))\(icon)"
         case .createTreatmentLocalization: return "\(head) add \(op.locale ?? "-") to treatment \(ref(op.treatment))"
         case .submitExperiment: return "\(head) SUBMIT experiment \(ref(op.experiment)) to App Review (\(submission(op)))"

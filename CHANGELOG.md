@@ -4,6 +4,55 @@ Pellar has one version number, reported as `version` and as `contractVersion`
 in every JSON envelope. See [docs/contract.md](docs/contract.md) §22 for the
 versioning rules.
 
+## 0.71.0 (2026-12-29)
+
+- Preview approved localized keyword IDs and exact changes for custom product
+  pages. Inspect the source before creating a page and select an exact iOS
+  version when several qualify. Page visibility has a separate confirmation and readback.
+  Verify the sharing URL against the app before showing the page. Allow
+  inspection and hiding when App Store Connect omits the URL. Showing a page
+  binds every locale's promotional text and keyword links. A credential route
+  that conflicts with the preview stops before anything is recorded or sent.
+- Read legacy team access hints for app-scoped discovery. Report compatible
+  nulls in version and localization reads without changing the saved response.
+- Verify a custom destination in App Store Connect and Apple Ads, create a
+  reusable creative and attach a paused ad under separate grants. Inspect
+  ad-level attribution with `ads report --include-ads`.
+- Check ad group device targeting against localized assets and eligibility,
+  including iPad Pro assets. Preserve the observed activation state if a
+  creative loses eligibility, eligible devices change or a check fails
+  during readback. Show the last observed state and when Apple returned it.
+  Failed commands repeat it and warn when the object may already deliver.
+  Only a confirmed read of the same object that says PAUSED ends the warning.
+- Keep the ID of a new Apple Ads object when saving it fails once. If it cannot
+  be saved or verified, `ads apply` returns it for a manual check. A refused
+  `ads cancel` repeats an ID that could not be verified.
+- Allow only one `ads apply` or `ads reconcile` at a time on a run.
+- Compare a custom destination's deep link in App Store Connect and Apple Ads.
+  Different destinations block activation.
+- Detect changes to parent statuses and ad destinations during budget and
+  bid edits. Reconcile the original run without repeating the edit.
+- Distinguish missing or unsafe Apple Ads plan and authorization files from
+  invalid contents. Document first-launch checks before scheduling Pellar.
+- Check whether search terms can be linked to a custom product page with
+  `custom-product-pages distribution --term`. Each term is linkable now,
+  waiting for a version in review, or needs an exact keyword entry in a
+  release plan first. A version without a creation date is never called newer.
+  Keyword coverage marks candidate entries.
+- Group Detailed acquisition reports by page with `reports pages`, including
+  weekly and monthly reports. A missing row stays unknown. `No page` results,
+  notifications and rows without a title stay unattributed.
+- The TestFlight group guide asks for every open access choice before drafting.
+  A public link needs a tester cap or an explicit choice of no limit. An
+  internal group with automatic access to all builds needs its own approval.
+- Invite a team member to one internal TestFlight group by email with
+  `api plan prepare`, including the first enrollment. The app and email are
+  matched together, and an existing or ambiguous tester stops the invitation.
+  A dispatched invitation is never resent. The readback confirms current
+  membership, not mail delivery. Network errors leave the email out.
+- Custom Ads destinations use the 1.1.0 Ads plan. Default plans retain
+  their 1.0.0 format. Existing product page plans and journals remain readable.
+
 ## 0.70.0 (2026-12-25)
 
 - Explore storefronts and categories without an owned app. Capture public

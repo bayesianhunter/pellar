@@ -93,7 +93,8 @@ comparison population, observation window and decision rule. Don't promise
 randomized title/subtitle/keyword tests through PPO. State which outcome data
 is natively available and which is the documented gap; keep unavailable PPO
 evaluation pending while other work continues. A proposal grants no access or
-write authority.
+write authority. For new screenshots, creatives or a custom page, make and show
+the variants with [page design](page-design.md).
 
 ## 6. Execute only the confirmed effects
 

@@ -249,24 +249,28 @@ struct ProductPageLaneRun: LaneRun {
         let authorization = try options.authorizationPath.map { try ProductPageFiles.readAuthorization(URL(fileURLWithPath: $0)) }
         let icons = plan.draft.operations.compactMap(\.icon)
         let client: ASCClient
-        let iconIdentity: APICredentialIdentity?
-        if let first = icons.first {
+        let lockedIdentity: APICredentialIdentity?
+        if let change = plan.draft.operations.first?.distribution {
+            lockedIdentity = change.before.identity
+            client = ASCClient(transport: try NativeOperationRouting(credentials: options.credentials, project: options.project,
+                app: plan.draft.appID, lockedIdentity: change.before.identity))
+        } else if let first = icons.first {
             guard icons.allSatisfy({ $0.identity == first.identity && $0.projectID == first.projectID }) else {
                 throw OpsError(code: .authorizationError, message: "One icon run cannot select conflicting credential identities or project routes.")
             }
-            iconIdentity = first.identity
+            lockedIdentity = first.identity
             let route = try NativeOperationRouting(credentials: options.credentials, project: first.projectID, app: plan.draft.appID,
                 fallbackCapability: KeyCapability(rawValue: plan.draft.operations.first(where: { $0.icon != nil })?.action == .createTreatment
                     ? "appStoreVersionExperimentTreatments_createInstance" : "appStoreVersionExperimentTreatments_updateInstance"), lockedIdentity: first.identity)
             client = ASCClient(transport: route)
         } else {
-            iconIdentity = nil
+            lockedIdentity = nil
             client = try ASCCommandSupport.makeClient(credentials: options.credentials, project: options.project)
         }
         var location = location
         location.runID = journal.runID
         do {
-            return try await ProductPageExecution(client: client, identity: iconIdentity, draftLedger: ProductPageRunSupport.managedDraftLedger)
+            return try await ProductPageExecution(client: client, identity: lockedIdentity, draftLedger: ProductPageRunSupport.managedDraftLedger)
                 .execute(plan: plan, store: store, authorization: authorization, observeOnly: observeOnly)
         } catch { throw ManagedArtifacts.withRateLimitExit(error, location: location) }
     }

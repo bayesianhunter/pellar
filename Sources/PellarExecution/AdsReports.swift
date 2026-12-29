@@ -45,7 +45,7 @@ extension AdsAccount {
         return .object(fields)
     }
 
-    package func report(campaignID: Int, start: String, end: String) async throws -> AdsFields {
+    package func report(campaignID: Int, start: String, end: String, includeAds: Bool = false) async throws -> AdsFields {
         let time = try range(start, end, weekly: false)
         let selected = try await campaign(campaignID)
         var data = header
@@ -53,11 +53,11 @@ extension AdsAccount {
         data["campaign"] = selected
         data["timeRange"] = time
         data["coverage"] = "Campaign totals across historical targeting. Country is the current target. Campaign and keyword rows can include inactive entities. Low-volume terms may be hidden or grouped. Missing metrics are unknown."
-        for entity in ["campaigns", "keywords", "searchterms"] {
+        for entity in ["campaigns", "keywords", "searchterms"] + (includeAds ? ["ads"] : []) {
             // Campaign rows filter on their own ID. Child reports require the parent campaignId.
             let field = entity == "campaigns" ? "id" : "campaignId"
             var request: AdsFields = ["timeRange": time, "filters": [Self.filter(field, .string(String(campaignID)))]]
-            if entity != "searchterms" { request["options"] = ["includeRows": ["EMPTY_METRICS"]] }
+            if entity != "searchterms" && entity != "ads" { request["options"] = ["includeRows": ["EMPTY_METRICS"]] }
             let rows = try await pages("reports/apps/" + entity, body: request, report: true)
             var ids = Set<Int>()
             var output: [JSONValue] = []
@@ -73,6 +73,18 @@ extension AdsAccount {
                 if entity == "campaigns" {
                     guard meta[ads: "promotedObjectId"] == .string(scope.market.appID),
                           meta[ads: "promotedObjectType"] == "APPSTORE_APP" else { throw Self.blocked("Wrong promoted app.") }
+                }
+                if entity == "ads" {
+                    let creative = meta[ads: "creative"]
+                    let destination = creative[ads: "destination"][ads: "parameters"]
+                    guard [.null, .string(scope.market.appID)].contains(destination[ads: "adamId"]) else {
+                        throw Self.blocked("Wrong app in the ad report destination.")
+                    }
+                    output.append(["adId": meta[ads: "id"], "adGroupId": meta[ads: "adGroupId"],
+                                   "creativeId": creative[ads: "id"], "creativeType": creative[ads: "creativeType"],
+                                   "productPageId": Self.pageUUID(destination[ads: "productPageId"]).map(JSONValue.string) ?? destination[ads: "productPageId"],
+                                   "totalMetrics": try metrics(row[ads: "totalMetrics"])])
+                    continue
                 }
                 let keyword = entity == "keywords" ? meta : meta[ads: "keyword"]
                 if entity == "searchterms", keyword != .null {

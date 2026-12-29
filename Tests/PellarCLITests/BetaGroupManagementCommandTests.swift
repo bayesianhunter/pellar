@@ -26,6 +26,68 @@ struct BetaGroupManagementCommandTests {
         }
         return try lines.envelope()
     }
+    @Test("changing an invitation-only preview to a public link requires a limit decision and fresh consent")
+    func publicLinkAfterClosedPreview() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ["HOME": root.path]
+        func seal(_ name: String, link: [String: JSONValue]) async throws -> Envelope {
+            var attributes: [String: JSONValue] = ["name": "Beta", "isInternalGroup": false, "hasAccessToAllBuilds": false]
+            attributes.merge(link) { _, new in new }
+            let draft = BetaGroupPlan.Draft(createdAt: "2026-01-01T00:00:00Z", appID: "app-1",
+                bundleID: "com.example.app", action: .create, attributes: attributes)
+            let input = root.appendingPathComponent("\(name).json")
+            try AssetLibraryFiles.write(draft, to: input)
+            return try await command(["beta-groups", "plan", "create", "--input", input.path,
+                "--output", root.appendingPathComponent("\(name).plan").path], environment: environment)
+        }
+        func preview(_ name: String) async throws -> (plan: BetaGroupPlan, journal: BetaJournal) {
+            let planURL = root.appendingPathComponent("\(name).plan"), journalURL = root.appendingPathComponent("\(name).journal")
+            let args = ["--plan", planURL.path, "--journal", journalURL.path]
+            let start = try await command(["beta-groups", "run", "start"] + args, environment: environment)
+            try #require(start.ok)
+            let template = try await command(["beta-groups", "plan", "authorization-template"] + args, environment: environment)
+            guard case .object(let data)? = template.data, case .object(let authorization)? = data["authorization"] else {
+                throw OpsError(code: .internalError, message: "Missing group preview or authorization template")
+            }
+            let plan = try BetaGroupFiles.plan(at: planURL)
+            let journal = try BetaGroupJournalStore(url: journalURL).load(plan: plan)
+            #expect(data["desired"] == .object(plan.desired))
+            #expect(authorization["planHash"] == .string(plan.planHash) && authorization["runID"] == .string(journal.runID))
+            #expect(data["requiresDirectConfirmation"] == true && authorization["confirmationText"] == .null)
+            return (plan, journal)
+        }
+
+        let initial = try await seal("closed", link: [:])
+        try #require(initial.ok)
+        let closed = try await preview("closed")
+        #expect(closed.plan.desired["publicLinkEnabled"] == false)
+
+        let undecided = try await seal("undecided", link: ["publicLinkEnabled": true])
+        #expect(undecided.error?.code == "configuration_error")
+        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("undecided.plan").path))
+
+        let revised = try await seal("public", link: ["publicLinkEnabled": true, "publicLinkLimitEnabled": false])
+        try #require(revised.ok)
+        let stale = try await command(["beta-groups", "plan", "authorization-template",
+            "--plan", root.appendingPathComponent("public.plan").path,
+            "--journal", root.appendingPathComponent("closed.journal").path], environment: environment)
+        #expect(!stale.ok && stale.error?.code == "integrity_error")
+        let open = try await preview("public")
+        #expect(open.plan.desired["publicLinkEnabled"] == true && open.plan.desired["publicLinkLimitEnabled"] == false)
+        #expect(open.plan.desired["publicLinkLimit"] == nil)
+        #expect(open.plan.planHash != closed.plan.planHash && open.journal.runID != closed.journal.runID)
+
+        let now = Date()
+        let grant = BetaGroupAuthorization(planHash: closed.plan.planHash, runID: closed.journal.runID,
+            authorizationID: "closed-only", confirmationText: "Create the invitation-only Beta group",
+            authorizedAt: ISO8601DateFormatter().string(from: now.addingTimeInterval(-10)),
+            expiresAt: ISO8601DateFormatter().string(from: now.addingTimeInterval(3600)))
+        try grant.authorize(plan: closed.plan, journal: closed.journal, at: now)
+        #expect(throws: OpsError.self) { try grant.authorize(plan: open.plan, journal: open.journal, at: now) }
+    }
+
     @Test("prepare reads only, then local plan/start/template/status require no ASC or secret values")
     func prepareAndAuthorize() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("pellar-group-cli-\(UUID().uuidString)")

@@ -1,6 +1,6 @@
 # Pellar Agent Contract
 
-This is Pellar's machine contract (`contractVersion` **0.70.0**). Code and tests
+This is Pellar's machine contract (`contractVersion` **0.71.0**). Code and tests
 conform to it; a machine-behavior change lands here first (see
 [Versioning](#22-versioning-capabilities-and-verification)). Engine semantics
 (`observe`/`apply` results, precondition ownership, authorization hierarchy,
@@ -166,9 +166,9 @@ commit.
 {
   "ok": true,
   "command": "pellar version",
-  "data": { "tool": "pellar", "version": "0.70.0", "capabilities": { "acquisitionReports": "implemented", "storeResearch": "implemented", "marketDiscovery": "implemented", "appleAds": "implemented", "apiCatalog": "implemented", "apiMutations": "implemented", "apiProtectedPreparation": "implemented", "apiRead": "implemented", "apiValidation": "implemented", "testflight": "implemented", "appStore": "implemented", "assetLibrary": "implemented", "betaDescriptions": "implemented", "betaGroupManagement": "implemented", "customProductPages": "implemented", "productPageExperiments": "implemented", "productReview": "implemented", "retentionMessaging": "implemented", "performance": "implemented", "phasedReleases": "implemented", "availability": "implemented", "subscriptionMarkets": "implemented", "reports": "implemented", "subscriptionReportDiscovery": "implemented" } },
+  "data": { "tool": "pellar", "version": "0.71.0", "capabilities": { "acquisitionReports": "implemented", "storeResearch": "implemented", "marketDiscovery": "implemented", "appleAds": "implemented", "apiCatalog": "implemented", "apiMutations": "implemented", "apiProtectedPreparation": "implemented", "apiRead": "implemented", "apiValidation": "implemented", "testflight": "implemented", "appStore": "implemented", "assetLibrary": "implemented", "betaDescriptions": "implemented", "betaGroupManagement": "implemented", "customProductPages": "implemented", "productPageExperiments": "implemented", "productReview": "implemented", "retentionMessaging": "implemented", "performance": "implemented", "phasedReleases": "implemented", "availability": "implemented", "subscriptionMarkets": "implemented", "reports": "implemented", "subscriptionReportDiscovery": "implemented" } },
   "error": null,
-  "contractVersion": "0.70.0"
+  "contractVersion": "0.71.0"
 }
 ```
 
@@ -178,7 +178,7 @@ commit.
   "command": "pellar builds list",
   "data": null,
   "error": { "code": "rate_limited", "message": "App Store Connect rate limit hit (HTTP 429). Retry after 30s.", "details": { "httpStatus": 429, "retryAfterSeconds": 30, "path": "/v1/builds" } },
-  "contractVersion": "0.70.0"
+  "contractVersion": "0.71.0"
 }
 ```
 
@@ -376,7 +376,10 @@ or `PELLAR_PROFILE`. A denial never triggers a retry with another credential.
 Read probes measure only the scoped read; unknown write permissions stay
 visible. `api list --app` and `guide --app` use recorded denials for the same
 app, operation and signing identity without opening a key; a later success
-for that scope supersedes them. Doctor's `credentials` check reports the
+for that scope supersedes them. Legacy access records containing only
+`issuerID` and `keyID` as their identity are team observations. When both
+formats exist, the newest observation wins, with denial winning ties.
+This compatibility does not apply to credentials, plans or grants. Doctor's `credentials` check reports the
 source: `flag`, `env`, `config` (`ASC_CONFIG_PATH`), `local_config` or
 discovery.
 
@@ -2429,9 +2432,11 @@ gate applies.
 placement types whose exact feature/group reference allows one asset per type.
 `order` then seals complete membership, one asset per type, with no cross-slot
 sequence. Preparation chooses the policy from the full reference; it cannot skip
-screenshot or preview ordering. Such targets emit no ordering effect and must
-pass complete membership, asset/parent identity, processing and
-unchanged-reference reads before the run finishes. Without the policy, legacy
+screenshot or preview ordering. `plan create` combines separately prepared Header
+and Search slots of one page and baseline into one target; when both reuse
+existing library assets it refuses them and asks for two plans. Such targets emit
+no ordering effect and must pass complete membership, asset/parent identity,
+processing and unchanged-reference reads before the run finishes. Without the policy, legacy
 encodings, hashes and effect lists are kept, and undispatched legacy singleton
 ordering is refused before intent.
 
@@ -2459,9 +2464,10 @@ Their screenshots are written only through the Asset Library lane (13).
 
 | Command | Read | Returns |
 | --- | --- | --- |
-| `custom-product-pages list` | `GET /v1/apps/{id}/appCustomProductPages` | name, url (deep link), visible, pagination |
+| `custom-product-pages list` | `GET /v1/apps/{id}/appCustomProductPages` | name, url (sharing link), visible, pagination |
 | `custom-product-pages show` | the page | every version (state, deepLink) and its localizations (locale, promotionalText) |
 | `custom-product-pages localization` | one localization | placements (`feature=CUSTOM_PRODUCT_PAGES`), legacy screenshot sets (display only) |
+| `custom-product-pages distribution` | exact app and locale, page required for actions | approved source IDs or page, sharing URL, keyword IDs, peer combinations and optional preview |
 | `experiments list` | `GET /v1/apps/{id}/appStoreVersionExperimentsV2` | name, state, platform, trafficProportion, reviewRequired, startDate, endDate |
 | `experiments show` | `/v2/appStoreVersionExperiments/{id}` | treatments and their localizations |
 | `experiments localization` | one treatment localization | placements (`feature=PRODUCT_PAGE_OPTIMIZATIONS`), legacy screenshot sets |
@@ -2488,6 +2494,9 @@ the page and its first version.
 | `create_custom_product_page_version` | page, deepLink? | `POST /v1/appCustomProductPageVersions` |
 | `create_custom_product_page_localization` | version, locale, promotionalText? | `POST /v1/appCustomProductPageLocalizations` |
 | `update_custom_product_page_localization` | localizationID, page, version, locale, promotionalText, baselinePromotionalText? | `PATCH /v1/appCustomProductPageLocalizations/{id}` |
+| `add_custom_product_page_keywords` | distribution | POST exact appKeywords linkage array to the selected localization |
+| `remove_custom_product_page_keywords` | distribution | DELETE only those linkages with the explicit data array |
+| `set_custom_product_page_visibility` | distribution | PATCH only visible on the exact page |
 | `submit_custom_product_page_version` | version, submissionID? | new reviewSubmission (or the adopted `submissionID` draft) → item (`appCustomProductPageVersion`, unless the draft holds it) → `submitted:true` |
 | `create_product_page_experiment` | name, platform (only `IOS`), trafficProportion (1…100) | `POST /v2/appStoreVersionExperiments` |
 | `create_product_page_experiment_treatment` | experiment, name, icon? | `POST /v1/appStoreVersionExperimentTreatments` (`appStoreVersionExperimentV2`); an icon selection seals its typed credential identity |
@@ -2499,6 +2508,88 @@ the page and its first version.
 | `stop_product_page_experiment` | experiment | same with `started:false`. **Disabled** (20.4): `plan create`, `authorization-template` and the executor refuse any plan containing it; the switch is internal and test-only. |
 
 ### 14.3 Authorization and preconditions
+
+`custom-product-pages distribution --app ID --page ID --locale L` reads
+one approved iOS page localization. `keywords.approved` intersects the
+locale/platform app collection with the selected distributable version's
+localization. Omit `--page` for a read-only `keywordSource` check without
+a CPP. This returns the source version ID and marketing version, localization
+ID and approved keyword IDs. When several iOS versions qualify, inspect
+`error.details.sourceVersions`, confirm the intended version and supply
+`--source-version-id ID` for inspection or keyword changes. A distributable
+state alone cannot identify the currently displayed version: ASC can
+report every historical iOS version as `READY_FOR_DISTRIBUTION`. Apple offers
+only the latest approved version's keywords for a page. The sealed
+source IDs and sorted `sourceCandidates` (when multiple) are rechecked before
+dispatch. Visibility actions reject this selector.
+`keywords.current` is the complete target relationship. IDs are opaque. The
+preview seals, and the request sends, the exact bytes ASC returned. A
+`--keyword` that differs only in Unicode normalization selects that ID.
+The recheck before the write, readback and completion evidence compare the
+snapshot byte for byte, so an ID or text that later returns in another
+normalization counts as changed.
+`availableToAdd` excludes conflicts for a single addition.
+`singleAdditionConflicts` maps excluded IDs to conflicting page IDs.
+`currentConflicts` lists other pages with this nonempty set. Multi-ID
+additions check the complete resulting combination independently.
+Only `--action add|remove` takes repeated `--keyword ID`. Reject duplicates,
+redundant changes and a resulting nonempty combination already used on a
+different approved page in that locale (Apple keeps each combination unique
+to one page; how ASC enforces it is unverified, 20.4). Visibility applies across all
+languages. `shareLinkEnabled` requires visibility and an HTTPS Apple sharing
+URL for the selected app with one valid `ppid` UUID. A failed URL check leaves
+`publicPageID` null and blocks showing the page or using it for an ad.
+Inspection and hiding remain available even when ASC omits the URL. In
+that case the page omits `url` and the distribution evidence records it
+as null. A hide also completes when only the URL disappears on readback.
+Any other URL keeps it unknown. `--action show` binds `publication` to the
+full locale map with each localization ID, `promotionalText` (omitted when
+ASC returns none) and its ordered-by-ID keyword set. The preview prints all
+three for every locale. Recheck them before publication and on readback. An older show plan without
+the map can be inspected or reconciled, but a new dispatch requires a fresh
+preview and consent. `--action hide` needs no keyword reads.
+`--term TEXT` (repeatable, up to 50, only without `--page` and `--action`)
+classifies exact keyword entries without writing. `keywordSource.keywordField`
+is the selected localization's field text (null when empty).
+`newerSourceVersions` lists distributable iOS versions created after the
+selected source, `unorderedSourceVersions` those whose order is unknown
+because either creation date is missing or unreadable, and
+`pendingVersions` every iOS version that is not distributable except
+REPLACED_WITH_NEW_VERSION and INVALID_BINARY. Each has state and that locale's
+field, null without the localization. Each `termEligibility` entry is
+`bindable` when a returned approved ID equals the term, with `keywordID`
+exactly as ASC returned it; `not_offered` when the source field has the exact
+entry but no returned ID equals it; `newer_source` when a newer distributable
+version's field has it; `unordered_source` when a version of unknown order has
+it, which never claims that version is newer; `pending_version` when a pending
+version's field has it; otherwise `absent`. The first status that applies wins,
+and `newerSources`, `unorderedSources` and `pendingVersions` list every match. Entries split on `,` and `，` and match exactly;
+`otherSpellings` lists entries equal only after case and width folding, which
+never qualify, and `next` then asks to check that spelling instead of adding
+an entry. Otherwise `next` names the step: inspect `--page` for peer
+conflicts, rerun with the newer or approved version, or add the entry to
+`appStore.localizations.<locale>.keywords` in a release plan. Pellar never
+derives an ID from text or composes keyword copy. `sourceVersions` in the
+selection error is ordered by the instant in `createdDate`, newest first.
+Versions with a missing or unreadable date come last and ties follow the ID.
+Each action seals one isolated
+`distribution` operation with the ASC signer and exact baseline. The new
+action names require a supporting reader. Existing plan and grant encoding
+is unchanged. All three actions are customer-visible.
+
+Immediately before intent, compare the full snapshot again and check the exact
+write against the configured operation routes. A route that selects another
+identity than the sealed signer stops there with `configuration_error` and
+`details.operationID`, before any intent, so the run can still be corrected
+or cancelled. Journal the exact
+target before sending. Require matching signer, ownership, approved version,
+locale, visibility and complete expected relationship on readback for
+keyword writes. Changes to other pages or the keyword source after dispatch
+cannot invalidate a verified target relationship. Inspect distribution again
+for current conflicts. Completion records `distribution` including the identifiers,
+URL, visibility, resulting keywords (null on visibility operations) and
+`searchExposureVerified=false`. Reconcile a lost response on the original
+run. No atomic compare-and-swap or storefront impression is implied.
 
 - Each action is authorized separately with the Asset Library entry fields
   (13.5); the scope seals planHash, appID, the action's complete effects and
@@ -2772,6 +2863,11 @@ pinned OpenAPI JSON or the fingerprint-verified parts of a newer one
 - For HTTP 200 `apps_getInstance` reads, Apple can return `null` for
   `accessibilityUrl`, `subscriptionStatusUrl`, `subscriptionStatusUrlForSandbox`,
   `subscriptionStatusUrlVersion` and `subscriptionStatusUrlVersionForSandbox`.
+  For HTTP 200 `apps_appStoreVersions_getToManyRelated`, these same fields
+  are eligible on included apps, and `earliestReleaseDate` and `usesIdfa`
+  on version rows. For `appStoreVersions_appStoreVersionLocalizations_getToManyRelated`
+  the eligible fields are `promotionalText` on localization rows and those
+  two version fields on included versions.
   If omitting only those null attributes makes the whole response validate,
   `schemaValidation` is `passed_with_compatibility` and
   `schemaCompatibility.omittedNullFields` lists their JSON Pointers. The
@@ -2806,7 +2902,7 @@ pinned OpenAPI JSON or the fingerprint-verified parts of a newer one
 - Size bounds: plans 8 MiB; input/grant/bindings 4 MiB. Journal: canonical
   JSONL, marker `pellar/api-mutations/1.0.0`, locked byte-CAS hash chain. `started` → `intent` or `cancelled`; intent →
   `completed`, `http_rejected` or `unknown`, never claimed twice; after a crash
-  it is unknown. A matching business readback for a supported operation appends
+  it is unknown. After a recorded 2xx, a matching business readback appends
   a `finished` event bound to the same intent. Uninstall retains the run until
   that event exists, including while a customer review reply is pending publication.
   2xx yields `http_succeeded` (status/hash/size only). A
@@ -2834,6 +2930,27 @@ complete resource witnesses and seals one fixed `protected_operation` context
   reference](../Skills/pellar/references/official-api.md) and per-operation
   catalog limitations. Zero non-deprecated protected method/path gaps does not
   mean every state, field, cascade or lifecycle action is open.
+
+First internal TestFlight enrollment accepts one team email and one internal
+group. Preparation omits the request from the returned context. The private
+plan preview includes the email. Network failures during email or username
+lookup omit the query URL from diagnostics. A unique tester for the app and
+email stops creation with
+`existingTesterID`, `groupID`, `appID` and `alreadyEnrolled`. Reuse the ID
+for a separately approved membership change only when needed. Internal
+enrollment seals the chosen identities and group access. Apply rechecks
+eligibility before intent. If that check fails without advancing the journal,
+the caller may cancel or retry with a valid grant.
+
+`businessObservation.state=matched` confirms current membership only.
+`creationAttributionVerified` and `invitationDeliveryVerified` are false.
+While membership verification is pending, an inconclusive read in `apply` or
+`observe` returns `nextAction.kind=blocked`. Resolve the cause before using
+the supplied `api run observe` command. After verification, an inconclusive
+manual check reports `businessObservation.state=unknown` for that read.
+The journal stays verified and `nextAction` remains null. After a lost
+response, a match tells the caller to stop. The write stays `unknown` and
+local `status` still offers observation. Never resend.
 
 ### 16.5 Independent App Store draft creation
 
@@ -3025,6 +3142,40 @@ combinations are `usage_error`.
   manifest pins and any request listing pin, then revalidates and recomputes from raw sources plus any
   new manifests. Saved metrics are never trusted as input. This local
   evidence confers no authority.
+
+**Offline page acquisition**. `reports pages --app ID --manifest PATH...`
+groups Detailed App Store Discovery and Engagement and App Downloads (also
+App Store Downloads) by Page Type and Page Title. It accepts DAILY, WEEKLY
+or MONTHLY instances, one granularity per run, and never calls Apple. It
+verifies manifests and segments as above and requires `Page Title`; Standard
+input is an `integrity_error` that names `reports acquisition`, which in turn
+names `reports pages` for Detailed or non-daily input. Every row must match
+the app and have an event Date on or before processingDate.
+
+- `--page-title`, `--territory` and `--device` are exact repeatable filters
+  applied after the date inventory. `observedPageTitles` lists every title in
+  the inputs before filtering, so a custom page's name can be checked.
+- For each family and event Date the instance with the latest processingDate
+  containing that date replaces the whole date, so a correction can remove a
+  page's last row. `periods` names the chosen instance and the `superseded`
+  ones. Two instances with the same processingDate for one date are an
+  `integrity_error`, even when a later revision replaces both. `missingFamilies` lists dates with rows from only one
+  family. An instance without rows covers no known period, so it neither
+  fills nor replaces a date; `emptyInstances` lists it.
+  A DAILY family is `provisional` when processed less than three days
+  (discovery) or two days (downloads) after the event Date; weekly and
+  monthly instances are never provisional.
+- Each `pages` entry has `pageType`, `pageTitle`, `attributable` (false for
+  the types `No page` and `Notification`, and for a Page Title that is empty,
+  `no page` or `null`), total `suppressedRows`, per-row `counts` and `suppressedRows` by
+  date, family, Source Type and event or download label, and `observedTotals`
+  of delivered Counts. `counts` is null when every row in the cell was
+  suppressed, and such cells add nothing to the totals. Unique Counts are
+  ignored. An absent row is unknown, never zero, and `status` is `no_rows`
+  when no row matches.
+- `--output` saves a new private file (0600) with `artifacts.reportPath`;
+  `aso assess` rejects it as an acquisition comparison. No result attributes
+  `No page` rows, subtracts from Standard totals or combines granularities.
 
 `reports subscriptions catalog` returns, offline, Apple's documented
 Subscription State / Event report descriptions, variants and granularities, not
@@ -3223,7 +3374,10 @@ preserving pending and insufficient states.
   `within_entry` in keywords). A term of several spaced words with none of
   those in a locale is placed with `field` `across_fields` and `match`
   `all_words` when each word appears in that locale's name, subtitle or
-  keyword entries.
+  keyword entries. `customPageCandidateLocales` lists the locales with an
+  `entry` placement: only whole keyword entries can be custom page keywords,
+  and only once that version is approved. Confirm with
+  `custom-product-pages distribution --term`.
   `popularNotInMetadata` lists those without any placement with
   `bestSearchPopularity1to100`, highest first; it is null when the returned
   rows carry no score, and those terms come last. Each
@@ -3272,12 +3426,12 @@ that default ad active under paused parents. Never infer a resource ID
 or a lack of delivery risk from an empty `ads` array.
 
 `ads inventory --creative ID` is a read-only alternative to `--campaign`.
-It verifies the account, default product page and app before looking up
+It verifies the account, product page destination and app before looking up
 [creative review records](https://developer.apple.com/documentation/apple-ads-platform-api/find-rejection-reasons)
 by app ID. It returns `creative`, `matchingRejections` and `coverage`.
 Only records linked to the selected creative with matching or unspecified
 market, source and placement are included. The projection omits comments
-and returns record IDs, country, placement and available symbolic reason
+and returns record IDs, country, placement, available language code and symbolic reason
 codes, levels and types. Missing eligibility remains unknown even when
 the creative is VALID. An empty list does not establish approval, diagnose
 an ad validation error or resolve an uncertain write.
@@ -3289,7 +3443,43 @@ account's ACL contains an exact match for `Admin`, `API Account Manager`,
 role is required at both plan and apply time. It does not establish resource-level
 write access, billing readiness or consent. Reads never change roles.
 
-**Attribution.** `ads report` returns `source=apple_ads_attribution`,
+`ads inventory --page ID --locale L` reads the ASC page under the
+independent `--asc-profile` or ASC defaults, then checks Ads visibility,
+market eligibility, locale, copy and device asset IDs. It lists matching
+reusable creatives. `--page` is the ASC resource ID. The UUID for
+`destination.parameters.productPageId` comes from the verified app URL
+and must match the Ads product page. Compare page UUIDs independently of
+letter case. Preserve raw readback evidence and exact non-UUID fields.
+Inventory and plan output include `storefrontLanguage` with the documented
+locales, selection and `supported` (true, false or null for unknown).
+Only true permits enabling that custom destination. The locale checks
+materials and does not set language targeting or verify rendered screenshots.
+Each eligible phone or tablet class needs localized assets. Preserve asset
+order and original device keys, including `ipadPro`. For a custom creative,
+check the explicit `targeting.deviceClass.include` of every affected group
+using it against those eligible classes. Absent targeting uses the eligible
+classes. A conflicting or unrecognized selection blocks the change.
+Readback of a new creative or paused ad requires assets for every class
+eligible at that time. If they no longer qualify, the run stays unknown with
+`issue=page_unverified`. Reconciling completes it, without another create,
+once the same page qualifies again. If the approved version or its Ads assets
+changed in the meantime, the run stays unknown: inspect the recorded ID and
+prepare later changes against the current page.
+`deepLink` compares the in-app destination of the approved ASC version with
+the one Ads returns for the page. Each side has a `state`: `configured`,
+`none`, `product_page` (the page's own sharing URL) or `not_returned`, and its
+`url`. `comparison` is `conflict` when both are `configured` with different
+URLs or one is `configured` and the other `none`, `unverified` when a side is
+`not_returned` or `configured` meets `product_page`, otherwise `match`. The
+object is sealed in `customPage` and repeated at the top level of `ads plan`.
+`deepLinkNotice` explains it and is never sealed. A conflict blocks
+`enable` with `issue=deep_link_conflict`. An unverified comparison does not
+block, so test where the ad opens on a device.
+
+**Attribution.** `ads report --include-ads` adds `ads` rows keyed by ad
+and group with the report-time creative ID, type, productPageId and metrics.
+Missing metadata stays unknown. Historical destination changes can affect
+the interpretation. `ads report` returns `source=apple_ads_attribution`,
 `observedAt`, `timeRange` (1–90 inclusive ORTZ days), the selected single-market
 campaign and separate spend-ordered `campaigns`, `keywords` and `searchterms`
 arrays. The campaign report filters by `id`, while the keyword and search
@@ -3328,7 +3518,10 @@ because Apple returns them in varying order.
 `change`, OAuth identity fingerprint, `context` snapshot, original `before`
 fields, `createdAt` and required `authority` in `draft`. `planHash` is the
 canonical SHA-256 of this draft. The plan and sibling `.jsonl` journal
-are private, exclusive files. `ads status` loads both offline. `ads cancel`
+are private, exclusive files. `ads status` loads both offline. Plan and
+grant input errors retain `configuration_error` (78). Missing and unsafe
+files report the affected input and recovery step separately from invalid
+contents. Recovery requires the original plan and journal. `ads cancel`
 closes only an undispatched local proposal as `cancelled`. It cannot pause
 delivery or close an unknown write. Both previews
 show proposed `after` configuration, UTC schedules, current serving evidence
@@ -3338,7 +3531,12 @@ the average, edits can be prorated and shorter flights affect the limit.
 
 - `create-campaign`, `create-group`, `create-keyword`, `create-creative` and
   `create-ad` require `create_inactive`. Serving objects start PAUSED.
-  The reusable creative is the app's default product page. Campaigns use
+  Without page selectors the reusable creative uses the default product page.
+  With `--page` and `--locale`, create a CUSTOM_PRODUCT_PAGE creative or
+  associate its verified ID via a PAUSED ad under two paused parents.
+  The independent ASC signer and approved destination are sealed in
+  `change.customPage`. Repeat the same ASC identity at apply and reconcile.
+  Creative review and eligibility are separate from configuration readback. Campaigns use
   PAYG, TAPS, MANUAL_CPT, a single country and search results. New groups
   turn Search Match off. Campaigns and new groups need ordered bounded
   UTC timestamps with milliseconds. Keywords require EXACT or BROAD and
@@ -3354,10 +3552,95 @@ the average, edits can be prorated and shorter flights affect the limit.
 Management beyond pause requires an eligible app and, for existing
 campaigns, a bounded manual CPT schedule with no shared orders, known group
 bids and Search Match off. Active ads checked for a bid or budget edit
-must reference this app's default page. Enable also checks validation and
-placement eligibility of linked active creatives. A mismatch observed after
+must reference this app's default page or the explicitly verified CPP.
+Custom creatives require VALID status and explicit placement and country
+eligibility before association or activation. Repeat page selectors for
+activation or financial edits involving active custom creatives. Match
+the target ad's own creative, or the enabled ad of the selected group for
+group and keyword changes. For campaign activation a selected page must
+match an enabled ad under an enabled group. Ads in paused groups neither
+supply the selected page nor gate campaign activation on their review
+status. The full tree, including paused groups, remains bound to the plan.
+Inspect any default ads as well.
+Enable checks placement eligibility and ad-level `systemStatusReasons`.
+When a non-running ad has no reason in the listing, check the exact ad by
+ID. Require RUNNING without blockers or NOT_RUNNING with PAUSED_BY_USER
+alone. An unresolved, pending, rejected or incompatible ad blocks activation.
+Pause remains available. A default ad may serve when a custom ad is on hold.
+For activation, budget changes and bid changes, readback compares parent
+and child IDs, associations, delivery settings and statuses against the
+sealed tree with only the requested switch or amount applied. It also
+compares each affected group's effective device classes (explicit targeting
+within current eligibility, otherwise all eligible classes) with the sealed
+ones. A difference keeps the run unknown with `issue=device_scope_changed`,
+`adGroupID`, `authorizedDevices` and `observedDevices`.
+A mismatch observed after
 dispatch keeps the run unknown and exposes the recorded observation in
-`lastEvent.evidence`. Check delivery immediately.
+`lastEvent.evidence`. If a creative loses eligibility after activation,
+retain the observed switch status, creative ID and available status codes
+with `issue=creative_not_ready`. Check delivery immediately. Reconcile the
+same run after the blocker clears. Never repeat the switch.
+The event recorded with Apple's response already holds the observed status.
+If a check fails after Apple returned the changed resource (a rate limit,
+for example), the unknown event has `reason=readback_interrupted`, the
+failure's fields and the observed status, budget and bid. An `observedStatus`
+of ENABLED means the object may already deliver: check it immediately, then
+reconcile.
+
+While a run is unknown, `ads status`, `ads apply` and `ads reconcile` return
+`lastObservedState`. It is null until an answer about the object after the
+change was recorded. It holds `observedStatus` (absent for creatives),
+`systemStatus`, `observedBudget`, `observedBid`, `observedBidStrategy` and
+`observedAt`, the time of the answer they all come from. `lastEvent.occurredAt`
+can be later. A field that answer omitted is null.
+A failed `ads reconcile`, also during sign-in or for a wrong identity, keeps its
+original code and details such as `retryAfterSeconds`, adds the same fields and
+opens with the delivery warning for ENABLED. A failed `ads apply` does the same,
+with code `interaction_required` once the change was sent. A refused
+`ads cancel` adds the fields too. For a creation that could not be verified,
+each of these failures instead has `issue`, `returnedID` and `observedStatus`. If
+the journal cannot be written or read, the failing command still reports what it
+knows.
+- Readback can receive the object more than once, by ID and in listings of its
+  campaign. The newest read by ID with a status of ENABLED or PAUSED counts, also
+  if a later check or request fails. A listing that says ENABLED counts too. One
+  that says PAUSED does not: rows have no order, can repeat an ID and may be
+  older. So ENABLED and its warning stay until a later read by ID says PAUSED.
+- A read by ID is an answer to a request for this object that confirms its ID and
+  account and that it was not deleted. If Apple returns this object in answer to
+  a request for another one, that counts like a listing.
+- An answer without the account or deletion field, or without the ID of the
+  requested object, counts only if it says ENABLED. It starts the warning and sets
+  `latestReadIncomplete`.
+- A listing that repeats an ID stops readback with `issue=duplicate_id`.
+- Only one `ads apply` or `ads reconcile` at a time works on a run. Another one
+  stops with `interaction_required` before it contacts Apple. `ads status` stays
+  available. The claim ends with the process and covers one machine. It uses
+  `<plan>.jsonl.resume.lock`, which must not be deleted during a command.
+- An answer whose status is missing or is neither ENABLED nor PAUSED does not
+  replace the last known one. The run stays unknown with `issue=incomplete_read`,
+  also if other settings differ. `latestReadIncomplete` is then true until a read
+  by ID has a status. Without any earlier status, `observedStatus` and
+  `observedAt` are absent.
+- An object whose own app, market, parent or product page no longer matches is
+  recorded with `issue=target_changed`, even without a status. This includes
+  Apple's response to an update.
+- `lastIssue` is the code of the newest recorded difference other than
+  `incomplete_read`, and absent if that difference has no code. Readback stops at
+  the first difference. An interrupted read does not clear it, a change of status
+  does.
+- A failed journal write is checked and repeated once. If the ID of a creation
+  still cannot be saved, `ads apply` fails with `reason=resource_id_not_saved` and
+  returns it as `returnedID`. If the creation response has an unexpected parent,
+  account or existing ID, it fails with `issue=unverified_creation` and
+  `returnedID`, which `lastEvent` keeps. The same applies without `returnedID` if
+  the response says ENABLED but has no ID. Check that object with the owner. The run
+  stays unknown without `resourceID`, and `ads reconcile` never adopts it.
+- Each readback is recorded with its time, except for an unchanged result in the
+  same second. A result is unchanged only if its state, `reason`, `issue` and error
+  are the same. Once a journal has 100 events, a result that differs only in
+  `observedAt` or `retryAfterSeconds` is not recorded again. A command that fails
+  after such a read still reports its time. Others show the recorded one.
 
 **Consent and recovery.** Only `awaiting_authorization` offers an incomplete
 `authorizationTemplate`. The private grant requires its own schema,
@@ -3891,8 +4174,11 @@ Unverified; do not implement against them without observing first:
   kinds (App Store version with a custom product page version or experiment);
   store-page submits therefore never join an open submission;
 - whether `POST /v1/appCustomProductPages` requires the inline version and
-  localization creates, and whether `${local-id}` inline identifiers are
-  accepted as sent (the pinned schema lists `included` without example);
+  localization creates. Sending them with `${local-id}` identifiers was
+  accepted in the one case observed (one locale, no deep link): one
+  POST created the page, its version and its localization. The new page had
+  no placements and read `visible: true` with a `url` while its version was
+  still PREPARE_FOR_SUBMISSION;
 - what `{started: true}` does on an experiment still needing review, and
   whether `{started: false}` stops a running one;
   `stop_product_page_experiment` completes only on observed STOPPED/COMPLETED
@@ -3904,7 +4190,9 @@ Unverified; do not implement against them without observing first:
   asset or previous placements (witness checks would show it), and whether a
   group may be empty between removal and creation;
 - the state of a placement created by `POST /v1/appAssetLibraryPlacements`
-  (`ACTIVE` or a `PARENT_*` value);
+  on an App Store version or experiment (`ACTIVE` or a `PARENT_*` value). On
+  a draft custom product page, observed creates read `ACTIVE` and screenshot
+  groups listed them in creation order;
 - whether a READY_FOR_SALE localization's placements reflect the live store
   page, and what legacy `appScreenshotSets` show after placement changes;
 - whether `GET /v1/appAssetLibraryImages|Videos/{id}/placements` covers every
@@ -3913,6 +4201,27 @@ Unverified; do not implement against them without observing first:
 - what `DELETE /v1/appAssetLibraryImages|Videos/{id}` returns and whether a
   later GET is exactly 404 immediately; anything else leaves the deletion
   `unknown`;
+- for custom page distribution: the response to a conflicting keyword
+  combination or a keyword outside the source (409 or 422), whether keyword
+  writes are refused while a newer page version is in review, whether every
+  approved page starts out visible, whether ASC still returns `url` for a hidden
+  page (without it Pellar cannot show the page again, only App Store Connect
+  can), whether hiding keeps the keyword links that showing then uses,
+  whether `visible` is the same control as the Help's Disable Link and the
+  Ads `HIDDEN` state, and whether Ads `productPageId` always equals the
+  sharing URL's `ppid` (they matched in the one case observed; Pellar
+  requires it). `appKeywords` IDs
+  equal the keyword text in reads observed for one app, which `--term` relies
+  on. In the one case observed, an approved page read `visible: true` with a
+  `url` and added keywords matched their readback. Removal and visibility
+  changes remain unobserved, and Pellar cannot read which page search shows;
+- what Apple Ads returns as a page's `deepLink` when one is configured. In the
+  one case observed, a page without one read null in ASC and an empty string
+  in Ads. Apple's example shows the page's own sharing URL instead, which also
+  reads as no in-app destination;
+- whether Detailed report rows carry a custom page's name as Page Title
+  (documented; only `Default product page` and `No page` observed) and
+  whether search result impressions of a custom page ever leave `No page`;
 - whether a version created by `POST /v1/appStoreVersions` inherits copy
   (description, keywords, URLs); screenshots and localizations do.
 
@@ -4007,8 +4316,9 @@ the journal or authorizes a replay from an incomplete record.
 | Release machine state | `pellar/2.0.0` |
 | Storefront manifest, archive provenance sidecar, export distribution manifest, report download owner | `pellar/1.0.0` |
 | Acquisition comparison | `pellar/acquisition/1.0.0` |
+| Acquisition by product page | `pellar/page-acquisition/1.0.0` |
 | Store observation (reads search and popularity `1.0.0`) | `pellar/store-observation/1.1.0` |
-| Apple Ads plan / grant / journal start | `pellar/ads-plan/1.0.0` / `pellar/ads-grant/1.0.0` / `pellar/ads-journal/1.0.0` |
+| Apple Ads plan / grant / journal start | `pellar/ads-plan/1.0.0` (default) or `pellar/ads-plan/1.1.0` (CPP) / `pellar/ads-grant/1.0.0` / `pellar/ads-journal/1.0.0` |
 | Store assessment | `pellar/store-assessment/1.1.0` |
 | Market snapshot | `pellar/market/1` |
 | Export Build Upload reservation sidecar | `pellar/3.0.0` |

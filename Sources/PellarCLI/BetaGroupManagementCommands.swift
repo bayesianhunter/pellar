@@ -38,7 +38,7 @@ public struct BetaGroupsPlanCommand: ParsableCommand {
 public struct BetaGroupsPlanCreateCommand: ParsableCommand {
     public static let configuration = CommandConfiguration(commandName: "create", abstract: "Seal one exact create/update group draft, without ASC writes.")
     @OptionGroup public var global: GlobalOptions
-    @Option(name: .customLong("input"), help: "Saved `beta-groups prepare --output` draft.") public var input: String
+    @Option(name: .customLong("input"), help: "JSON create draft for a new group, including any public link settings, or the update draft from `beta-groups prepare --output`.") public var input: String
     @Option(name: .customLong("output"), help: "New private path for the sealed plan.") public var output: String
     public init() {}
     public func run() throws {

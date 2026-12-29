@@ -5,6 +5,11 @@ import Testing
 @Suite("Fixed protected operation input and raw-route boundaries")
 struct ProtectedAPIPolicyTests {
     private func input(_ action: ProtectedAPIAction, ids: [String] = ["member-1"], query: [String: JSONValue] = [:]) -> APIOperationInput {
+        if action == .createInternalTester {
+            let groups: [JSONValue] = ids.map { ["id": .string($0), "type": "betaGroups"] }
+            return .init(operationID: action.operationID, query: query, body: ["data": ["type": "betaTesters",
+                "attributes": ["email": "synthetic@example.invalid"], "relationships": ["betaGroups": ["data": .array(groups)]]]])
+        }
         if action == .createDraftVersion {
             let target = try! AppStoreDraftTarget(appID: "app-1", marketingVersion: "1.1", platform: "IOS")
             let value = target.operationInput()
@@ -24,6 +29,29 @@ struct ProtectedAPIPolicyTests {
         #expect(try OfficialAPIMutationPolicy.route(input: value, catalog: catalog).kind == "native_workflow_required")
         #expect(throws: OpsError.self) { try OfficialAPIMutationPolicy.requireGenericExecution(input: value, catalog: catalog) }
         #expect(throws: OpsError.self) { _ = try action.resourceIDs(input: input(action, query: ["limit": 1])) }
+    }
+    @Test("first invitation accepts only one email and one group with no inline changes")
+    func invitationScope() throws {
+        let action = ProtectedAPIAction.createInternalTester
+        let value = input(action)
+        #expect(try action.resourceIDs(input: value) == ["member-1"])
+        for ids in [[], ["one", "two"], ["bad/id"]] {
+            #expect(throws: OpsError.self) { _ = try action.resourceIDs(input: input(action, ids: ids)) }
+        }
+        guard case .object(let root)? = value.body, case .object(let data)? = root["data"] else { Issue.record("missing invitation"); return }
+        for email in ["", "a@b,c@d", "two@@example.invalid", "first last@example.invalid", "a@b\n"] {
+            var invalid = data
+            invalid["attributes"] = ["email": .string(email)]
+            #expect(throws: OpsError.self) { _ = try InternalTesterInvitation(input: .init(operationID: action.operationID, body: ["data": .object(invalid)])) }
+        }
+        for key in ["attributes", "relationships"] {
+            var invalid = data
+            guard case .object(var nested)? = data[key] else { Issue.record("missing object"); return }
+            if key == "attributes" { nested["firstName"] = "Unexpected" }
+            else { nested["builds"] = ["data": [["type": "builds", "id": "build-1"]]] }
+            invalid[key] = .object(nested)
+            #expect(throws: OpsError.self) { _ = try InternalTesterInvitation(input: .init(operationID: action.operationID, body: ["data": .object(invalid)])) }
+        }
     }
     @Test("relationship members cannot hide new resources, duplicate IDs or changed ordering", arguments: [ProtectedAPIAction.addGroupTesters, .addTesterGroups, .addTesterBuilds, .addBuildGroups, .addBuildTesters])
     func relationshipMembers(_ action: ProtectedAPIAction) throws {

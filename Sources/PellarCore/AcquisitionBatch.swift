@@ -99,7 +99,7 @@ extension AcquisitionAnalysis {
             }
         }
 
-        private static func count(_ text: String) throws -> Int? {
+        package static func count(_ text: String) throws -> Int? {
             let raw = text.trimmingCharacters(in: .whitespaces)
             if ["", "-", "—", "*", "suppressed", "n/a", "null"].contains(raw.lowercased()) ||
                 raw.wholeMatch(of: /< *[0-9]+/) != nil { return nil }
@@ -109,7 +109,7 @@ extension AcquisitionAnalysis {
             return value
         }
 
-        private static func fields(_ line: Substring) throws -> [String] {
+        package static func fields(_ line: Substring) throws -> [String] {
             if !line.contains("\"") {
                 return line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
             }

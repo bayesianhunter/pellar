@@ -17,22 +17,47 @@ struct OperationAccess: Codable {
             .appendingPathComponent(try CanonicalJSON.sha256(of: [config.path, app]))
     }
 
+    private var recordKey: String {
+        get throws { try CanonicalJSON.sha256(of: JSONValue.object(["operation": .string(operation), "identity": identity.json])) }
+    }
+
     func record() throws {
-        let name = try CanonicalJSON.sha256(of: JSONValue.object(["operation": .string(operation), "identity": identity.json]))
-        let path = try Self.directory(app: app).appendingPathComponent(name + ".json").path
+        let path = try Self.directory(app: app).appendingPathComponent(recordKey + ".json").path
         try SecureLocalFile.writePrivate(JSONEncoder().encode(self), to: path)
+    }
+
+    // Only old operation hints used an untagged team identity. Never relax
+    // decoding for credentials, authorizations or sealed plans.
+    private static func decodeHint(_ bytes: Data) throws -> Self {
+        let decoder = JSONDecoder()
+        do { return try decoder.decode(Self.self, from: bytes) }
+        catch {
+            guard case .object(var record) = try CanonicalJSON.value(from: bytes),
+                  case .object(var fields)? = record["identity"],
+                  Set(fields.keys) == ["issuerID", "keyID"] else { throw error }
+            fields["kind"] = "team"
+            record["identity"] = .object(fields)
+            return try decoder.decode(Self.self, from: CanonicalJSON.data(for: JSONValue.object(record)))
+        }
     }
 
     static func denials(app: String) throws -> [Self] {
         let root = try directory(app: app)
         guard FileManager.default.fileExists(atPath: root.path) else { return [] }
-        return try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
-            .filter { $0.pathExtension == "json" }.compactMap { file in
-                let bytes = try SecureLocalFile.readBoundedRegularFile(at: file.path, maximumBytes: 8192,
-                    requiresPrivateOwnership: true, subject: "ASC operation access")
-                let item = try JSONDecoder().decode(Self.self, from: bytes)
-                return item.app == app && item.status == 403 ? item : nil
-            }
+        var latest: [String: Self] = [:]
+        for file in try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+            where file.pathExtension == "json" {
+            let bytes = try SecureLocalFile.readBoundedRegularFile(at: file.path, maximumBytes: 8192,
+                requiresPrivateOwnership: true, subject: "ASC operation access")
+            let item = try decodeHint(bytes)
+            guard item.app == app, item.status == 403 || (200...299).contains(item.status) else { continue }
+            // Old and current filenames can coexist for the same signer.
+            let key = try item.recordKey
+            if let old = latest[key], old.observedAt > item.observedAt ||
+                (old.observedAt == item.observedAt && old.status == 403) { continue }
+            latest[key] = item
+        }
+        return latest.values.filter { $0.status == 403 }
     }
 
     /// Without an app and a positively identified signer, no operation can be ruled out.
@@ -72,6 +97,8 @@ struct OperationAccessTransport: ASCTransporting {
     let path: String
     let app: String?
     let identity: APICredentialIdentity
+
+    func validate(_ request: ASCRequest) throws { try base.validate(request) }
 
     func send(_ request: ASCRequest) async throws -> ASCResponse {
         let response = try await base.send(request)

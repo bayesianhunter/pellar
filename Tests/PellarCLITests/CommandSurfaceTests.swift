@@ -94,7 +94,7 @@ struct ValueOptionCollisionTests {
             KnownValueOptions.all == [
                 "--key-kind", "--lane", "--plan-hash", "--predecessor-run-id", "--recover-run-id",
                 "--target", "--kind", "--parent", "--description", "--treatment",
-                "--icon-name",
+                "--icon-name", "--asc-profile", "--source-version-id", "--page-title",
                 "--goal", "--section", "--release-enabled",
                 "--issuer-id", "--new-name", "--key-id", "--private-key", "--limit", "--cursor", "--app", "--territory",
                 "--request", "--report", "--instance", "--granularity", "--processing-date",

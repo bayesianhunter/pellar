@@ -1,7 +1,7 @@
 {
   "historicalEvidence": [],
   "metadata": {
-    "coverageSourceSHA256": "03176dc699edbeea61842eac79e0f00f67790fcc5ceb7e66c62474dcf1a63d3a",
+    "coverageSourceSHA256": "035eb99c162a7168ddd086408dc599d11c1880df0083e0a8a0e7c4bbdb357e3e",
     "operationCount": 1342,
     "pathCount": 1032,
     "resourceCount": 210,
@@ -3049,11 +3049,11 @@
       "evidence": [
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-17",
+          "observedAt": "2026-12-29",
           "operationID": "appClipDefaultExperiences_releaseWithAppStoreVersion_updateToOneRelationship",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "9bc1c2b264860657911020e09030182e3ed7e6583291f07b03854e53d91d1e14",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "toolRevision": "pre-release synthetic verification"
         }
       ],
@@ -3081,11 +3081,11 @@
         },
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-20",
+          "observedAt": "2026-12-29",
           "operationID": "appClipDefaultExperiences_releaseWithAppStoreVersion_updateToOneRelationship",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "8f47e0f6bfc27c036d5f6a5a51eaf6d0b43b0195d0102e3fe2f241fec0d9ac60",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "specificationSHA256": "ba2ab338aa3ecb68948aefa5514d56d22df933422b9d8b5b25f17569e0d3e259",
           "stage": "transport_execution",
           "toolRevision": "ASC 4.6.1 candidate; validated by the accompanying offline regression run"
@@ -3735,12 +3735,35 @@
       "workflowIDs": []
     },
     {
-      "clientReferences": [],
-      "commands": [],
+      "clientReferences": [
+        {
+          "file": "Sources/PellarASC/ASCDistribution.swift",
+          "function": "changeDistribution",
+          "line": 217
+        }
+      ],
+      "commands": [
+        "pellar asset-library review-prepare",
+        "pellar asset-library review-status",
+        "pellar custom-product-pages",
+        "pellar experiments",
+        "pellar product-pages"
+      ],
       "deprecated": false,
-      "evidence": [],
-      "integration": "not_integrated",
-      "limitations": [],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "operationID": "appCustomProductPageLocalizations_searchKeywords_deleteToManyRelationship",
+          "reference": "Tests/PellarCLITests/CPPDistributionTests.swift",
+          "scope": "Approved iOS localized ID sets, precise relationship deltas and page visibility using an injected transport. Search exposure is unknown."
+        }
+      ],
+      "integration": "workflow_available",
+      "limitations": [
+        "Exact draft treatment icon selection is integrated. Missing or incomplete published-build icon evidence remains notValidated; neither configuration readback nor promotion proves customer visibility.",
+        "Experiment start is supported; stop is blocked pending verified semantics. A shared PATCH endpoint does not mean every attribute/state is supported.",
+        "Standalone asset review supports only processed, unplaced assets on an app with a live version; approval is not storefront publication. Direct live-version creative replacement is not integrated."
+      ],
       "method": "DELETE",
       "operationID": "appCustomProductPageLocalizations_searchKeywords_deleteToManyRelationship",
       "path": "/v1/appCustomProductPageLocalizations/{id}/relationships/searchKeywords",
@@ -3759,16 +3782,34 @@
           "toolRevision": "ASC 4.6.1 candidate; validated by the accompanying offline regression run"
         }
       ],
-      "verification": "not_recorded",
-      "workflowIDs": []
+      "verification": "synthetic",
+      "workflowIDs": [
+        "product_pages"
+      ]
     },
     {
-      "clientReferences": [],
-      "commands": [],
+      "clientReferences": [
+        {
+          "file": "Sources/PellarASC/ASCDistribution.swift",
+          "function": "distributionRequest",
+          "line": 208
+        }
+      ],
+      "commands": [
+        "pellar asset-library review-prepare",
+        "pellar asset-library review-status",
+        "pellar custom-product-pages",
+        "pellar experiments",
+        "pellar product-pages"
+      ],
       "deprecated": false,
       "evidence": [],
-      "integration": "not_integrated",
-      "limitations": [],
+      "integration": "workflow_available",
+      "limitations": [
+        "Exact draft treatment icon selection is integrated. Missing or incomplete published-build icon evidence remains notValidated; neither configuration readback nor promotion proves customer visibility.",
+        "Experiment start is supported; stop is blocked pending verified semantics. A shared PATCH endpoint does not mean every attribute/state is supported.",
+        "Standalone asset review supports only processed, unplaced assets on an app with a live version; approval is not storefront publication. Direct live-version creative replacement is not integrated."
+      ],
       "method": "GET",
       "operationID": "appCustomProductPageLocalizations_searchKeywords_getToManyRelationship",
       "path": "/v1/appCustomProductPageLocalizations/{id}/relationships/searchKeywords",
@@ -3788,15 +3829,40 @@
         }
       ],
       "verification": "not_recorded",
-      "workflowIDs": []
+      "workflowIDs": [
+        "product_pages"
+      ]
     },
     {
-      "clientReferences": [],
-      "commands": [],
+      "clientReferences": [
+        {
+          "file": "Sources/PellarASC/ASCDistribution.swift",
+          "function": "changeDistribution",
+          "line": 217
+        }
+      ],
+      "commands": [
+        "pellar asset-library review-prepare",
+        "pellar asset-library review-status",
+        "pellar custom-product-pages",
+        "pellar experiments",
+        "pellar product-pages"
+      ],
       "deprecated": false,
-      "evidence": [],
-      "integration": "not_integrated",
-      "limitations": [],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "operationID": "appCustomProductPageLocalizations_searchKeywords_createToManyRelationship",
+          "reference": "Tests/PellarCLITests/CPPDistributionTests.swift",
+          "scope": "Approved iOS localized ID sets, precise relationship deltas and page visibility using an injected transport. Search exposure is unknown."
+        }
+      ],
+      "integration": "workflow_available",
+      "limitations": [
+        "Exact draft treatment icon selection is integrated. Missing or incomplete published-build icon evidence remains notValidated; neither configuration readback nor promotion proves customer visibility.",
+        "Experiment start is supported; stop is blocked pending verified semantics. A shared PATCH endpoint does not mean every attribute/state is supported.",
+        "Standalone asset review supports only processed, unplaced assets on an app with a live version; approval is not storefront publication. Direct live-version creative replacement is not integrated."
+      ],
       "method": "POST",
       "operationID": "appCustomProductPageLocalizations_searchKeywords_createToManyRelationship",
       "path": "/v1/appCustomProductPageLocalizations/{id}/relationships/searchKeywords",
@@ -3815,16 +3881,41 @@
           "toolRevision": "ASC 4.6.1 candidate; validated by the accompanying offline regression run"
         }
       ],
-      "verification": "not_recorded",
-      "workflowIDs": []
+      "verification": "synthetic",
+      "workflowIDs": [
+        "product_pages"
+      ]
     },
     {
-      "clientReferences": [],
-      "commands": [],
+      "clientReferences": [
+        {
+          "file": "Sources/PellarASC/ASCDistribution.swift",
+          "function": "keywordIDs",
+          "line": 6
+        }
+      ],
+      "commands": [
+        "pellar asset-library review-prepare",
+        "pellar asset-library review-status",
+        "pellar custom-product-pages",
+        "pellar experiments",
+        "pellar product-pages"
+      ],
       "deprecated": false,
-      "evidence": [],
-      "integration": "not_integrated",
-      "limitations": [],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "operationID": "appCustomProductPageLocalizations_searchKeywords_getToManyRelated",
+          "reference": "Tests/PellarCLITests/CPPDistributionTests.swift",
+          "scope": "Approved iOS localized ID sets, precise relationship deltas and page visibility using an injected transport. Search exposure is unknown."
+        }
+      ],
+      "integration": "workflow_available",
+      "limitations": [
+        "Exact draft treatment icon selection is integrated. Missing or incomplete published-build icon evidence remains notValidated; neither configuration readback nor promotion proves customer visibility.",
+        "Experiment start is supported; stop is blocked pending verified semantics. A shared PATCH endpoint does not mean every attribute/state is supported.",
+        "Standalone asset review supports only processed, unplaced assets on an app with a live version; approval is not storefront publication. Direct live-version creative replacement is not integrated."
+      ],
       "method": "GET",
       "operationID": "appCustomProductPageLocalizations_searchKeywords_getToManyRelated",
       "path": "/v1/appCustomProductPageLocalizations/{id}/searchKeywords",
@@ -3843,8 +3934,10 @@
           "toolRevision": "ASC 4.6.1 candidate; validated by the accompanying offline regression run"
         }
       ],
-      "verification": "not_recorded",
-      "workflowIDs": []
+      "verification": "synthetic",
+      "workflowIDs": [
+        "product_pages"
+      ]
     },
     {
       "clientReferences": [
@@ -3962,6 +4055,11 @@
     },
     {
       "clientReferences": [
+        {
+          "file": "Sources/PellarASC/ASCDistribution.swift",
+          "function": "approvedLocalizations",
+          "line": 22
+        },
         {
           "file": "Sources/PellarASC/ASCProductPages.swift",
           "function": "listCustomProductPageLocalizations",
@@ -4149,12 +4247,36 @@
       ]
     },
     {
-      "clientReferences": [],
-      "commands": [],
+      "clientReferences": [
+        {
+          "file": "Sources/PellarASC/ASCDistribution.swift",
+          "function": "distributionRequest",
+          "line": 204
+        }
+      ],
+      "commands": [
+        "pellar asset-library review-prepare",
+        "pellar asset-library review-status",
+        "pellar custom-product-pages",
+        "pellar experiments",
+        "pellar product-pages"
+      ],
       "deprecated": false,
-      "evidence": [],
-      "integration": "not_integrated",
-      "limitations": [],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "operationID": "appCustomProductPages_updateInstance",
+          "reference": "Tests/PellarCLITests/CPPDistributionTests.swift",
+          "scope": "Approved iOS localized ID sets, precise relationship deltas and page visibility using an injected transport. Search exposure is unknown."
+        }
+      ],
+      "integration": "workflow_available",
+      "limitations": [
+        "Exact draft treatment icon selection is integrated. Missing or incomplete published-build icon evidence remains notValidated; neither configuration readback nor promotion proves customer visibility.",
+        "Experiment start is supported; stop is blocked pending verified semantics. A shared PATCH endpoint does not mean every attribute/state is supported.",
+        "Only page-wide visibility on an approved page. No rename or storefront visibility proof.",
+        "Standalone asset review supports only processed, unplaced assets on an app with a live version; approval is not storefront publication. Direct live-version creative replacement is not integrated."
+      ],
       "method": "PATCH",
       "operationID": "appCustomProductPages_updateInstance",
       "path": "/v1/appCustomProductPages/{id}",
@@ -4173,11 +4295,18 @@
           "toolRevision": "ASC 4.6.1 candidate; validated by the accompanying offline regression run"
         }
       ],
-      "verification": "not_recorded",
-      "workflowIDs": []
+      "verification": "synthetic",
+      "workflowIDs": [
+        "product_pages"
+      ]
     },
     {
       "clientReferences": [
+        {
+          "file": "Sources/PellarASC/ASCDistribution.swift",
+          "function": "approvedLocalizations",
+          "line": 16
+        },
         {
           "file": "Sources/PellarASC/ASCProductPages.swift",
           "function": "listCustomProductPageVersions",
@@ -8429,12 +8558,35 @@
       "workflowIDs": []
     },
     {
-      "clientReferences": [],
-      "commands": [],
+      "clientReferences": [
+        {
+          "file": "Sources/PellarASC/ASCDistribution.swift",
+          "function": "keywordIDs",
+          "line": 6
+        }
+      ],
+      "commands": [
+        "pellar asset-library review-prepare",
+        "pellar asset-library review-status",
+        "pellar custom-product-pages",
+        "pellar experiments",
+        "pellar product-pages"
+      ],
       "deprecated": false,
-      "evidence": [],
-      "integration": "not_integrated",
-      "limitations": [],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "operationID": "appStoreVersionLocalizations_searchKeywords_getToManyRelated",
+          "reference": "Tests/PellarCLITests/CPPDistributionTests.swift",
+          "scope": "Approved iOS localized ID sets, precise relationship deltas and page visibility using an injected transport. Search exposure is unknown."
+        }
+      ],
+      "integration": "workflow_available",
+      "limitations": [
+        "Exact draft treatment icon selection is integrated. Missing or incomplete published-build icon evidence remains notValidated; neither configuration readback nor promotion proves customer visibility.",
+        "Experiment start is supported; stop is blocked pending verified semantics. A shared PATCH endpoint does not mean every attribute/state is supported.",
+        "Standalone asset review supports only processed, unplaced assets on an app with a live version; approval is not storefront publication. Direct live-version creative replacement is not integrated."
+      ],
       "method": "GET",
       "operationID": "appStoreVersionLocalizations_searchKeywords_getToManyRelated",
       "path": "/v1/appStoreVersionLocalizations/{id}/searchKeywords",
@@ -8453,8 +8605,10 @@
           "toolRevision": "ASC 4.6.1 candidate; validated by the accompanying offline regression run"
         }
       ],
-      "verification": "not_recorded",
-      "workflowIDs": []
+      "verification": "synthetic",
+      "workflowIDs": [
+        "product_pages"
+      ]
     },
     {
       "clientReferences": [
@@ -8828,11 +8982,11 @@
       "evidence": [
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-17",
+          "observedAt": "2026-12-29",
           "operationID": "appStoreVersions_createInstance",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "9bc1c2b264860657911020e09030182e3ed7e6583291f07b03854e53d91d1e14",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "toolRevision": "pre-release synthetic verification"
         }
       ],
@@ -8861,11 +9015,11 @@
         },
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-20",
+          "observedAt": "2026-12-29",
           "operationID": "appStoreVersions_createInstance",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "8f47e0f6bfc27c036d5f6a5a51eaf6d0b43b0195d0102e3fe2f241fec0d9ac60",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "specificationSHA256": "ba2ab338aa3ecb68948aefa5514d56d22df933422b9d8b5b25f17569e0d3e259",
           "stage": "transport_execution",
           "toolRevision": "ASC 4.6.1 candidate; validated by the accompanying offline regression run"
@@ -8900,11 +9054,11 @@
       "evidence": [
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-17",
+          "observedAt": "2026-12-29",
           "operationID": "appStoreVersions_deleteInstance",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "9bc1c2b264860657911020e09030182e3ed7e6583291f07b03854e53d91d1e14",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "toolRevision": "pre-release synthetic verification"
         }
       ],
@@ -8932,11 +9086,11 @@
         },
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-20",
+          "observedAt": "2026-12-29",
           "operationID": "appStoreVersions_deleteInstance",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "8f47e0f6bfc27c036d5f6a5a51eaf6d0b43b0195d0102e3fe2f241fec0d9ac60",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "specificationSHA256": "ba2ab338aa3ecb68948aefa5514d56d22df933422b9d8b5b25f17569e0d3e259",
           "stage": "transport_execution",
           "toolRevision": "ASC 4.6.1 candidate; validated by the accompanying offline regression run"
@@ -9200,6 +9354,11 @@
           "line": 68
         },
         {
+          "file": "Sources/PellarASC/ASCDistribution.swift",
+          "function": "versionLocalization",
+          "line": 160
+        },
+        {
           "file": "Sources/PellarASC/ASCPPOPromotion.swift",
           "function": "promotionVersionLocalizations",
           "line": 7
@@ -9214,17 +9373,25 @@
         "pellar api plan",
         "pellar api run",
         "pellar app-store-versions",
+        "pellar asset-library review-prepare",
+        "pellar asset-library review-status",
+        "pellar custom-product-pages",
+        "pellar experiments",
         "pellar plan",
         "pellar ppo-promotions",
+        "pellar product-pages",
         "pellar run"
       ],
       "deprecated": false,
       "evidence": [],
       "integration": "workflow_available",
       "limitations": [
+        "Exact draft treatment icon selection is integrated. Missing or incomplete published-build icon evidence remains notValidated; neither configuration readback nor promotion proves customer visibility.",
+        "Experiment start is supported; stop is blocked pending verified semantics. A shared PATCH endpoint does not mean every attribute/state is supported.",
         "Irreversible media promotion does not replace the default binary icon; HTTP success, business readback, original-run attribution and customer visibility are separate.",
         "Only exact non-running experiments and complete before/after media coverage; automatic stop and winner selection are outside scope.",
-        "Phased release is observe-only; no inferred legal or export-compliance declaration."
+        "Phased release is observe-only; no inferred legal or export-compliance declaration.",
+        "Standalone asset review supports only processed, unplaced assets on an app with a live version; approval is not storefront publication. Direct live-version creative replacement is not integrated."
       ],
       "method": "GET",
       "operationID": "appStoreVersions_appStoreVersionLocalizations_getToManyRelated",
@@ -9247,6 +9414,7 @@
       "verification": "not_recorded",
       "workflowIDs": [
         "ppo_promotion",
+        "product_pages",
         "store_readiness"
       ]
     },
@@ -9507,11 +9675,11 @@
       "evidence": [
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-17",
+          "observedAt": "2026-12-29",
           "operationID": "appStoreVersions_appClipDefaultExperience_updateToOneRelationship",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "9bc1c2b264860657911020e09030182e3ed7e6583291f07b03854e53d91d1e14",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "toolRevision": "pre-release synthetic verification"
         }
       ],
@@ -9539,11 +9707,11 @@
         },
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-20",
+          "observedAt": "2026-12-29",
           "operationID": "appStoreVersions_appClipDefaultExperience_updateToOneRelationship",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "8f47e0f6bfc27c036d5f6a5a51eaf6d0b43b0195d0102e3fe2f241fec0d9ac60",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "specificationSHA256": "ba2ab338aa3ecb68948aefa5514d56d22df933422b9d8b5b25f17569e0d3e259",
           "stage": "transport_execution",
           "toolRevision": "ASC 4.6.1 candidate; validated by the accompanying offline regression run"
@@ -10309,6 +10477,11 @@
     },
     {
       "clientReferences": [
+        {
+          "file": "Sources/PellarASC/ASCDistribution.swift",
+          "function": "distribution",
+          "line": 78
+        },
         {
           "file": "Sources/PellarASC/ASCProductPages.swift",
           "function": "listCustomProductPages",
@@ -12778,12 +12951,35 @@
       ]
     },
     {
-      "clientReferences": [],
-      "commands": [],
+      "clientReferences": [
+        {
+          "file": "Sources/PellarASC/ASCDistribution.swift",
+          "function": "keywordIDs",
+          "line": 6
+        }
+      ],
+      "commands": [
+        "pellar asset-library review-prepare",
+        "pellar asset-library review-status",
+        "pellar custom-product-pages",
+        "pellar experiments",
+        "pellar product-pages"
+      ],
       "deprecated": false,
-      "evidence": [],
-      "integration": "not_integrated",
-      "limitations": [],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "operationID": "apps_searchKeywords_getToManyRelated",
+          "reference": "Tests/PellarCLITests/CPPDistributionTests.swift",
+          "scope": "Approved iOS localized ID sets, precise relationship deltas and page visibility using an injected transport. Search exposure is unknown."
+        }
+      ],
+      "integration": "workflow_available",
+      "limitations": [
+        "Exact draft treatment icon selection is integrated. Missing or incomplete published-build icon evidence remains notValidated; neither configuration readback nor promotion proves customer visibility.",
+        "Experiment start is supported; stop is blocked pending verified semantics. A shared PATCH endpoint does not mean every attribute/state is supported.",
+        "Standalone asset review supports only processed, unplaced assets on an app with a live version; approval is not storefront publication. Direct live-version creative replacement is not integrated."
+      ],
       "method": "GET",
       "operationID": "apps_searchKeywords_getToManyRelated",
       "path": "/v1/apps/{id}/searchKeywords",
@@ -12802,8 +12998,10 @@
           "toolRevision": "ASC 4.6.1 candidate; validated by the accompanying offline regression run"
         }
       ],
-      "verification": "not_recorded",
-      "workflowIDs": []
+      "verification": "synthetic",
+      "workflowIDs": [
+        "product_pages"
+      ]
     },
     {
       "clientReferences": [],
@@ -15112,16 +15310,17 @@
       "evidence": [
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-17",
+          "observedAt": "2026-12-29",
           "operationID": "betaGroups_betaTesters_createToManyRelationship",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "9bc1c2b264860657911020e09030182e3ed7e6583291f07b03854e53d91d1e14",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "toolRevision": "pre-release synthetic verification"
         }
       ],
       "integration": "workflow_available",
       "limitations": [
+        "Internal enrollment requires a unique tester for this app and email who is not already in the group. Use protected betaTesters_createInstance for the first enrollment.",
         "Internal membership requires an exact current ASC team user, an eligible role and app access; aliases, missing roles or unavailable Users API access fail closed. Current group builds must be proven eligible. No implicit user creation or team-role changes.",
         "One exact independently authorized operation; fresh current registry, app ownership and resource witnesses are required at apply. See Skills/pellar/references/official-api.md; synthetic availability is not production verification."
       ],
@@ -15144,11 +15343,11 @@
         },
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-20",
+          "observedAt": "2026-12-29",
           "operationID": "betaGroups_betaTesters_createToManyRelationship",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "8f47e0f6bfc27c036d5f6a5a51eaf6d0b43b0195d0102e3fe2f241fec0d9ac60",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "specificationSHA256": "ba2ab338aa3ecb68948aefa5514d56d22df933422b9d8b5b25f17569e0d3e259",
           "stage": "transport_execution",
           "toolRevision": "ASC 4.6.1 candidate; validated by the accompanying offline regression run"
@@ -15577,12 +15776,41 @@
       "workflowIDs": []
     },
     {
-      "clientReferences": [],
-      "commands": [],
+      "clientReferences": [
+        {
+          "file": "Sources/PellarExecution/ProtectedAPIExecution.swift",
+          "function": "prepare",
+          "line": 15
+        },
+        {
+          "file": "Sources/PellarCLI/ProtectedAPICommands.swift",
+          "function": "run",
+          "line": 18
+        }
+      ],
+      "commands": [
+        "pellar api plan prepare",
+        "pellar api plan show",
+        "pellar api run",
+        "pellar app-store-versions prepare-draft"
+      ],
       "deprecated": false,
-      "evidence": [],
-      "integration": "not_integrated",
-      "limitations": [],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "observedAt": "2026-12-29",
+          "operationID": "betaTesters_createInstance",
+          "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
+          "toolRevision": "pre-release synthetic verification"
+        }
+      ],
+      "integration": "workflow_available",
+      "limitations": [
+        "One exact independently authorized operation; fresh current registry, app ownership and resource witnesses are required at apply. See Skills/pellar/references/official-api.md; synthetic availability is not production verification.",
+        "Only one eligible team email and one internal group on the registered app. Requires no existing app tester or membership. No standalone creation, external groups, inline builds or team account changes. Membership readback does not prove mail delivery or acceptance."
+      ],
       "method": "POST",
       "operationID": "betaTesters_createInstance",
       "path": "/v1/betaTesters",
@@ -15602,18 +15830,20 @@
         },
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-29",
+          "observedAt": "2026-12-29",
           "operationID": "betaTesters_createInstance",
-          "reference": "Tests/PellarExecutionTests/OfficialAPIMutationExecutionTests.swift",
-          "scope": "Injected transport verifies exact webhook mutation and standalone tester creation, protected-delivery refusal, grant and runtime preflight, and single dispatch after definite refusal or ambiguity. Definitive refusals preserve sanitized diagnostics. No live account.",
-          "sourceSHA256": "7d22b4829da8f6fdcfb2228a4eebc48b3a31d8256746e827521d9e16a769d851",
+          "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "specificationSHA256": "ba2ab338aa3ecb68948aefa5514d56d22df933422b9d8b5b25f17569e0d3e259",
           "stage": "transport_execution",
           "toolRevision": "ASC 4.6.1 candidate; validated by the accompanying offline regression run"
         }
       ],
-      "verification": "not_recorded",
-      "workflowIDs": []
+      "verification": "synthetic",
+      "workflowIDs": [
+        "protected_api_operations"
+      ]
     },
     {
       "clientReferences": [],
@@ -15918,16 +16148,17 @@
       "evidence": [
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-17",
+          "observedAt": "2026-12-29",
           "operationID": "betaTesters_betaGroups_createToManyRelationship",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "9bc1c2b264860657911020e09030182e3ed7e6583291f07b03854e53d91d1e14",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "toolRevision": "pre-release synthetic verification"
         }
       ],
       "integration": "workflow_available",
       "limitations": [
+        "Internal enrollment requires a unique tester for this app and email who is not already in the group. Use protected betaTesters_createInstance for the first enrollment.",
         "One audience per operation. Internal enrollment requires an exact current team-user/role/app-access proof. No inline group creation or silent audience selection.",
         "One exact independently authorized operation; fresh current registry, app ownership and resource witnesses are required at apply. See Skills/pellar/references/official-api.md; synthetic availability is not production verification."
       ],
@@ -15950,11 +16181,11 @@
         },
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-20",
+          "observedAt": "2026-12-29",
           "operationID": "betaTesters_betaGroups_createToManyRelationship",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "8f47e0f6bfc27c036d5f6a5a51eaf6d0b43b0195d0102e3fe2f241fec0d9ac60",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "specificationSHA256": "ba2ab338aa3ecb68948aefa5514d56d22df933422b9d8b5b25f17569e0d3e259",
           "stage": "transport_execution",
           "toolRevision": "ASC 4.6.1 candidate; validated by the accompanying offline regression run"
@@ -16044,11 +16275,11 @@
       "evidence": [
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-17",
+          "observedAt": "2026-12-29",
           "operationID": "betaTesters_builds_createToManyRelationship",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "9bc1c2b264860657911020e09030182e3ed7e6583291f07b03854e53d91d1e14",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "toolRevision": "pre-release synthetic verification"
         }
       ],
@@ -16076,11 +16307,11 @@
         },
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-20",
+          "observedAt": "2026-12-29",
           "operationID": "betaTesters_builds_createToManyRelationship",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "8f47e0f6bfc27c036d5f6a5a51eaf6d0b43b0195d0102e3fe2f241fec0d9ac60",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "specificationSHA256": "ba2ab338aa3ecb68948aefa5514d56d22df933422b9d8b5b25f17569e0d3e259",
           "stage": "transport_execution",
           "toolRevision": "ASC 4.6.1 candidate; validated by the accompanying offline regression run"
@@ -16666,11 +16897,11 @@
       "evidence": [
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-17",
+          "observedAt": "2026-12-29",
           "operationID": "buildUploads_deleteInstance",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "9bc1c2b264860657911020e09030182e3ed7e6583291f07b03854e53d91d1e14",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "toolRevision": "pre-release synthetic verification"
         }
       ],
@@ -16698,11 +16929,11 @@
         },
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-20",
+          "observedAt": "2026-12-29",
           "operationID": "buildUploads_deleteInstance",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "8f47e0f6bfc27c036d5f6a5a51eaf6d0b43b0195d0102e3fe2f241fec0d9ac60",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "specificationSHA256": "ba2ab338aa3ecb68948aefa5514d56d22df933422b9d8b5b25f17569e0d3e259",
           "stage": "transport_execution",
           "toolRevision": "ASC 4.6.1 candidate; validated by the accompanying offline regression run"
@@ -17577,11 +17808,11 @@
       "evidence": [
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-17",
+          "observedAt": "2026-12-29",
           "operationID": "builds_betaGroups_createToManyRelationship",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "9bc1c2b264860657911020e09030182e3ed7e6583291f07b03854e53d91d1e14",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "toolRevision": "pre-release synthetic verification"
         }
       ],
@@ -17609,11 +17840,11 @@
         },
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-20",
+          "observedAt": "2026-12-29",
           "operationID": "builds_betaGroups_createToManyRelationship",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "8f47e0f6bfc27c036d5f6a5a51eaf6d0b43b0195d0102e3fe2f241fec0d9ac60",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "specificationSHA256": "ba2ab338aa3ecb68948aefa5514d56d22df933422b9d8b5b25f17569e0d3e259",
           "stage": "transport_execution",
           "toolRevision": "ASC 4.6.1 candidate; validated by the accompanying offline regression run"
@@ -17787,11 +18018,11 @@
       "evidence": [
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-17",
+          "observedAt": "2026-12-29",
           "operationID": "builds_individualTesters_createToManyRelationship",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "9bc1c2b264860657911020e09030182e3ed7e6583291f07b03854e53d91d1e14",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "toolRevision": "pre-release synthetic verification"
         }
       ],
@@ -17819,11 +18050,11 @@
         },
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-20",
+          "observedAt": "2026-12-29",
           "operationID": "builds_individualTesters_createToManyRelationship",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "8f47e0f6bfc27c036d5f6a5a51eaf6d0b43b0195d0102e3fe2f241fec0d9ac60",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "specificationSHA256": "ba2ab338aa3ecb68948aefa5514d56d22df933422b9d8b5b25f17569e0d3e259",
           "stage": "transport_execution",
           "toolRevision": "ASC 4.6.1 candidate; validated by the accompanying offline regression run"
@@ -32114,11 +32345,11 @@
       "evidence": [
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-17",
+          "observedAt": "2026-12-29",
           "operationID": "reviewSubmissionItems_deleteInstance",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "9bc1c2b264860657911020e09030182e3ed7e6583291f07b03854e53d91d1e14",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "toolRevision": "pre-release synthetic verification"
         }
       ],
@@ -32146,11 +32377,11 @@
         },
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-20",
+          "observedAt": "2026-12-29",
           "operationID": "reviewSubmissionItems_deleteInstance",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "8f47e0f6bfc27c036d5f6a5a51eaf6d0b43b0195d0102e3fe2f241fec0d9ac60",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "specificationSHA256": "ba2ab338aa3ecb68948aefa5514d56d22df933422b9d8b5b25f17569e0d3e259",
           "stage": "transport_execution",
           "toolRevision": "ASC 4.6.1 candidate; validated by the accompanying offline regression run"
@@ -37811,11 +38042,11 @@
         },
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-29",
+          "observedAt": "2026-12-28",
           "operationID": "webhooks_updateInstance",
           "reference": "Tests/PellarExecutionTests/OfficialAPIMutationExecutionTests.swift",
-          "scope": "Injected transport verifies exact webhook mutation and standalone tester creation, protected-delivery refusal, grant and runtime preflight, and single dispatch after definite refusal or ambiguity. Definitive refusals preserve sanitized diagnostics. No live account.",
-          "sourceSHA256": "7d22b4829da8f6fdcfb2228a4eebc48b3a31d8256746e827521d9e16a769d851",
+          "scope": "Injected transport verifies exact webhook mutation, raw tester creation and protected-delivery refusal, grant and runtime preflight, and single dispatch after definite refusal or ambiguity. Definitive refusals preserve sanitized diagnostics. No live account.",
+          "sourceSHA256": "3daf1c957557ce63c87af34dfc7424cec919cc72986b97ad2db0169c217c1482",
           "specificationSHA256": "ba2ab338aa3ecb68948aefa5514d56d22df933422b9d8b5b25f17569e0d3e259",
           "stage": "transport_execution",
           "toolRevision": "ASC 4.6.1 candidate; validated by the accompanying offline regression run"
@@ -38243,11 +38474,11 @@
       "evidence": [
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-17",
+          "observedAt": "2026-12-29",
           "operationID": "appStoreVersionExperimentsV2_deleteInstance",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "9bc1c2b264860657911020e09030182e3ed7e6583291f07b03854e53d91d1e14",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "toolRevision": "pre-release synthetic verification"
         }
       ],
@@ -38275,11 +38506,11 @@
         },
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-20",
+          "observedAt": "2026-12-29",
           "operationID": "appStoreVersionExperimentsV2_deleteInstance",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "8f47e0f6bfc27c036d5f6a5a51eaf6d0b43b0195d0102e3fe2f241fec0d9ac60",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "specificationSHA256": "ba2ab338aa3ecb68948aefa5514d56d22df933422b9d8b5b25f17569e0d3e259",
           "stage": "transport_execution",
           "toolRevision": "ASC 4.6.1 candidate; validated by the accompanying offline regression run"
@@ -42383,8 +42614,9 @@
     "Sources/PellarASC/ASCClient.swift": "164c22aced24b9eba51f6fd0f3e406f8b25400901aa9494dbe43abcf2c243cb8",
     "Sources/PellarASC/ASCCredentialProfile.swift": "aac84b8fd6b41f80e55cbcf019d630ed372c02a7caa1c53ea3b7435421f9709c",
     "Sources/PellarASC/ASCCredentials.swift": "93cd0c0734a2c03d2b65a478bb9ec572c1ec4a7d6bead658d3108b6943ec00f5",
+    "Sources/PellarASC/ASCDistribution.swift": "66dc8f979efe87e8c14ecd4eba12647df776ac82708366e7e33ea7b1294589b7",
     "Sources/PellarASC/ASCDoctor.swift": "d4b41872bc8612055ec7eade5e29fb7a100790cb19a9e0ce5e1d62a8f95eecd9",
-    "Sources/PellarASC/ASCErrorDiagnostics.swift": "97641dead90529e78a67c5c95de91b09261ebfe9ba6b7856c8dff33d85f02050",
+    "Sources/PellarASC/ASCErrorDiagnostics.swift": "5ed6c5c92aebb0f1d63613d3057dc247c59e9160327f5d3a10b81904558f7296",
     "Sources/PellarASC/ASCModels.swift": "95895221ea44592bc81d5860a3391e3f0384bd1a2524a18a4dbe9457d15051c0",
     "Sources/PellarASC/ASCOverrides.swift": "ce51cad3e4eb088d3d82722d650404719e54673ef98db6670a12eaaf3e9db22c",
     "Sources/PellarASC/ASCPPOIcon.swift": "14259a6403b83471dc994a0a9355280b88c9642ce8d678c48d73e1872a9491bd",
@@ -42395,7 +42627,7 @@
     "Sources/PellarASC/ASCRetentionMessages.swift": "b64ae90cbca0f3a33d59d413251f12ffdfdffbe5b087374eef412f268ea3e09a",
     "Sources/PellarASC/ASCTestFlightHealth.swift": "7135bd9fbfab1665e2b027c8ecb9b9a6cf6ee1e8e17089c760adcc143c3131a7",
     "Sources/PellarASC/ASCToken.swift": "0db167e5188120568bbb452f45db28441616d06ad08126afdcd34294ece6bf5a",
-    "Sources/PellarASC/ASCTransport.swift": "d8e2f2d57bd54f70a53edf3be58048341080cc83baebd87b4c553dffe740e71c",
+    "Sources/PellarASC/ASCTransport.swift": "1a538f5d8458434ac16689cc5b23b3b2097fca3d5c4b8705f506f0596d6b76a6",
     "Sources/PellarASC/ASCURLSessionTransport.swift": "12a7016f2831bf65eb063b854ad1be2dbb7bc21c2ca1ad019a17941bb60750f1",
     "Sources/PellarASC/KeyCapability.swift": "88dd6092ee3d9717b1db827b2b8720175998f89a4dd46f6ab4dd052fda628eae",
     "Sources/PellarASC/OfficialAPIReadClient.swift": "cb23822a189860d0758355d1941d64259a337c2dd9b1fc8d6ea8d1467806afb9",
@@ -42404,14 +42636,14 @@
     "Sources/PellarASC/StatelessHTTP.swift": "95ae2ef78e3c68caeb47b5570b4cde52480dfc4c25dde9dcf22085ca84b38740",
     "Sources/PellarASC/SubscriptionAnalyticsReports.swift": "e16b994028614c3fa8c66b9972e0c46fca001cb5ebfe51ef9f79fdd234fb42a6",
     "Sources/PellarCLI/ProductReviewCommands.swift": "5f7e53b8b38745c2db8a7120ad4b8b33b971a642b72fac5b1509dccd3c6654fd",
-    "Sources/PellarCLI/ProtectedAPICommands.swift": "05bf20d9f8ccd9904f63c84e46aac5fc85751f9c7630cd9fd8280ca339c7dc98",
+    "Sources/PellarCLI/ProtectedAPICommands.swift": "380c357dd0f6e895874ecd5561859909a675634ef9806dc7ac771966acd948ba",
     "Sources/PellarCore/PPOPromotionSnapshot.swift": "31ad889772fbbaa9660a986167a9128d3aab92a6a89310c4af08228af2d3f1f2",
     "Sources/PellarCore/PhasedReleasePolicy.swift": "6558b16af4293faeb91c39d9def0e908ff6b350a6161eba0e54a26738f15e2a9",
     "Sources/PellarExecution/OfficialAPIMutationExecution.swift": "91327257acb833a97a1f26289d5b6c328b7dd027b8bdd9be52f3dc0f15d125f1",
     "Sources/PellarExecution/PPOPromotionExecution.swift": "d4a764b761f1dcf2b6ef1fd0756d42c7bcdc5663f688932e3fe36f45bcd2443c",
     "Sources/PellarExecution/PhasedReleaseExecution.swift": "1c282ec00c3d3aeac4915ea9c3f17813047aa63caaddf7e8c553ef03c6789f5d",
     "Sources/PellarExecution/ProductReviewWorkflow.swift": "3e821d617c2c7cf27c3c0f38e5a084a4c4dafc4c0aa1ca787c7d69044b0632c7",
-    "Sources/PellarExecution/ProtectedAPIExecution.swift": "211a4082f041eca341989bef628cf93824e0f4165061a95e832ead5bd7c95b28",
+    "Sources/PellarExecution/ProtectedAPIExecution.swift": "a56497c4c061ec5ff78a893b8035b703751d1d5223003ec9c96a8191fb3ed592",
     "Tests/PellarASCTests/ASCAppReadinessTests.swift": "f8104b8df1bf28f9358f719a7574b56b73f11b4fcd50c82a201f95461c654a21",
     "Tests/PellarASCTests/ASCClientTests.swift": "858adde07d3182b0ad00258ae53ef28953d6bbc2b43a7f031a5b0732cd30de05",
     "Tests/PellarASCTests/ASCProductReviewTests.swift": "568b3e69844744d1b24b3f019c63dc2898bb47950c39b5bbd3b6d4ecbc507573",
@@ -42419,6 +42651,7 @@
     "Tests/PellarASCTests/OfficialAPIReadClientTests.swift": "14ce214b16eccd0af9466776e0fe8f737270b0b82f28b5be48bd8d51a922f63e",
     "Tests/PellarCLITests/AppStoreDiagnosticReadTests.swift": "028af769aa9da4ed93463a2b2664ee3ba26ff0a393b1a0cd9cceb4da0575254d",
     "Tests/PellarCLITests/BuildHealthCommandTests.swift": "ae8c7924b5d6526f5816856e81db7c94b82a9e810ae37d4be7c76fdb42a2c6e9",
+    "Tests/PellarCLITests/CPPDistributionTests.swift": "2e9154d591f32365ec413753296e433885e03733c395f03871c37a3d43a30638",
     "Tests/PellarCoreTests/OfficialOperationConstructionTests.swift": "8c96554c7c8182a3e08db3a971bbfdca54613096bcd02af416702d6590432564",
     "Tests/PellarExecutionTests/AppStoreBuildUploadAdapterTests.swift": "a7309a2a6f6be17eeacaa794fbdec909689b35fc53de36bbf9474a5d4e13519d",
     "Tests/PellarExecutionTests/AppStoreReleaseAdapterTests.swift": "b606b81498b5ff7ef7e88c70fb77002a8b4d71b31d4095a292687ea5082a1318",
@@ -42426,15 +42659,15 @@
     "Tests/PellarExecutionTests/AssetLibraryExecutionTests.swift": "aa9eb6a375e154704fe9ee1360fa8fcb4e1823248353076d36567d7fb4e4e515",
     "Tests/PellarExecutionTests/AssetLibraryRemovalExecutionTests.swift": "2f905422ed53c6d15027299558e1f22dbe70d6ad210f9de87fa9dca622215326",
     "Tests/PellarExecutionTests/BetaDescriptionTests.swift": "11ee84ae79f1644a8c2d80ee8d809e795315d7dd748aba3bc18e34259b417a50",
-    "Tests/PellarExecutionTests/BetaGroupManagementTests.swift": "9fafe5cd02098b895099218c15cd3923f60a44ecfd656a062c9ff5f0c90c9685",
-    "Tests/PellarExecutionTests/OfficialAPIMutationExecutionTests.swift": "7d22b4829da8f6fdcfb2228a4eebc48b3a31d8256746e827521d9e16a769d851",
+    "Tests/PellarExecutionTests/BetaGroupManagementTests.swift": "ffcfeae61bb2e8aa7aaeb6121116ad0549335009289aac04bb41fce7640ab096",
+    "Tests/PellarExecutionTests/OfficialAPIMutationExecutionTests.swift": "3daf1c957557ce63c87af34dfc7424cec919cc72986b97ad2db0169c217c1482",
     "Tests/PellarExecutionTests/PPOIconExecutionTests.swift": "956a60f0a8a8bc01257c22aabec03e1edd23f6d99944f6b3d03a107c0e95d0ca",
     "Tests/PellarExecutionTests/PPOPromotionExecutionTests.swift": "c5a9085c86cb25a7ab9638658ed34aa84741f170eff788f3962f55da2e6d7c70",
     "Tests/PellarExecutionTests/PhasedMutationDispatchTests.swift": "65739e75ffe22994a37b4fe5d1849d20ef1a7f25f72f6e0cce92c23b2fa5bb86",
     "Tests/PellarExecutionTests/ProductPageExecutionTests.swift": "a009e1f561075d0f65e6e1073d6b98fc2268d1a20d49a405587953cd4ee27fdf",
     "Tests/PellarExecutionTests/ProductReviewScreenshotTests.swift": "936ae56afacc83933f6c6ab0aa87330f14ab6bda3c6a085744011afa9bb51ac9",
     "Tests/PellarExecutionTests/ProductReviewWorkflowTests.swift": "0652a3340025cdfb95b10fd235b704eccf2d4c6cc369b6db043591b85be00f8e",
-    "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift": "8f47e0f6bfc27c036d5f6a5a51eaf6d0b43b0195d0102e3fe2f241fec0d9ac60",
+    "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
     "Tests/PellarExecutionTests/RetentionMessageWorkflowTests.swift": "1ddbaa335fb96d53b722a4f660ce7c4352053eba310364331732ccb54c357409",
     "Tests/PellarExecutionTests/TestFlightDeliveryAdapterTests.swift": "4bb59cbe02757d05a5e9bb8ffa1855bf5e251f3914791afec0a90668696aaea5",
     "Tools/PellarDevelopment/CatalogGenerator.swift": "326575a1e3c5fbdb192b9c43912a306d8a58f74f5d0c5a6194cd11580ce5e2da",
@@ -42442,8 +42675,8 @@
     "Tools/PellarDevelopment/EmbeddedResourceGenerator.swift": "562a3afd06992d4e27e6efd3c90642a64622ba8988228b9d14f083d03126b2d6",
     "Vendor/apple-openapi-fingerprints.json": "ae818f61daef7e750f46027463392a036cc8535916c756a4a7ec51e6f063cc3c",
     "Vendor/apple-openapi-lock.json": "1d6d1cbe63f1ff6938f69420d4a63d7a90af814607c5414c72bd42e24ae596b4",
-    "Vendor/pellar-api-coverage-policy.json": "3afd626c1e623ba339bf47606b7890f8bb225f40f98f3a6329df445426880988",
-    "Vendor/pellar-api-universal-verification-policy.json": "f7995f57bc8b5c96f24a3a205dc5eedbb677d8c95a7aa7368d476dcc6bdedf95"
+    "Vendor/pellar-api-coverage-policy.json": "e93994dc7eaf498a6d27510271a6b034cce8df11ed116c8d19eaa01212655dde",
+    "Vendor/pellar-api-universal-verification-policy.json": "7e9394b9269cf297ba2bd9ea65513e39cc91645dfca9c5ea61c93c88129f2ea7"
   },
   "unlistedClientOperations": [],
   "workflows": [
@@ -42726,6 +42959,19 @@
           "kind": "synthetic",
           "reference": "Tests/PellarExecutionTests/PPOIconExecutionTests.swift",
           "scope": "Named injected-transport fixtures only, including exact targets and unknown-result observation; not a live ASC run, complete endpoint/field coverage or customer visibility."
+        },
+        {
+          "kind": "synthetic",
+          "operationIDs": [
+            "apps_searchKeywords_getToManyRelated",
+            "appStoreVersionLocalizations_searchKeywords_getToManyRelated",
+            "appCustomProductPageLocalizations_searchKeywords_getToManyRelated",
+            "appCustomProductPageLocalizations_searchKeywords_createToManyRelationship",
+            "appCustomProductPageLocalizations_searchKeywords_deleteToManyRelationship",
+            "appCustomProductPages_updateInstance"
+          ],
+          "reference": "Tests/PellarCLITests/CPPDistributionTests.swift",
+          "scope": "Approved iOS localized ID sets, precise relationship deltas and page visibility using an injected transport. Search exposure is unknown."
         }
       ],
       "id": "product_pages",
@@ -42821,8 +43067,9 @@
       "evidence": [
         {
           "kind": "synthetic",
-          "observedAt": "2026-11-17",
+          "observedAt": "2026-12-29",
           "operationIDs": [
+            "betaTesters_createInstance",
             "betaGroups_betaTesters_createToManyRelationship",
             "betaTesters_betaGroups_createToManyRelationship",
             "betaTesters_builds_createToManyRelationship",
@@ -42837,8 +43084,8 @@
             "appStoreVersions_createInstance"
           ],
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "sourceSHA256": "9bc1c2b264860657911020e09030182e3ed7e6583291f07b03854e53d91d1e14",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
           "toolRevision": "pre-release synthetic verification"
         }
       ],

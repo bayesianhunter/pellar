@@ -156,25 +156,25 @@ struct OfficialAPIMutationExecutionTests {
         #expect(await wire.requests.count == 1)
         #expect(values.calls == 1)
     }
-    @Test("direct and inline tester delivery cannot bypass native gates, while standalone creation remains available")
+    @Test("raw grants cannot create unassigned testers or bypass protected enrollment and delivery")
     func testerDeliveryGates() async throws {
         let catalog = try OfficialAPICatalog.bundled(), builder = try catalog.requestBuilder()
-        var cases: [(APIOperationInput, Bool)] = []
+        var cases: [APIOperationInput] = []
         for (path, type) in [("/v1/builds/{id}/relationships/individualTesters", "betaTesters"),
             ("/v1/betaTesters/{id}/relationships/builds", "builds"),
             ("/v1/betaGroups/{id}/relationships/betaTesters", "betaTesters"),
             ("/v1/betaTesters/{id}/relationships/betaGroups", "betaGroups")] {
             let op = try #require(catalog.operations.first { $0.method == "POST" && $0.path == path })
-            cases.append((.init(operationID: op.operationID, path: ["id": "synthetic-owner"], body: ["data": [["type": .string(type), "id": "synthetic-recipient"]]]), false))
+            cases.append(.init(operationID: op.operationID, path: ["id": "synthetic-owner"], body: ["data": [["type": .string(type), "id": "synthetic-recipient"]]]))
         }
         let tester = try #require(catalog.operations.first { $0.method == "POST" && $0.path == "/v1/betaTesters" })
         for relation in ["builds", "betaGroups", "empty", "absent"] {
             var data: [String: JSONValue] = ["type": "betaTesters", "attributes": ["email": "tester@example.invalid"]]
             if relation == "empty" { data["relationships"] = ["builds": ["data": []]] }
             else if relation != "absent" { data["relationships"] = .object([relation: ["data": [["type": .string(relation), "id": "synthetic-recipient"]]]]) }
-            cases.append((.init(operationID: tester.operationID, body: .object(["data": .object(data)])), ["empty", "absent"].contains(relation)))
+            cases.append(.init(operationID: tester.operationID, body: .object(["data": .object(data)])))
         }
-        for (input, allowed) in cases {
+        for input in cases {
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: directory) }
@@ -184,12 +184,10 @@ struct OfficialAPIMutationExecutionTests {
             let grant = APIMutationAuthorization(planHash: plan.planHash, runID: journal.runID, authorizationID: "synthetic-consent", confirmationText: "Exact synthetic operation", authorizedAt: formatter.string(from: now), expiresAt: formatter.string(from: now.addingTimeInterval(600)))
             let wire = MutationWire(), values = MutationRuntimeValues()
             let engine = OfficialAPIMutationExecution(transport: wire, identity: account, catalog: catalog, runtimeValues: values, now: { now })
-            if allowed { _ = try await engine.apply(plan: plan, authorization: grant, store: store) }
-            else {
-                await #expect(throws: OpsError.self) { _ = try await engine.apply(plan: plan, authorization: grant, store: store) }
-                #expect(try store.load(plan: plan).status == "awaiting_authorization")
-            }
-            #expect(await wire.requests.count == (allowed ? 1 : 0))
+            #expect(throws: OpsError.self) { try OfficialAPIMutationPolicy.requireJournalStart(plan: plan, catalog: catalog) }
+            await #expect(throws: OpsError.self) { _ = try await engine.apply(plan: plan, authorization: grant, store: store) }
+            #expect(try store.load(plan: plan).status == "awaiting_authorization")
+            #expect(await wire.requests.isEmpty)
             #expect(values.calls == 0)
         }
     }

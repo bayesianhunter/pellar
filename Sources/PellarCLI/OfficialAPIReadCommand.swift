@@ -51,23 +51,50 @@ public struct OfficialAPIReadCommand: AsyncParsableCommand {
     }
 
     private static func compatibleNullFields(in result: OfficialAPIReadClient.Result, builder: OpenAPIRequestBuilder) -> [String] {
-        guard result.schemaValidation == "failed", result.request.operationID == "apps_getInstance", result.response.statusCode == 200,
+        let operation = result.request.operationID
+        guard result.schemaValidation == "failed", result.response.statusCode == 200,
               let contentType = result.response.headers.first(where: { $0.key.lowercased() == "content-type" })?.value,
-              case .object(var document)? = try? CanonicalJSON.value(from: result.response.body),
-              case .object(var app)? = document["data"], case .object(var attributes)? = app["attributes"] else { return [] }
+              case .object(var document)? = try? CanonicalJSON.value(from: result.response.body) else { return [] }
 
-        // Apple sometimes includes unset app URLs and URL versions as null even when its schema only allows omitting them.
-        let fields = ["accessibilityUrl", "subscriptionStatusUrl", "subscriptionStatusUrlForSandbox",
-                      "subscriptionStatusUrlVersion", "subscriptionStatusUrlVersionForSandbox"]
-        let omitted = fields.filter { attributes[$0] == .null }
+        // Revalidate a copy only for observed resource/operation pairs. Never
+        // coerce a wrong value, relax input schemas or alter the saved bytes.
+        let appFields = ["accessibilityUrl", "subscriptionStatusUrl", "subscriptionStatusUrlForSandbox",
+                         "subscriptionStatusUrlVersion", "subscriptionStatusUrlVersionForSandbox"]
+        let versionFields = ["earliestReleaseDate", "usesIdfa"]
+        var omitted: [String] = []
+        func checked(_ row: JSONValue, type: String, path: String, fields: [String]) -> JSONValue {
+            guard case .object(var item) = row, item["type"] == .string(type),
+                  case .object(var attributes)? = item["attributes"] else { return row }
+            for field in fields where attributes[field] == .null {
+                attributes.removeValue(forKey: field)
+                omitted.append(path + "/attributes/" + field)
+            }
+            item["attributes"] = .object(attributes)
+            return .object(item)
+        }
+        func collection(_ key: String, type: String, fields: [String]) {
+            guard case .array(let rows)? = document[key] else { return }
+            document[key] = .array(rows.enumerated().map { index, row in
+                checked(row, type: type, path: "/\(key)/\(index)", fields: fields)
+            })
+        }
+        switch operation {
+        case "apps_getInstance":
+            guard let app = document["data"] else { return [] }
+            document["data"] = checked(app, type: "apps", path: "/data", fields: appFields)
+        case "apps_appStoreVersions_getToManyRelated":
+            collection("data", type: "appStoreVersions", fields: versionFields)
+            collection("included", type: "apps", fields: appFields)
+        case "appStoreVersions_appStoreVersionLocalizations_getToManyRelated":
+            collection("data", type: "appStoreVersionLocalizations", fields: ["promotionalText"])
+            collection("included", type: "appStoreVersions", fields: versionFields)
+        default: return []
+        }
         guard !omitted.isEmpty else { return [] }
-        for field in omitted { attributes.removeValue(forKey: field) }
-        app["attributes"] = .object(attributes)
-        document["data"] = .object(app)
         do {
             try builder.validateJSONResponse(.object(document), operationID: result.request.operationID,
                 statusCode: result.response.statusCode, contentType: contentType)
         } catch { return [] }
-        return omitted.map { "/data/attributes/" + $0 }
+        return omitted
     }
 }

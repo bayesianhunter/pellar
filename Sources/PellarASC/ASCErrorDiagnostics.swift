@@ -11,7 +11,7 @@ public enum ASCErrorDiagnostics {
     private static let resources: Set<String> = [
         "appAssetLibraryPlacements", "appAssetLibraryPlacementOrderingRequests", "appAssetLibraryImages", "appAssetLibraryVideos",
         "apps", "appInfos", "appInfoLocalizations", "appStoreVersions",
-        "appStoreVersionLocalizations", "appStoreReviewDetails", "builds",
+        "appStoreVersionLocalizations", "appStoreReviewDetails", "builds", "betaTesters", "betaGroups",
         "appEncryptionDeclarations", "ageRatingDeclarations", "reviewSubmissions",
         "reviewSubmissionItems", "appScreenshotSets", "appScreenshots",
         "appPreviewSets", "appPreviews", "inAppPurchases", "subscriptions",
@@ -24,7 +24,7 @@ public enum ASCErrorDiagnostics {
         "demoAccountName", "demoAccountPassword", "demoAccountRequired", "contactFirstName",
         "contactLastName", "contactEmail", "contactPhone", "notes", "copyright", "locale",
         "usesNonExemptEncryption", "releaseType", "earliestReleaseDate", "reviewType",
-        "app", "build", "appStoreVersion", "reviewSubmission", "screenshotDisplayType",
+        "app", "build", "appStoreVersion", "reviewSubmission", "screenshotDisplayType", "email", "betaGroups", "betaTesters",
     ]
 
     private static func diagnostic(
@@ -47,6 +47,13 @@ public enum ASCErrorDiagnostics {
     }
 
     private static func fieldName(in pointer: String) -> String? {
+        if pointer.range(of: #"\A/data/[0-9]{1,2}/(id|type)\z"#, options: .regularExpression) != nil {
+            return String(pointer.split(separator: "/")[2])
+        }
+        if pointer.range(of: #"\A/data/relationships/(betaGroups|betaTesters)/data(?:/[0-9]{1,2}(?:/(?:id|type))?)?\z"#,
+                         options: .regularExpression) != nil {
+            return String(pointer.split(separator: "/")[2])
+        }
         let parts = pointer.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count == 4, parts[0].isEmpty, parts[1] == "data",
               ["attributes", "relationships"].contains(parts[2]) else { return nil }

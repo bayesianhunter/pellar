@@ -5,7 +5,7 @@ public enum KnownValueOptions {
     public static let all: Set<String> = [
         "--lane", "--plan-hash", "--predecessor-run-id", "--recover-run-id",
         "--target", "--kind", "--parent", "--description", "--treatment",
-        "--icon-name",
+        "--icon-name", "--asc-profile", "--source-version-id", "--page-title",
         "--goal", "--section", "--release-enabled",
         "--issuer-id", "--key-kind",
         "--review-version", "--image", "--video",

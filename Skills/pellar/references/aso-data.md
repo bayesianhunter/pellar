@@ -171,6 +171,8 @@ Assemble all segments, do not add old and replacement batches, mix daily and
 monthly versions of the same events, or drop an older date merely because
 the newest instance does not contain it.
 
+For page-level questions such as a custom product page, use `reports pages`
+with Detailed instances of one granularity instead of `reports acquisition`.
 Keep standard/detailed populations separate, preserve privacy suppression and
 discover actual headers. Use Apple's definition for a named ASC conversion
 rate. If only an aggregate ratio is supported, show numerator/denominator and

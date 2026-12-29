@@ -93,7 +93,7 @@ enum WorkflowGuide {
                     .init(path: "profiles list", reason: "Resolve the dedicated Apple Ads profile."),
                     .init(path: "doctor", reason: "Verify OAuth and ACL discovery using the apple-ads goal."),
                     .init(path: "aso accounts", reason: "Select the exact account and check roles."),
-                    .init(path: "ads inventory", reason: "Check currency, time zone, eligibility and IDs. Use --campaign for the delivery tree or --creative for matching default page review records."),
+                    .init(path: "ads inventory", reason: "Check currency, time zone, eligibility and IDs. Use --campaign for the delivery tree or --creative for matching creative review records."),
                     .init(path: "ads report", reason: "Compare spend, taps and attributed installs by purchased keyword and matched search term."),
                     .init(path: "ads weekly-terms", reason: "Inspect low-volume terms separately across campaigns in a storefront."),
                     .init(path: "ads status", reason: "Inspect the local preview and run state. No remote request.")
@@ -102,14 +102,15 @@ enum WorkflowGuide {
                     "Read Skills/pellar/references/ads.md. Use init --goal apple-ads if needed. Keep research read-only. Select one ad account, app and country. Check active delivery, eligibility, budget, ad groups, creatives and existing keywords before proposing changes.",
                     "Use ads report over comparable ORTZ periods. Rank keyword spend, distinguish tap and total installs and check sample size, lag and search intent. Compare tap CPI with an owner target. Keep suppressed terms unknown. Use ads weekly-terms for independent UTC week discovery.",
                     "For a new search campaign use ads plan for create-campaign (name, amount and bounded UTC start/end), create-group (campaign, name, default bid amount and schedule), then create-keyword (campaign, group, text, EXACT or BROAD match and bid amount). Complete each separately and use its verified ID.",
-                    AdsAccount.defaultAdNotice + " Only plan create-creative (account-wide default product page) or create-ad (campaign, group, creative ID and name) for an explicitly requested and supported association. Check the dashboard and reuse verified creatives.",
+                    "For a custom destination read Skills/pellar/references/custom-pages.md. Verify the approved visible page with ads inventory --page --locale. Use the same selectors and independent ASC profile for create-creative and create-ad under paused parents, and for changes involving active custom creatives. Use ads report --include-ads for attributed results.",
+                    AdsAccount.defaultAdNotice + " Only plan create-creative (account-wide default or custom page) or create-ad (campaign, group, creative ID and name) for an explicitly requested and supported association. Check the dashboard and reuse verified creatives.",
                     "Use budget with campaign, group-bid with campaign and group, or keyword-bid with campaign, group and keyword. Give one amount and the account currency. For pause or enable select exactly one target with all parent IDs. For a new campaign enable children individually while the campaign remains paused. Confirm the entire active tree before enabling the campaign last.",
                     "Show the ads plan output and record the owner's direct reply in one short-lived grant. Use ads apply once or retire an unused proposal locally with ads cancel. Read ads status after interruption and ads reconcile for an unknown ID-bound result. Check system status, then compare reports against the saved baseline."
                 ],
                 boundaries: [
                     "Daily budget is an average. A day may exceed it. A full unchanged month uses 30.4 days. A CPT bid limits price per tap. Neither is an experiment-wide stop.",
                     "Every enable, resume and spending increase requires its own explicit consent. Never replay an intent or infer a missing creation ID from a name. Configured ENABLED does not prove serving.",
-                    "No CPP binding, automated bidding, negative keywords, deletions, billing changes or revenue attribution. Match type is immutable. Use an independent pause and new paused keyword."
+                    "No automated bidding, negative keywords, deletions, billing changes or revenue attribution. Match type is immutable. Use an independent pause and new paused keyword."
                 ])
         case .aso:
             return .init(
@@ -126,6 +127,7 @@ enum WorkflowGuide {
                     .init(path: "reports instances list", reason: "Select the actual report period and granularity."),
                     .init(path: "reports download", reason: "Keep every relevant DAILY instance and its completed manifest, including later corrections."),
                     .init(path: "reports acquisition", reason: "Compare equal event-date windows offline by territory and source. Save private evidence for follow-up."),
+                    .init(path: "reports pages", reason: "Group Detailed reports of one granularity by Page Title offline, such as a custom product page's views and downloads."),
                     .init(path: "aso observe", reason: "Sample public Search API order, watched app listings and competitors in one country."),
                     .init(path: "profiles list", reason: "Select a local Apple Ads profile separately from App Store Connect."),
                     .init(path: "init", reason: "Use --goal apple-ads on first use or later. Follow setup.nextAction and pause for the owner."),
@@ -245,7 +247,8 @@ enum WorkflowGuide {
             return .init(
                 purpose: "Inspect and author custom product pages and v2 experiments, and execute separately prepared asset-only review plans; media upload and placements stay in Asset Library.",
                 reads: [
-                    .init(path: "custom-product-pages list", reason: "Pages with name, deep-link url and visibility."),
+                    .init(path: "custom-product-pages list", reason: "Pages with name, sharing URL and visibility."),
+                    .init(path: "custom-product-pages distribution", reason: "Inspect approved localized keyword IDs or prepare an exact keyword or page visibility change."),
                     .init(path: "custom-product-pages show", reason: "One page's versions (state, deepLink) and localizations."),
                     .init(path: "custom-product-pages localization", reason: "Promotional text, placements and legacy screenshot sets of one page localization."),
                     .init(path: "experiments list", reason: "v2 experiments with state, platform and trafficProportion."),
@@ -259,6 +262,8 @@ enum WorkflowGuide {
                     .init(path: "product-pages run reconcile", reason: "Observe exact recorded IDs without replaying an uncertain write."),
                 ],
                 steps: [
+                    "Without approved copy and images, start with Skills/pellar/references/page-design.md: learn the app, recommend a page and show it. For an intent-specific page read Skills/pellar/references/custom-pages.md. Choose app, market, localization, first screenshot and promotional text. After submission follow the exact version through custom-product-pages show to APPROVED. Use the ASC page URL for sharing.",
+                    "Use custom-product-pages distribution --app --locale to check the iOS keyword source. If several versions qualify, verify the intended release and pass --source-version-id. Check research terms with repeated --term: an absent term needs an exact keyword entry through a release plan and approval first. Add --page to compare current links and singleAdditionConflicts. Prepare --action add or remove with repeated --keyword, or show or hide for ALL locales. Review every locale's promotional text and links in proposed.publication before showing. Use a separate product-pages grant per change. Reread configuration. Search exposure is unknown. Read the page's views and downloads with reports pages on weekly or monthly Detailed instances. Apple Ads can independently use the visible page via guide --topic ads.",
                     "Read current pages/experiments first. Write a draft of operations (create page with localizations and promotional text, versions, localizations, promotional text updates, experiments, treatments, treatment localizations, submit, start; stop is disabled and refused by plan create); later operations may reference earlier ones.",
                     "plan create seals it; run start creates the journal without contacting ASC. Preview each action in natural language and obtain a separate direct confirmation per action.",
                     "After the structural run, read the created localization IDs from the completed evidence or custom-product-pages/experiments show, then author screenshots with asset-library prepare/plan/run --feature CUSTOM_PRODUCT_PAGES or PRODUCT_PAGE_OPTIMIZATIONS.",
@@ -268,7 +273,7 @@ enum WorkflowGuide {
                 ],
                 boundaries: [
                     "No screenshot upload here: material is Asset Library placements (no legacy screenshot-set upload is added).",
-                    "The native product-pages workflow provides no delete, page visibility toggle, rename, search keywords, traffic update or deprecated v1 experiments. Draft treatment icon selection does not replace the default binary icon or start an experiment. Treatment media promotion uses its separate native API preparation and grant; generic execution cannot bypass that protected route.",
+                    "The native product-pages workflow provides no page deletion, rename, traffic update or deprecated v1 experiments. Draft treatment icon selection does not replace the default binary icon or start an experiment. Treatment media promotion uses its separate native API preparation and grant; generic execution cannot bypass that protected route.",
                     "start uses started:true. stop uses started:false, which is not yet established by observation; its completion requires an observed STOPPED/COMPLETED state or endDate.",
                     "A matched run is not review approval or a verified storefront appearance.",
                 ]
@@ -311,18 +316,25 @@ enum WorkflowGuide {
                     .init(path: "beta-groups setup", reason: "Decision payload for first TestFlight setup: questions about audience, names, automatic access and public link."),
                     .init(path: "beta-groups list", reason: "Exact group IDs, audience, configuration and planEligibility."),
                     .init(path: "beta-groups prepare", reason: "Turn a PATCH of an existing group into a draft sealed against its live baseline."),
-                    .init(path: "beta-groups plan create", reason: "Seal a create draft (one action, one app/bundle)."),
+                    .init(path: "beta-groups plan create", reason: "Seal one new group with its access settings or a prepared update to an existing group."),
                     .init(path: "beta-groups plan authorization-template", reason: "Exact scope to confirm; null confirmation fields mean it is not a grant."),
                     .init(path: "beta-groups run reconcile", reason: "Read back the recorded group ID without resending."),
                 ],
                 steps: [
-                    "Ask the owner what setup's questions ask: reuse exact IDs or create internal/external/both, names, internal automatic access to all builds, closed external access or a public link with an exact 1–10000 cap or explicit unbounded policy. There are no Alpha/Beta defaults.",
-                    "Create: draft {schemaVersion pellar/1.0.0, createdAt, appID, bundleID, action create, attributes {name, isInternalGroup, hasAccessToAllBuilds}}. Configure: prepare --group EXACT_ID --input patch.json with only name/publicLinkEnabled/publicLinkLimitEnabled/publicLinkLimit.",
-                    "plan create → plan show → run start → plan authorization-template. Preview app/bundle, audience, automatic access (internal automatic includes future builds), public exposure and limit; record direct consent in a grant bound to planHash, runID, authorizationID, confirmationText and a window of at most seven days.",
+                    "Run beta-groups setup and ask the owner about every unresolved choice before drafting. Reuse exact IDs or confirm the new group names and audience (internal, external or both). For an internal group, ask for explicit approval of automatic access to all existing and future builds. If they decline, leave the internal group uncreated. For an external group, confirm invitation-only access or a public link. There are no Alpha/Beta defaults.",
+                    "Keep the owner's choices. If only the public link limit is missing, ask only for a cap of 1–10000 testers or explicit approval for no group limit.",
+                    "Use a fresh 0700 directory for each plan. Create draft.json, patch.json and grant.json as needed with mode 0600, owned by the current user. In a shell, set umask 077 before creating these files.",
+                    "For a new group, write draft.json directly. Set isInternalGroup and hasAccessToAllBuilds to true only for an approved automatic internal group. Set both to false for external groups. Omit public link fields for internal groups and invitation-only external groups.",
+                    #"Enable a requested public link in the same create draft. This example creates an external Beta group with a 50-tester cap in one request. Substitute the actual app identity, timestamp, name and limit. {"schemaVersion":"pellar/1.0.0","createdAt":"2026-01-01T00:00:00Z","appID":"app-1","bundleID":"com.example.app","action":"create","attributes":{"name":"Beta","isInternalGroup":false,"hasAccessToAllBuilds":false,"publicLinkEnabled":true,"publicLinkLimitEnabled":true,"publicLinkLimit":50}}"#,
+                    "If the owner explicitly chose no group limit, use publicLinkEnabled=true and publicLinkLimitEnabled=false, and omit publicLinkLimit.",
+                    "For an existing group, use beta-groups prepare --app APP_ID --bundle-identifier BUNDLE_ID --group EXACT_ID --input patch.json --output draft.json. PATCH accepts only name, publicLinkEnabled, publicLinkLimitEnabled and publicLinkLimit. Include the explicit limit policy when opening a link.",
+                    "Run beta-groups plan create --input draft.json --output plan.json, then plan show → run start → plan authorization-template. Preview the app, bundle, group name, audience, automatic access to existing and future builds, public exposure and limit.",
+                    "Compare desired with the owner's latest reply before recording a grant. If the scope changes, such as switching from invitation-only to a public link, resolve missing choices, seal a new plan and start a new run. Show the revised preview for fresh confirmation. Never reuse the previous grant.",
+                    "Bind direct consent to planHash, runID, authorizationID, confirmationText and a window of at most seven days.",
                     "run resume --authorization grant.json, then run status. On timeout, error or mismatched readback, reconcile the same journal.",
                 ],
                 boundaries: [
-                    "No deletion, invitations, membership or build distribution; exact tester enrollment and external build assignment use guide --topic api (api plan prepare).",
+                    "Enabling a public link sends no invitations and assigns no builds. Group deletion and membership changes are outside this workflow. For exact tester enrollment and external build assignment use guide --topic api (api plan prepare).",
                     "A same-name group blocks creation; Pellar never adopts an existing identity. A lost create response stays unknown: never correlate by name, create again or delete a possible group.",
                     "A new internal group's hasAccessToAllBuilds null is unknown, not false. Completion is verified configuration, not enrollment, Beta Review approval or installability.",
                     "release --stage prepare returns interaction_required with error.details.betaGroupSetup when no group selection is resolved; answer it with this lane or --group, never by selecting all groups.",
@@ -376,6 +388,7 @@ enum WorkflowGuide {
                 purpose: "Discover App Store Connect operations locally, validate against the pinned schema or its fingerprint-verified parts, and execute an exact authorized operation.",
                 reads: [
                     .inspectPost("/v1/customerReviewResponses", reason: "Look up the exact operation to reply to a customer review."),
+                    .inspectPost("/v1/betaTesters", reason: "Check first enrollment by team email into one internal TestFlight group."),
                     .inspectPost("/v1/subscriptionSubmissions", reason: "Check the protected route before submitting a subscription to App Review."),
                     .init(path: "api scenarios", reason: "Official scenarios mapped to Pellar workflows and gaps."),
                     .init(path: "api list", reason: "Search every operation with its access, executionRoute and verification filters."),
@@ -385,13 +398,20 @@ enum WorkflowGuide {
                     .init(path: "api plan create", reason: "Seal a generic mutation; resolves only issuer/key identifiers."),
                     .init(path: "api plan prepare", reason: "Seal a protected fixed operation after reading registry and ASC proofs."),
                     .init(path: "api run apply", reason: "Dispatch once with --confirm (terminal) or --authorization (external grant)."),
+                    .init(path: "api run observe", reason: "Recheck supported outcomes read-only with the original plan and signer."),
                 ],
                 steps: [
                     "Write a private request {operationID, path, query, body, accept} from api show/api schema and run api validate.",
                     "Secrets never go in the request: put \"$pellar.runtime\" in the field and pass --runtime-bindings with Keychain locators to plan create.",
                     "For a protected operation, read its integration and executionRoute. Follow an available native workflow; if it is not integrated, stop before creating a grant. Fixed protected operations (standalone version draft creation, tester membership/access, empty draft deletion, App Clip binding) use api plan prepare --project, plus --parent-id for review item removal.",
+                    "For an internal invitation, resolve the team account and exact group. Query betaTesters with filter[apps] and filter[email] together. Never pick from email-only results. Stop on multiple matches or incomplete results. If already enrolled, do nothing. For one existing tester prepare betaGroups_betaTesters_createToManyRelationship with that ID.",
+                    #"For zero app matches prepare one email and one internal group with api plan prepare --project PROJECT_ID --input /absolute/private/request.json. Use the absolute path to your private request and substitute the verified values. {"operationID":"betaTesters_createInstance","body":{"data":{"type":"betaTesters","attributes":{"email":"synthetic@example.invalid"},"relationships":{"betaGroups":{"data":[{"type":"betaGroups","id":"group-1"}]}}}}}"#,
+                    "Preview the app, email, group, access to current and future eligible builds and possible invitation separately from upload. If enrollment checks fail before intent, correct the problem and apply with a valid grant or cancel.",
+                    "Check businessObservation for membership. If blocked, resolve the cause before using api run observe on the same run. Stop when membership matches, even after a lost response. Membership alone cannot prove who added the tester or whether mail arrived.",
                     "api plan show → api run start → apply. Terminal consent requires typing APPLY <planHash> <runID>; an agent supplies an external grant recording actual direct owner consent (window at most seven days).",
-                    "On a lost response, non-2xx or crash the attempt is unknown: inspect api run status and the resource with reads, never resend. Cancel is allowed only before intent.",
+                    "Check api run status after an error. If a preflight GET fails before intent, including HTTP 429, no write was sent and the run stays awaiting_authorization. Cancel is allowed only before intent.",
+                    "After intent, a definitive refusal of the write such as HTTP 409 closes the attempt as http_rejected. HTTP 408, 429 or 5xx on the write leaves the outcome unknown, as does a timeout, lost response or crash before the outcome is recorded. Never resend the write. Read back the resource before any new decision.",
+                    "If a readback GET fails after a recorded 2xx, even with HTTP 429, the run stays http_succeeded. Follow nextAction to verify the business result without repeating the write.",
                 ],
                 boundaries: [
                     "List and summary need no schema fetch. Definitions and validation fetch the public schema on a cold cache and use only parts whose fingerprints match the pinned release. A 2xx is http_succeeded, not job, review or release completion.",
@@ -491,6 +511,7 @@ enum WorkflowGuide {
                     .init(path: "reports segments list", reason: "Inspect the instance's downloadable segments."),
                     .init(path: "reports download", reason: "Download verified raw segments to a local directory."),
                     .init(path: "reports acquisition", reason: "Compare verified Standard DAILY Discovery and Engagement and Downloads manifests offline."),
+                    .init(path: "reports pages", reason: "Group verified Detailed manifests of one granularity by Page Type and Page Title offline."),
                 ],
                 steps: [
                     "Run commands --path '<command>' --json for its exact required identifiers.",
@@ -541,7 +562,7 @@ enum WorkflowGuide {
                     .init(path: "builds health", reason: "Read exact-build TestFlight usage counters, Apple's time window and separate tester-submitted feedback counts; this does not decide or authorize release."),
                     .init(path: "beta-groups setup", reason: "Read initial/on-demand group choices and questions for the owner; never creates groups or selects an audience implicitly."),
                     .init(path: "beta-groups list", reason: "Resolve exact audience, IDs and eligibility."),
-                    .init(path: "beta-groups plan", reason: "Create/configure groups through a separate exact plan/run grant; inspect beta-groups prepare and beta-groups run."),
+                    .init(path: "beta-groups plan", reason: "Create a group with its chosen public link settings or update an existing group with a separate group grant. See guide --topic beta-groups."),
                     .init(path: "beta-descriptions prepare", reason: "Read an app locale baseline and prepare creation/update of its full Beta App Description."),
                     .init(path: "beta-review show", reason: "Read the metadata a sync would overwrite."),
                     .init(path: "beta-review status", reason: "Read one build's approval state independently of immutable-plan drift."),
@@ -552,6 +573,7 @@ enum WorkflowGuide {
                     "For a registered app, drive the run with release --project <id> --channel testflight --stage prepare, status, authorization-template, reconcile and resume (--output-directory keeps the run). The steps below are what those stages do; plan and run commands are the low-level equivalents. Both honor the registry release hold.",
                     "First inspect beta-groups setup. Ask the owner about internal/external/both, names, automatic internal access and external access/limit when unresolved. Reuse explicit/default existing IDs; do not create Alpha/Beta or open a public link by default.",
                     "If a group must be created or its public link configured, use beta-groups plan/run with separate direct consent (guide --topic beta-groups). Never route around the missing group through an ad-hoc API script. Group completion is not public build availability.",
+                    "For an internal tester invitation use guide --topic api and api plan prepare. Resolve the tester by app and email, including first enrollment. Obtain separate consent and verify group membership independently of build delivery.",
                     "If Beta App Descriptions are missing or need changes, use beta-descriptions prepare/plan/run with the exact locale and owner-reviewed full text; separate consent, never an ad-hoc API script. Do this before preparing the build review flow (guide --topic beta-descriptions).",
                     "Use plan scaffold with explicit --group IDs resolved from beta-groups list for the intended audience; eligibility is not selection. Let scaffold resolve Xcode identity/build number. Use commands --path 'plan scaffold' --json for parameters.",
                     "Create and validate the immutable plan; run start creates its local journal.",

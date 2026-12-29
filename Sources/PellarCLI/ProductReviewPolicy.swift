@@ -52,6 +52,7 @@ enum ProductReviewPolicy {
 struct ProductReviewPolicyTransport: ASCTransporting {
     let base: any ASCTransporting
     let binding: ProductReviewPolicy.Binding
+    func validate(_ request: ASCRequest) throws { try base.validate(request) }
     func send(_ request: ASCRequest) async throws -> ASCResponse {
         if request.method != "GET" { try binding.validate() }
         return try await base.send(request)

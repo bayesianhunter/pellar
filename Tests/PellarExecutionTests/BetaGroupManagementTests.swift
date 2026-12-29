@@ -90,6 +90,23 @@ struct BetaGroupManagementTests {
         #expect(writes[0].body == (try CanonicalJSON.data(for: JSONValue.object(["data": .object(["type": "betaGroups", "attributes": .object(plan.requestAttributes),
             "relationships": .object(["app": .object(["data": .object(["type": "apps", "id": "app-1"])])])])]))))
     }
+    @Test("creating a public group with a 50-tester limit sends one POST and reads back the returned ID")
+    func publicLinkCreation() async throws {
+        let dir = try root(); defer { try? FileManager.default.removeItem(at: dir) }
+        let attributes: [String: JSONValue] = ["name": "Beta", "isInternalGroup": false, "hasAccessToAllBuilds": false,
+            "publicLinkEnabled": true, "publicLinkLimitEnabled": true, "publicLinkLimit": 50]
+        let plan = try BetaGroupPlan.create(.init(createdAt: ISO8601DateFormatter().string(from: Self.now),
+            appID: "app-1", bundleID: "com.example.app", action: .create, attributes: attributes))
+        let store = BetaGroupJournalStore(url: dir.appendingPathComponent("journal")), wire = GroupWire()
+        let journal = try store.start(plan: plan, at: Self.now)
+        let engine = BetaGroupExecution(client: ASCClient(transport: wire), now: { Self.now })
+        let result = try await engine.execute(plan: plan, store: store, authorization: grant(plan, journal), observeOnly: false)
+        let writes = await wire.writes
+        #expect(writes.count == 1 && writes[0].method == "POST" && writes[0].path == "/v1/betaGroups")
+        #expect(await wire.config == attributes)
+        #expect(await wire.reads == 1)
+        #expect(result.status == "complete" && result.resourceID == "group-1")
+    }
     @Test("opening a public link to 100 testers PATCHes only exact allowed fields")
     func publicLinkPatch() async throws {
         let dir = try root(); defer { try? FileManager.default.removeItem(at: dir) }

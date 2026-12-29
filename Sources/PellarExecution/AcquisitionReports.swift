@@ -55,33 +55,21 @@ package enum AcquisitionReports {
             manifest = try AnalyticsReportDownloadService.completedManifest(in: url.deletingLastPathComponent(), bytes: data)
             guard manifest.granularity == "DAILY", !manifest.requestID.isEmpty, !manifest.reportID.isEmpty,
                   !manifest.instanceID.isEmpty, !manifest.completedAt.isEmpty else {
-                throw invalid("Expected a complete DAILY report identity.")
+                throw invalid("Expected a complete DAILY report identity. Use reports pages for WEEKLY or MONTHLY Detailed reports.")
             }
             switch (manifest.reportCategory, manifest.reportName) {
             case ("APP_STORE_ENGAGEMENT", "App Store Discovery and Engagement Standard"):
                 family = .discovery
             case ("COMMERCE", "App Downloads Standard"), ("COMMERCE", "App Store Downloads Standard"):
                 family = .downloads
-            default: throw invalid("Expected Standard Discovery and Engagement or Downloads. Do not mix report populations.")
+            default: throw invalid("Expected Standard Discovery and Engagement or Downloads. Do not mix report populations. Use reports pages for Detailed reports.")
             }
         }
 
         func read(scope: AcquisitionScope) throws -> AcquisitionAnalysis.Batch {
-            let root = url.deletingLastPathComponent()
-            try AnalyticsReportDownloadService.validateSegmentLayout(manifest, root: root)
             var batch = try AcquisitionAnalysis.Batch(scope: scope, family: family,
                 processingDate: manifest.processingDate, instanceID: manifest.instanceID)
-            for segment in manifest.segments {
-                let data = try SecureLocalFile.readBoundedRegularFile(
-                    at: root.appendingPathComponent(segment.finalRelativePath).path,
-                    maximumBytes: 32 * 1024 * 1024, subject: "Acquisition segment")
-                guard segment.magic == "gzip", data.count == segment.rawByteCount,
-                      hex(Insecure.MD5.hash(data: data)) == segment.appleChecksum.value,
-                      hex(SHA256.hash(data: data)) == segment.localChecksum.value else {
-                    throw invalid("Acquisition segment failed gzip, size, MD5 or SHA-256 verification.")
-                }
-                try batch.append(gzip: data)
-            }
+            try AcquisitionReports.forEachSegment(manifest, root: url.deletingLastPathComponent()) { try batch.append(gzip: $0) }
             return batch
         }
 
@@ -140,6 +128,61 @@ package enum AcquisitionReports {
             if let requests { result["requests"] = .object(try CanonicalJSON.object(from: requests)) }
             result["sources"] = .array(sources)
             return (result, pins)
+        } catch let error as OpsError { throw error }
+        catch { throw invalid("Cannot read a completed report. Check the manifest, ownership sentinel and all segments.") }
+    }
+
+    /// Reads one segment at a time from a completed download after gzip, size, MD5 and SHA-256 checks.
+    package static func forEachSegment(_ manifest: AnalyticsReportManifest, root: URL, _ body: (Data) throws -> Void) throws {
+        try AnalyticsReportDownloadService.validateSegmentLayout(manifest, root: root)
+        for segment in manifest.segments {
+            let data = try SecureLocalFile.readBoundedRegularFile(
+                at: root.appendingPathComponent(segment.finalRelativePath).path,
+                maximumBytes: 32 * 1024 * 1024, subject: "Acquisition segment")
+            guard segment.magic == "gzip", data.count == segment.rawByteCount,
+                  hex(Insecure.MD5.hash(data: data)) == segment.appleChecksum.value,
+                  hex(SHA256.hash(data: data)) == segment.localChecksum.value else {
+                throw invalid("Acquisition segment failed gzip, size, MD5 or SHA-256 verification.")
+            }
+            try body(data)
+        }
+    }
+
+    /// Detailed reports at one granularity, grouped by page. Nothing is compared or inferred.
+    package static func pages(filter: PageAcquisition.Filter, paths: [String]) throws -> [String: JSONValue] {
+        let all = Set(paths.map { URL(fileURLWithPath: $0).standardizedFileURL.path }).sorted()
+        guard !all.isEmpty else { throw OpsError(code: .usageError, message: "Supply --manifest for each completed Detailed report download.") }
+        do {
+            var report = PageAcquisition()
+            var sources: [JSONValue] = []
+            for path in all {
+                let url = URL(fileURLWithPath: path)
+                guard url.lastPathComponent == "manifest.json" else { throw invalid("Use a reports download manifest.json path.") }
+                let bytes = try SecureLocalFile.readBoundedRegularFile(at: path, maximumBytes: 16 * 1024 * 1024, subject: "Page report manifest")
+                let manifest = try AnalyticsReportDownloadService.completedManifest(in: url.deletingLastPathComponent(), bytes: bytes)
+                let family: PageAcquisition.Family
+                switch (manifest.reportCategory, manifest.reportName) {
+                case ("APP_STORE_ENGAGEMENT", "App Store Discovery and Engagement Detailed"): family = .discovery
+                case ("COMMERCE", "App Downloads Detailed"), ("COMMERCE", "App Store Downloads Detailed"): family = .downloads
+                default: throw invalid("Expected Detailed Discovery and Engagement or Downloads. Use reports acquisition for Standard reports.")
+                }
+                guard !manifest.requestID.isEmpty, !manifest.reportID.isEmpty, !manifest.completedAt.isEmpty else {
+                    throw invalid("Expected a complete report identity.")
+                }
+                var instance = try PageAcquisition.Instance(filter: filter, family: family, granularity: manifest.granularity,
+                    processingDate: manifest.processingDate, instanceID: manifest.instanceID)
+                try forEachSegment(manifest, root: url.deletingLastPathComponent()) { try instance.append(gzip: $0) }
+                try report.include(instance)
+                sources.append(["family": .string(family.rawValue), "manifestPath": .string(path),
+                    "manifestSHA256": .string(hex(SHA256.hash(data: bytes))), "reportName": .string(manifest.reportName),
+                    "instanceID": .string(manifest.instanceID), "processingDate": .string(manifest.processingDate),
+                    "granularity": .string(manifest.granularity), "segments": .int(manifest.segments.count),
+                    "rows": .int(instance.rows), "columns": .array(instance.columns.map(JSONValue.string))])
+            }
+            var result = try report.result()
+            result["sources"] = .array(sources)
+            result["filter"] = .object(try CanonicalJSON.object(from: filter))
+            return result
         } catch let error as OpsError { throw error }
         catch { throw invalid("Cannot read a completed report. Check the manifest, ownership sentinel and all segments.") }
     }

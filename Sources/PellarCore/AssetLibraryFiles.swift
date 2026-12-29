@@ -11,6 +11,37 @@ public struct AssetLibraryPrepared: Codable, Equatable, Sendable {
         self.files = files; self.target = target; self.assets = (assets?.isEmpty ?? true) ? nil : assets
     }
 
+    /// The plan's targets. Header and Search share one display group but are
+    /// prepared one placement type at a time, so their independent slots on the
+    /// same page become one target. Any other repeated page and group is refused.
+    public static func mergedTargets(_ parts: [AssetLibraryPrepared]) throws -> [AssetLibraryPlan.Target] {
+        var merged: [AssetLibraryPlan.Target] = []
+        for next in parts.map(\.target) {
+            guard let index = merged.firstIndex(where: { $0.localizationID == next.localizationID && $0.placementGroup == next.placementGroup }) else {
+                merged.append(next); continue
+            }
+            let first = merged[index]
+            func placesAsset(_ target: AssetLibraryPlan.Target) -> Bool { target.order.contains { $0.assetID != nil } }
+            guard first.orderingPolicy == .independentSlots, next.orderingPolicy == .independentSlots,
+                  first.placementType != next.placementType, first.locale == next.locale, first.feature == next.feature,
+                  first.displayClass == next.displayClass, first.platform == next.platform, first.baseline == next.baseline,
+                  first.remove == nil, next.remove == nil else {
+                throw OpsError(code: .configurationError, message: "Two prepared files target the same page and group \(next.placementGroup). Prepare files of one placement type together in one prepare command. Header and Search slots are combined only when both add images to the same baseline and neither removes one. Otherwise seal them as two plans, reading a fresh baseline for the second.")
+            }
+            // Existing assets are checked against the target's own placement
+            // type, so only one side can carry them and it must lead.
+            guard !(placesAsset(first) && placesAsset(next)) else {
+                throw OpsError(code: .configurationError, message: "Header and Search both reuse existing library assets in group \(next.placementGroup). Seal them as two plans, reading a fresh baseline for the second.")
+            }
+            let (lead, other) = placesAsset(next) ? (next, first) : (first, next)
+            merged[index] = .init(id: lead.id, localizationID: lead.localizationID, locale: lead.locale, feature: lead.feature,
+                placementType: lead.placementType, placementGroup: lead.placementGroup, displayClass: lead.displayClass,
+                platform: lead.platform, baseline: lead.baseline,
+                order: lead.order + other.order.filter { $0.placementID == nil }, orderingPolicy: .independentSlots)
+        }
+        return merged
+    }
+
     /// The plan-wide existing assets of several prepared targets. One library
     /// asset placed on several pages (en-US and zh-Hans, say) arrives once per
     /// prepared file; identical identities are one asset. The same ID with a

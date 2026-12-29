@@ -244,7 +244,7 @@ enum ManagedArtifacts {
                     }
                     nextAction = networkContinuation(argv, location: location, identity: plan.draft.account,
                         project: plan.draft.policyContext?.projectID ?? plan.draft.routingProject, operation: plan.draft.input.operationID)
-                } else if journal.intent != nil && OfficialMutationObservation.operations.contains(plan.draft.input.operationID) {
+                } else if journal.intent != nil && plan.supportsAPIObservation {
                     nextAction = networkContinuation(command(lane: .api, group: "run", verb: "observe", location: location), location: location,
                         identity: plan.draft.account, project: plan.draft.policyContext?.projectID ?? plan.draft.routingProject,
                         operation: plan.draft.input.operationID)

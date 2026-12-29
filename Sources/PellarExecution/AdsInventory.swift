@@ -2,12 +2,14 @@ import Foundation
 import PellarCore
 
 package struct AdsAccount {
-    package static let defaultAdNotice = "Apple automatically creates a default ad for search results. It can appear active in the dashboard even when the API returns no ads. An enabled campaign and group may serve it. Do not create a replacement based on an empty list."
+    package static let defaultAdNotice = "Apple automatically creates a default ad for search results. It can appear active even when the API returns no ads. Enabled parents may serve it when a custom ad is paused or on hold. Do not create a replacement based on an empty list."
     let api: AdsInsights
     let scope: AdsScope
     let account: AdsFields
     let currency: String
     let canManage: Bool
+    /// Sees every answer before any check or later page can fail. `requested` is the ID in the request, nil for a listing.
+    var observe: ((_ path: String, _ requested: Int?, _ rows: [JSONValue]) -> Void)?
 
     static func blocked(_ message: String) -> OpsError { .init(code: .remoteStateError, message: message) }
 
@@ -67,6 +69,7 @@ package struct AdsAccount {
             request["pagination"] = .object(page)
             let response = try await api.platform(path + "/query", account: scope.account, method: "POST", body: request)
             let meta = response[ads: "pagination"], result = response[ads: "result"]
+            observe?(path, nil, (report ? result[ads: "rows"] : result).adsArray ?? [])
             // Reports with no matching rows can omit the rows key entirely. Require
             // Apple's exact empty page so a truncated or malformed result still fails.
             if report, rows.isEmpty, result == .object([:]), meta[ads: "offset"] == 0,
@@ -120,17 +123,37 @@ package struct AdsAccount {
               fields["adAccountId"] == .int(scope.account), fields["deleted"] == false else {
             throw Self.blocked("Mismatched, missing or deleted Apple Ads resource.")
         }
-        return .object(Self.unordered(fields.filter { Self.fields.contains($0.key) }))
+        return Self.normalized(fields)
+    }
+
+    private static func normalized(_ row: AdsFields) -> JSONValue { .object(unordered(row.filter { fields.contains($0.key) })) }
+
+    /// What a row says about object `id`, or nil if it is about another object. It counts as a read by ID only if the
+    /// request named this object and the row confirms its ID, its account and that it was not deleted. The same row in
+    /// answer to any other request counts like a listing. An incomplete row counts only if it says ENABLED.
+    func answer(_ row: JSONValue, _ resource: AdsResource, id: Int, requested: Int?, at: Date) -> (AdsFields, AdsObservedState.Source)? {
+        if let row = try? checked(row, id: id) {
+            return (try? AdsObservedState.read(row, resource, at: at)).map { ($0, requested == id ? .byID : .listing) }
+        }
+        guard row[ads: "id"] == .int(id) || (row[ads: "id"] == .null && requested == id),
+              [.null, .int(scope.account)].contains(row[ads: "adAccountId"]),
+              row[ads: "deleted"] != true, resource != .creatives, row[ads: "status"] == "ENABLED",
+              let fields = row.adsObject else { return nil }
+        return (try? AdsObservedState.read(Self.normalized(fields), resource, at: at)).map { (AdsObservedState.incomplete($0), .listing) }
     }
 
     func get(_ resource: AdsResource, id: Int) async throws -> JSONValue {
         guard id > 0 else { throw OpsError(code: .usageError, message: "Select a positive resource ID.") }
         let response = try await api.platform("\(resource.rawValue)/\(id)", account: scope.account, method: "GET")
+        observe?(resource.rawValue, id, [response[ads: "result"]])
         return try checked(response[ads: "result"], id: id)
     }
 
     func list(_ resource: AdsResource, filters: [JSONValue]) async throws -> [JSONValue] {
         var rows = try await pages(resource.rawValue, body: ["filters": .array(filters)]).map { try checked($0) }
+        guard Set(rows.map { $0[ads: "id"].adsInt }).count == rows.count else {
+            throw OpsError(code: .remoteStateError, message: "Apple Ads returned the same ID more than once.", details: ["issue": "duplicate_id"])
+        }
         // Apple's query examples omit the creative destination and sometimes the group bid.
         for index in rows.indices {
             let row = rows[index]
@@ -139,9 +162,8 @@ package struct AdsAccount {
                 rows[index] = try await get(resource, id: row[ads: "id"].adsInt!)
             }
         }
-        guard Set(rows.map { $0[ads: "id"].adsInt }).count == rows.count,
-              rows.allSatisfy({ row in filters.allSatisfy { row[ads: $0[ads: "field"].adsString!] == $0[ads: "value"] } }) else {
-            throw Self.blocked("Unexpected Apple Ads selection or duplicate ID.")
+        guard rows.allSatisfy({ row in filters.allSatisfy { row[ads: $0[ads: "field"].adsString!] == $0[ads: "value"] } }) else {
+            throw Self.blocked("Unexpected Apple Ads selection.")
         }
         return rows.sorted { $0[ads: "id"].adsInt! < $1[ads: "id"].adsInt! }
     }
@@ -187,11 +209,34 @@ package struct AdsAccount {
             && row[ads: "destination"][ads: "parameters"][ads: "productPageId"] == .null
     }
 
+    static func pageUUID(_ value: JSONValue) -> String? {
+        value.adsString.flatMap(UUID.init(uuidString:))?.uuidString.lowercased()
+    }
+
+    func customID(_ row: JSONValue) -> String? {
+        let dest = row[ads: "destination"]
+        guard row[ads: "creativeType"] == "CUSTOM_PRODUCT_PAGE", dest[ads: "destinationType"] == "APP_STORE_PRODUCT_PAGE",
+              dest[ads: "parameters"][ads: "adamId"] == .string(scope.market.appID) else { return nil }
+        return Self.pageUUID(dest[ads: "parameters"][ads: "productPageId"])
+    }
+
+    /// Only canonicalize the typed destination UUID for comparison. Preserve the response for evidence.
+    func comparableCreative(_ row: JSONValue) -> JSONValue {
+        guard let page = customID(row), var fields = row.adsObject,
+              var destination = fields["destination"]?.adsObject,
+              var parameters = destination["parameters"]?.adsObject else { return row }
+        parameters["productPageId"] = .string(page)
+        destination["parameters"] = .object(parameters)
+        fields["destination"] = .object(destination)
+        return .object(fields)
+    }
+
     // Apple filters review records by app. Narrow again locally before returning any reason.
     private func creativeReview(_ id: Int) async throws -> AdsFields {
         let creative = try await get(.creatives, id: id)
-        guard defaultCreative(creative), let app = Int(scope.market.appID) else {
-            throw Self.blocked("Choose a default product page creative for the selected app.")
+        let page = customID(creative)
+        guard defaultCreative(creative) || page != nil, let app = Int(scope.market.appID) else {
+            throw Self.blocked("Choose a product page creative for the selected app.")
         }
         let rows = try await pages("rejection-reasons/apps", body: ["filters": [Self.filter("adamId", .int(app))]])
         var seen = Set<Int>()
@@ -201,12 +246,17 @@ package struct AdsAccount {
                   seen.insert(record).inserted, [.null, .int(scope.account)].contains(row[ads: "adAccountId"]) else {
                 throw Self.blocked("Unrelated or duplicate creative review record.")
             }
-            guard row[ads: "creativeId"] == .int(id), row[ads: "productPageId"] == .null,
+            guard row[ads: "creativeId"] == .int(id),
+                  row[ads: "productPageId"] == .null || (page != nil && Self.pageUUID(row[ads: "productPageId"]) == page),
                   [.null, "APPSTORE"].contains(row[ads: "supplySource"]),
                   [.null, "APPSTORE_SEARCH_RESULTS"].contains(row[ads: "supplyPlacement"]),
                   [.null, .string(scope.market.country)].contains(row[ads: "countryOrRegion"]) else { continue }
             var reason: AdsFields = ["id": .int(record), "countryOrRegion": row[ads: "countryOrRegion"],
                                      "supplyPlacement": row[ads: "supplyPlacement"]]
+            if let language = row[ads: "languageCode"].adsString,
+               language.wholeMatch(of: /[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*/) != nil {
+                reason["languageCode"] = .string(language)
+            }
             for field in ["reasonCode", "reasonLevel", "reasonType"] {
                 if let code = row[ads: field].adsString, code.wholeMatch(of: /[A-Z][A-Z0-9_.]{0,63}/) != nil {
                     reason[field] = .string(code)

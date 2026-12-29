@@ -13,10 +13,30 @@ public enum OfficialMutationObservation {
             throw OpsError(code: .authorizationError, message: "Observe the API plan with its original signing identity.")
         }
         let input = plan.draft.input
-        guard operations.contains(input.operationID) else {
+        guard plan.supportsAPIObservation else {
             throw OpsError(code: .usageError, message: "This operation has no operation-specific business readback.")
         }
         var facts: [String: JSONValue] = ["operationID": .string(input.operationID), "state": "unknown", "writes": 0]
+        if case .protectedOperation(let context)? = plan.draft.policyContext, context.isInternalEnrollment {
+            facts["creationAttributionVerified"] = false
+            facts["invitationDeliveryVerified"] = false
+            do {
+                let reader = try ProtectedAPIReader(transport: transport, catalog: catalog)
+                if let ids = try await reader.enrolledTesters(context) {
+                    facts["state"] = "matched"
+                    facts["testerIDs"] = .array(ids.map(JSONValue.string))
+                    facts["appID"] = .string(context.appID)
+                } else {
+                    facts["reason"] = "The selected app, tester and group membership could not be confirmed."
+                }
+            } catch let error as OpsError where error.code == .interactionRequired || error.details?["httpStatus"] != nil {
+                facts["reason"] = .string(error.message)
+            } catch {
+                // Transport errors can include the email filter in a URL.
+                facts["reason"] = "Membership read failed. Check the network and the original credentials."
+            }
+            return facts
+        }
         if input.operationID == "appStoreVersions_createInstance" {
             let target = try AppStoreDraftTarget(input: input)
             let reader = try ProtectedAPIReader(transport: transport, catalog: catalog)

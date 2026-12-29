@@ -105,6 +105,9 @@ struct StoreKeywordCoverageTests {
         #expect(coverage["popularityPeriods"].items.map { $0["resolvesAbsence"] } == [true, false, true, false])
         #expect(coverage["popularTerms"].entry("term", "run")["placements"] == [["locale": "en-US", "field": "keywords", "match": "entry"]])
         #expect(coverage["popularTerms"].entry("term", "lift")["placements"][0] == ["locale": "en-US", "field": "name", "match": "contained"])
+        #expect(coverage["popularTerms"].entry("term", "run")["customPageCandidateLocales"] == ["en-US"])
+        #expect(coverage["popularTerms"].entry("term", "lift")["customPageCandidateLocales"] == ["en-US"])
+        #expect(coverage["popularTerms"].entry("term", "yoga")["customPageCandidateLocales"] == [])
         let duplicates = coverage["duplicates"]
         #expect(duplicates.entry("term", "run")["occurrences"] == [["locale": "en-US", "field": "keywords", "match": "entry", "count": 2]])
         #expect(duplicates.entry("term", "gym")["occurrences"].items.count == 2)
@@ -277,6 +280,16 @@ struct StoreKeywordCoverageTests {
         _ = try await run(listing, transport: listingTransport(), exit: 78)
         try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: path)
         #expect(try files.contentsOfDirectory(atPath: path) == before)
+    }
+
+    @Test("only whole keyword entries are custom page candidates")
+    func customPageCandidates() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        try popularity([], rows: [("drills", 50), ("swim drills", 40)], at: 100)
+        let coverage = try await run(listing, transport: listingTransport(keywords: "swim drills,run"))["keywordCoverage"]
+        #expect(coverage["popularTerms"].entry("term", "drills")["placements"] == [["locale": "en-US", "field": "keywords", "match": "within_entry"]])
+        #expect(coverage["popularTerms"].entry("term", "drills")["customPageCandidateLocales"] == [])
+        #expect(coverage["popularTerms"].entry("term", "swim drills")["customPageCandidateLocales"] == ["en-US"])
     }
 
     @Test("a phrase whose words are spread over name, subtitle and keywords is placed, not missing")

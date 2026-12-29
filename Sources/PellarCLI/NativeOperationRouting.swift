@@ -133,7 +133,10 @@ struct NativeOperationRouting: ASCTransporting {
         return .object(["default": base, "operations": .object(bindings)])
     }
 
-    func send(_ request: ASCRequest) async throws -> ASCResponse {
+    func validate(_ request: ASCRequest) throws { _ = try route(request) }
+
+    /// The locked operation and signer for this request, checked against the sealed identity.
+    private func route(_ request: ASCRequest) throws -> (endpoint: Endpoint, selected: Selection) {
         let parts = request.path.split(separator: "/")
         let key = request.method + "/" + parts.prefix(2).joined(separator: "/")
         let candidates = (endpoints[key] ?? []).filter { endpoint in
@@ -146,9 +149,15 @@ struct NativeOperationRouting: ASCTransporting {
         }
         let selected = try (routes[endpoint.id] ?? fallback).get()
         if let lockedIdentity, selected.identity != lockedIdentity {
-            throw OpsError(code: .configurationError, message: "Configured operation route conflicts with the sealed product-review signer; no identity was switched.",
+            throw OpsError(code: .configurationError, message: "Configured operation route conflicts with the sealed signer; no identity was switched. Choose the sealed identity's profile with --profile or correct the route.",
                 details: ["operationID": .string(endpoint.id), "expectedIdentity": lockedIdentity.json, "selectedIdentity": selected.identity.json])
         }
+        return (endpoint, selected)
+    }
+
+    func send(_ request: ASCRequest) async throws -> ASCResponse {
+        let (endpoint, selected) = try route(request)
+        let parts = request.path.split(separator: "/")
         let transport: any ASCTransporting
         if let wire = ASCOverrides.transport { transport = wire }
         else { transport = try await signers.transport(selected) }

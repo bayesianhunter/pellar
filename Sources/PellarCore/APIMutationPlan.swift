@@ -140,8 +140,13 @@ public struct APIMutationAuthorization: Codable, Equatable, Sendable {
 extension APIMutationPlan {
     public static let observedCreationOperations = ["analyticsReportRequests_createInstance", "customerReviewResponses_createInstance", "appStoreVersions_createInstance"]
 
+    public var supportsAPIObservation: Bool {
+        if case .protectedOperation(let context)? = draft.policyContext, context.isInternalEnrollment { return true }
+        return Self.observedCreationOperations.contains(draft.input.operationID)
+    }
+
     public var verifiedReadbackState: String? {
         if case .ppoPromotion? = draft.policyContext { return "effects_observed" }
-        return Self.observedCreationOperations.contains(draft.input.operationID) ? "matched" : nil
+        return supportsAPIObservation ? "matched" : nil
     }
 }

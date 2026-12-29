@@ -15,6 +15,14 @@ enum SecretScanner {
         }
     }
 
+    static func containsSecretValue(_ string: String) -> Bool {
+        string.contains("BEGIN PRIVATE KEY")
+            || string.range(
+                of: #"eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"#,
+                options: .regularExpression
+            ) != nil
+    }
+
     private static func inspect(_ value: Any, path: String, findings: inout [String]) {
         if let object = value as? [String: Any] {
             for (key, child) in object {
@@ -28,13 +36,7 @@ enum SecretScanner {
             for (index, child) in array.enumerated() {
                 inspect(child, path: "\(path)[\(index)]", findings: &findings)
             }
-        } else if let string = value as? String,
-            string.contains("BEGIN PRIVATE KEY")
-                || string.range(
-                    of: #"eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"#,
-                    options: .regularExpression
-                ) != nil
-        {
+        } else if let string = value as? String, containsSecretValue(string) {
             findings.append("secret-like value is forbidden at \(path)")
         }
     }

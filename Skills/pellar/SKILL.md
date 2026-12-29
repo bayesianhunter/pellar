@@ -1,6 +1,6 @@
 ---
 name: pellar
-description: Operate Apple app releases through the Pellar CLI — inspect a checkout, archive and upload, deliver to TestFlight and Beta Review, submit to App Store review, request release, run phased rollouts, manage screenshots, store copy, Asset Library media, custom product pages, product-version review, PPO promotion, TestFlight groups and descriptions, call official App Store Connect APIs, recover interrupted runs, read analytics, performance and feedback, manage Apple Ads paid search and attribution, discover market gaps and product opportunities without an app ID, and guide agent-led App Store optimization (ASO). Use this whenever the user wants to ship, upload, distribute, submit, release, check the status of, fix, or read data about an iOS/macOS app in App Store Connect or TestFlight, even if they never say "Pellar", and whenever the workspace has a Pellar project registry. A casual mention of a release is not permission to write anything.
+description: Operate Apple app releases through the Pellar CLI — inspect a checkout, archive and upload, deliver to TestFlight and Beta Review, submit to App Store review, request release, run phased rollouts, design store pages and screenshots, manage store copy, Asset Library media, custom product pages, product-version review, PPO promotion, TestFlight groups and descriptions, call official App Store Connect APIs, recover interrupted runs, read analytics, performance and feedback, manage Apple Ads paid search and attribution, discover market gaps and product opportunities without an app ID, and guide agent-led App Store optimization (ASO). Use this whenever the user wants to ship, upload, distribute, submit, release, check the status of, fix, or read data about an iOS/macOS app in App Store Connect or TestFlight, or improve how its store page looks, even if they never say "Pellar", and whenever the workspace has a Pellar project registry. A casual mention of a release is not permission to write anything.
 ---
 
 # Pellar
@@ -93,6 +93,7 @@ it in chat, tool arguments or piped stdin.
 | Build and deliver to TestFlight, Beta Review | `testflight` | One delivery confirmation per plan/run, exact grant per step |
 | Ship an already-uploaded build to testers | `testflight` (promotion) | Same as above; never re-archive or re-upload |
 | Create or configure TestFlight groups | `beta-groups` | Separate plan/run and grant |
+| Invite an internal tester or change tester membership | `api` | Load [group enrollment](references/official-api.md#group-enrollment-and-internal-eligibility). Separate grant for the exact tester and group |
 | App-level Beta App Description | `beta-descriptions` | Separate plan/run and grant |
 | App Store submission, then release | `app-store` | Submission-flow grant; manual release is its own grant |
 | Screenshots or copy as part of an App Store submission | `screenshots`, `promotional-text`, `app-store` | Exact metadata grant; the plan must enable authoring and submission |
@@ -100,7 +101,9 @@ it in chat, tool arguments or piped stdin.
 | Asset Library media and placements, Duo screenshots | `asset-library` | One grant per action: upload, place, order, remove, delete |
 | Standalone review of unplaced library images/videos | `asset-library` | Load [asset-review.md](references/asset-review.md); prepared review uses a separate exact grant |
 | Configure retention messages, optional images/offers, review and recovery | `retention-messages` | Exact API, Asset Library and content-bound review grants remain separate |
-| Custom product pages, PPO experiments, treatment icons or promotion | `product-pages` | Independent action grants; load [official-api.md](references/official-api.md#product-pages-and-ppo) |
+| Design or improve a store page, screenshots or store creatives; "my page looks weak"; a landing page for a keyword or audience | `aso`, `product-pages` | None for research, drafts and mockups. Setup waits until an App Store Connect read is needed. Load [page design](references/page-design.md), propose a direction and show the images |
+| Intent-specific custom page, search keywords, visibility or ad destination | `product-pages`, `ads` | [Custom pages](references/custom-pages.md) and separate action grants |
+| PPO experiments, treatment icons or promotion | `product-pages` | Independent action grants; load [official-api.md](references/official-api.md#product-pages-and-ppo) |
 | Phased rollout pause, resume, complete | `phased-releases` | API plan with terminal or external grant |
 | Any other official ASC operation | `api` | One exact mutation, or a native route it names |
 | Tags and follow-ups after a build, TestFlight distribution, submission or release | `milestones` | Policy-gated, never covered by release grants |

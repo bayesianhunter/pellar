@@ -74,7 +74,7 @@ struct OfficialAPICommandTests {
     }
     @Test("universal access and verification stages do not inherit native workflow evidence")
     func universalCoverage() async throws {
-        for (stage, count) in [("native_workflow", 37), ("request_construction", 1342), ("transport_execution", 18)] {
+        for (stage, count) in [("native_workflow", 44), ("request_construction", 1342), ("transport_execution", 18)] {
             let result = try await command(["api", "list", "--verification-stage", stage, "--verification", "synthetic"])
             guard case .object(let data)? = result.data else { Issue.record("Missing stage result"); continue }
             #expect(result.ok && data["total"] == .int(count) && data["verificationStage"] == .string(stage))
@@ -194,5 +194,82 @@ struct OfficialAPICommandTests {
         #expect(!EnvelopeEncoding.encode(result).contains("synthetic-private-app-name"))
         #expect(try Data(contentsOf: output) == bytes)
         #expect(await fixture.calls == 1)
+    }
+    @Test("only legacy operation hints accept untagged team identities and honor newer evidence")
+    func oldOperationHints() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let config = root.appendingPathComponent("config.json").path
+        let app = "6400000001"
+        let dir = try root.appendingPathComponent(".pellar-access").appendingPathComponent(CanonicalJSON.sha256(of: [config, app]))
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let identity: JSONValue = ["issuerID": "issuer", "keyID": "TEAMKEY001"]
+        #expect(throws: OpsError.self) { try JSONDecoder().decode(APICredentialIdentity.self, from: CanonicalJSON.data(for: identity)) }
+        let signer = APICredentialIdentity.team(issuerID: "issuer", keyID: "TEAMKEY001")
+        let op = "apps_searchKeywords_getToManyRelated"
+        func legacy(_ name: String, _ id: JSONValue, _ status: Int) throws {
+            let row: JSONValue = ["app": .string(app), "operation": .string(op), "identity": id,
+                                  "status": .int(status), "observedAt": .double(20.25)]
+            try SecureLocalFile.writePrivate(CanonicalJSON.data(for: row), to: dir.appendingPathComponent(name + ".json").path)
+        }
+        try ASCOverrides.$environment.withValue(["HOME": root.path, "PELLAR_CONFIG": config]) {
+            try legacy("legacy", identity, 403)
+            try legacy("other", ["issuerID": "other", "keyID": "TEAMKEY001"], 200)
+            #expect(try OperationAccess.denials(app: app).map(\.identity) == [signer])
+            let flags = try ASCCredentialOptions.parse(["--issuer-id", "issuer", "--key-id", "TEAMKEY001"])
+            #expect(try OperationAccess.deniedOperations(app: app, project: nil, credentials: flags) == [op])
+            for (time, hidden) in [(10.0, true), (20.25, true), (21.0, false)] {
+                try OperationAccess(app: app, operation: op, identity: signer,
+                                    observedAt: Date(timeIntervalSinceReferenceDate: time), status: 200).record()
+                #expect(try OperationAccess.denials(app: app).isEmpty == !hidden)
+            }
+            try legacy("bad", ["keyID": "TEAMKEY001"], 403)
+            #expect(throws: OpsError.self) { try OperationAccess.denials(app: app) }
+        }
+    }
+
+    @Test("version and localization read compatibility preserves raw bytes and refuses unrelated mismatches",
+          .enabled(if: ProcessInfo.processInfo.environment["PELLAR_OPENAPI_SPEC_PATH"] != nil, "Requires the pinned external Apple schema"),
+          arguments: ["versions", "locales", "invalid", "unexpected-null"])
+    func versionReadCompatibility(example: String) async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let versions = example == "versions"
+        let operation = versions ? "apps_appStoreVersions_getToManyRelated" : "appStoreVersions_appStoreVersionLocalizations_getToManyRelated"
+        let version: JSONValue = ["type": "appStoreVersions", "id": "v1", "attributes": ["earliestReleaseDate": .null, "usesIdfa": .null]]
+        let app: JSONValue = ["type": "apps", "id": "88", "attributes": ["accessibilityUrl": .null]]
+        let loc: JSONValue = ["type": "appStoreVersionLocalizations", "id": "loc1",
+                              "attributes": ["locale": example == "invalid" ? 1 : "en-US", "promotionalText": .null,
+                                             "keywords": example == "unexpected-null" ? .null : "example"]]
+        let response: JSONValue = ["data": [versions ? version : loc], "included": [versions ? app : version],
+                                   "links": ["self": "https://example.invalid"]]
+        let raw = try CanonicalJSON.data(for: response)
+        let wire = CatalogReadFixture(body: raw)
+        let input = directory.appendingPathComponent("read.json"), output = directory.appendingPathComponent("raw.json")
+        let request = APIOperationInput(operationID: operation, path: ["id": "88"])
+        try SecureLocalFile.writePrivate(CanonicalJSON.data(for: request), to: input.path)
+        let lines = OutputLines()
+        let exit = await ASCOverrides.$environment.withValue(["HOME": "/nonexistent"]) {
+            await ASCOverrides.$transport.withValue(wire) {
+                await CLIRunner.run(root: PellarCommand.self, toolName: "pellar",
+                    arguments: ["api", "read", "--input", input.path, "--output", output.path, "--json", "--non-interactive"],
+                    channels: .init(out: lines.append, err: { _ in }))
+            }
+        }
+        let data = try #require(lines.envelope().data)
+        #expect(exit == 0 && data[ads: "remoteWrites"] == false)
+        #expect(try Data(contentsOf: output) == raw)
+        #expect(await wire.calls == 1)
+        if versions || example == "locales" {
+            let paths: JSONValue = versions
+                ? ["/data/0/attributes/earliestReleaseDate", "/data/0/attributes/usesIdfa", "/included/0/attributes/accessibilityUrl"]
+                : ["/data/0/attributes/promotionalText", "/included/0/attributes/earliestReleaseDate", "/included/0/attributes/usesIdfa"]
+            #expect(data[ads: "schemaValidation"] == "passed_with_compatibility")
+            #expect(data[ads: "schemaCompatibility"][ads: "omittedNullFields"] == paths)
+        } else {
+            #expect(data[ads: "schemaValidation"] == "failed")
+            #expect(data[ads: "schemaCompatibility"] == .null)
+        }
     }
 }

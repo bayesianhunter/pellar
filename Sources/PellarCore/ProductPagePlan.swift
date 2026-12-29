@@ -11,6 +11,9 @@ public enum ProductPageAction: String, Codable, CaseIterable, Sendable {
     case createPage = "create_custom_product_page"
     case createPageVersion = "create_custom_product_page_version"
     case createPageLocalization = "create_custom_product_page_localization"
+    case addPageKeywords = "add_custom_product_page_keywords"
+    case removePageKeywords = "remove_custom_product_page_keywords"
+    case pageVisibility = "set_custom_product_page_visibility"
     case updatePageLocalization = "update_custom_product_page_localization"
     case submitPageVersion = "submit_custom_product_page_version"
     case createExperiment = "create_product_page_experiment"
@@ -32,7 +35,7 @@ public enum ProductPageAction: String, Codable, CaseIterable, Sendable {
         case .createExperiment: return .experiment
         case .createTreatment: return .treatment
         case .createTreatmentLocalization: return .treatmentLocalization
-        case .setTreatmentIcon, .submitProductVersions, .uploadProductReviewScreenshot, .updatePageLocalization, .submitPageVersion, .submitExperiment, .submitLibraryAssets, .submitRetentionMessage, .startExperiment, .stopExperiment: return nil
+        case .addPageKeywords, .removePageKeywords, .pageVisibility, .setTreatmentIcon, .submitProductVersions, .uploadProductReviewScreenshot, .updatePageLocalization, .submitPageVersion, .submitExperiment, .submitLibraryAssets, .submitRetentionMessage, .startExperiment, .stopExperiment: return nil
         }
     }
 }
@@ -90,6 +93,7 @@ public struct ProductPagePlan: Codable, Equatable, Sendable {
         public let productReview: ProductReviewOperation?
         public let reviewScreenshot: ProductReviewScreenshot?
         public let retentionReview: RetentionReviewSnapshot?
+        public let distribution: CPPChange?
         public let icon: PPOIconSelection?
         /// An existing never-submitted review draft a store-page submit adopts
         /// instead of creating one; its contents are re-proven before any write.
@@ -98,7 +102,8 @@ public struct ProductPagePlan: Codable, Equatable, Sendable {
             localizations: [LocalizationCopy]? = nil, page: Ref? = nil, version: Ref? = nil, localizationID: String? = nil,
             experiment: Ref? = nil, treatment: Ref? = nil, locale: String? = nil, promotionalText: String? = nil,
             baselinePromotionalText: String? = nil, platform: String? = nil, trafficProportion: Int? = nil,
-            libraryID: String? = nil, reviewVersionID: String? = nil, reviewAssets: [AssetLibraryPlan.LibraryAsset]? = nil, retentionReview: RetentionReviewSnapshot? = nil, productReview: ProductReviewOperation? = nil, reviewScreenshot: ProductReviewScreenshot? = nil, icon: PPOIconSelection? = nil, submissionID: String? = nil) {
+            libraryID: String? = nil, reviewVersionID: String? = nil, reviewAssets: [AssetLibraryPlan.LibraryAsset]? = nil, retentionReview: RetentionReviewSnapshot? = nil, productReview: ProductReviewOperation? = nil, reviewScreenshot: ProductReviewScreenshot? = nil, icon: PPOIconSelection? = nil, submissionID: String? = nil, distribution: CPPChange? = nil) {
+            self.distribution = distribution
             self.icon = icon; self.submissionID = submissionID
             self.productReview = productReview; self.reviewScreenshot = reviewScreenshot
             self.id = id; self.action = action; self.name = name; self.deepLink = deepLink
@@ -112,6 +117,7 @@ public struct ProductPagePlan: Codable, Equatable, Sendable {
         /// Keys this operation actually carries, for exact per-action shape checks.
         var presentKeys: Set<String> {
             var keys: Set<String> = []
+            if distribution != nil { keys.insert("distribution") }
             if icon != nil { keys.insert("icon") }
             if productReview != nil { keys.insert("productReview") }; if reviewScreenshot != nil { keys.insert("reviewScreenshot") }
             if name != nil { keys.insert("name") }; if deepLink != nil { keys.insert("deepLink") }
@@ -167,6 +173,7 @@ public struct ProductPagePlan: Codable, Equatable, Sendable {
         switch action {
         case .submitProductVersions: return (["productReview"], [])
         case .uploadProductReviewScreenshot: return (["reviewScreenshot"], [])
+        case .addPageKeywords, .removePageKeywords, .pageVisibility: return (["distribution"], [])
         case .createPage: return (["name", "localizations"], ["deepLink"])
         case .createPageVersion: return (["page"], ["deepLink"])
         case .createPageLocalization: return (["version", "locale"], ["promotionalText"])
@@ -230,6 +237,9 @@ public struct ProductPagePlan: Codable, Equatable, Sendable {
             case .uploadProductReviewScreenshot:
                 try op.reviewScreenshot!.validate()
                 guard draft.operations.count == 1, op.reviewScreenshot!.appID == draft.appID else { throw invalid("Screenshot upload must be an isolated plan for this app.") }
+            case .addPageKeywords, .removePageKeywords, .pageVisibility:
+                guard draft.operations.count == 1 else { throw invalid("Prepare one isolated page distribution action.") }
+                _ = try op.distribution!.result(op.action)
             case .createPage:
                 let locales = (op.localizations ?? []).map(\.locale)
                 guard !locales.isEmpty, Set(locales).count == locales.count, locales.allSatisfy(AssetLibraryPlan.validID) else {

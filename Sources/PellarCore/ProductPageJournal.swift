@@ -5,7 +5,7 @@ public struct ProductPageJournal: SequencedEffectJournal {
     public let events: [EffectJournalEvent]
     /// Progress recorded after intent but before the attempt's first write is
     /// dispatched; only these may precede a zero-effect closure.
-    public static let preDispatchStages: Set<String> = ["known_submission", "existing_draft_adopted", "patch_dispatching", "icon_patch_dispatching"]
+    public static let preDispatchStages: Set<String> = ["known_submission", "existing_draft_adopted", "patch_dispatching", "icon_patch_dispatching", "distribution_dispatching"]
     public func pending(plan: ProductPagePlan) -> ProductPageEffect? { plan.effects.first { completed($0.id) == nil } }
     /// An open intent: its write may be in flight, dispatched with a lost
     /// response, or cut off by a crash. Cancel is terminal, so cancelling now
@@ -222,6 +222,11 @@ public struct ProductPageJournalStore: Sendable {
                           let progress = prior.last(where: { $0.kind == .progress && $0.effectID == event.effectID
                               && $0.attemptID == event.attemptID && $0.evidence["resource_id"] != nil }),
                           progress.evidence["resource_id"] == event.evidence["resource_id"] else { throw invalidTransition() }
+                    if let change = op.distribution {
+                        guard id == change.target, let record = try event.evidence["distribution"].map(CanonicalJSON.data(for:)),
+                              try change.completions(op.action).contains(where: { try CanonicalJSON.data(for: $0) == record })
+                        else { throw invalidTransition() }
+                    }
                     if let icon = op.icon {
                         guard event.evidence["app_icon_name"] == .string(icon.name),
                               event.evidence["signer_identity"] == icon.identity.json,
@@ -289,9 +294,10 @@ public enum ProductPageFiles {
         guard let operations = value["operations"] as? [[String: Any]] else { throw shape("operations must be an array of objects.") }
         let allowed: Set<String> = ["id", "action", "name", "deepLink", "localizations", "page", "version", "localizationID",
             "experiment", "treatment", "locale", "promotionalText", "baselinePromotionalText", "platform", "trafficProportion",
-            "libraryID", "reviewVersionID", "reviewAssets", "retentionReview", "productReview", "reviewScreenshot", "icon", "submissionID"]
+            "libraryID", "reviewVersionID", "reviewAssets", "retentionReview", "productReview", "reviewScreenshot", "icon", "submissionID", "distribution"]
         for op in operations {
             try keys(op, allowed)
+            if let distribution = op["distribution"] { try exactTypedShape(distribution, CPPChange.self) }
             if let icon = op["icon"] { try exactTypedShape(icon, PPOIconSelection.self) }
             if let review = op["productReview"] { try exactTypedShape(review, ProductReviewOperation.self) }
             if let screenshot = op["reviewScreenshot"] { try exactTypedShape(screenshot, ProductReviewScreenshot.self) }

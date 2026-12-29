@@ -54,7 +54,7 @@ public struct AnalyticsReportsCommand: ParsableCommand {
         commandName: "reports", abstract: "Discover and download Analytics Reports and compare acquisition offline.",
         subcommands: [ReportsDoctorCommand.self, ReportRequestsCommand.self,
             AnalyticsReportsListCommand.self, AnalyticsReportsShowCommand.self,
-            AnalyticsReportsDownloadCommand.self, AcquisitionReportCommand.self, AnalyticsSubscriptionReportsCommand.self,
+            AnalyticsReportsDownloadCommand.self, AcquisitionReportCommand.self, PageReportCommand.self, AnalyticsSubscriptionReportsCommand.self,
             ReportInstancesCommand.self, ReportSegmentsCommand.self]
     )
     @OptionGroup public var global: GlobalOptions

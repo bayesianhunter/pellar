@@ -31,6 +31,13 @@ struct OfficialAPICatalogTests {
         let catalog = try OfficialAPICatalog.bundled()
         let expected: [String: Set<String>] = [
             "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift": Set(ProtectedAPIAction.allCases.map(\.operationID)),
+            "Tests/PellarCLITests/CPPDistributionTests.swift": [
+                "apps_searchKeywords_getToManyRelated", "appStoreVersionLocalizations_searchKeywords_getToManyRelated",
+                "appCustomProductPageLocalizations_searchKeywords_getToManyRelated",
+                "appCustomProductPageLocalizations_searchKeywords_createToManyRelationship",
+                "appCustomProductPageLocalizations_searchKeywords_deleteToManyRelationship",
+                "appCustomProductPages_updateInstance",
+            ],
             "Tests/PellarExecutionTests/BetaDescriptionTests.swift": [
                 "betaAppLocalizations_getCollection", "betaAppLocalizations_getInstance",
                 "betaAppLocalizations_createInstance", "betaAppLocalizations_updateInstance",

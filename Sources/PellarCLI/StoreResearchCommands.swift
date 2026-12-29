@@ -6,6 +6,7 @@ import PellarExecution
 
 enum StoreResearchOverrides {
     @TaskLocal static var http: StoreResearchHTTP = .live
+    @TaskLocal static var adsJournalFiles: (any ReleaseJournalFileSystem)?
 }
 
 struct StoreResearchCommand: ParsableCommand {

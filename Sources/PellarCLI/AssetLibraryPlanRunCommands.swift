@@ -33,7 +33,7 @@ public struct AssetLibraryPlanCreateCommand: ParsableCommand {
             let parts = try prepared.map { try AssetLibraryFiles.readPrepared(URL(fileURLWithPath: $0)) }
             draft = .init(createdAt: ISO8601DateFormatter().string(from: Date()), appID: appID, libraryID: libraryID,
                 reference: try AssetLibraryFiles.readReference(URL(fileURLWithPath: reference)),
-                files: parts.flatMap(\.files), targets: parts.map(\.target), assets: try AssetLibraryPrepared.mergedAssets(parts),
+                files: parts.flatMap(\.files), targets: try AssetLibraryPrepared.mergedTargets(parts), assets: try AssetLibraryPrepared.mergedAssets(parts),
                 deletions: try deleteAssets.map { try AssetLibraryFiles.readLibraryAsset(URL(fileURLWithPath: $0)) })
         } else {
             throw OpsError(code: .usageError, message: "Use either --input, or --prepared and/or --delete-asset with --reference, --app and --library-id.")

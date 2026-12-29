@@ -82,7 +82,7 @@ package struct StoreResearchHTTP: Sendable {
         throw OpsError(code: code, message: message + " No observation saved.", details: details)
     }
 
-    private static func symbol(_ value: JSONValue) -> String? {
+    static func symbol(_ value: JSONValue) -> String? {
         guard let code = value.adsString, code.wholeMatch(of: /[A-Z][A-Z0-9_.]{0,63}/) != nil else { return nil }
         return code
     }

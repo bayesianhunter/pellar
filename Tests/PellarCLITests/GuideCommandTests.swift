@@ -91,6 +91,91 @@ struct GuideCommandTests {
         }
     }
 
+    @Test("beta group guidance protects hand-written inputs before the first draft or patch")
+    func betaGroupPrivateInputs() async throws {
+        let guide = try await commandData(["guide", "--topic", "beta-groups"])
+        let steps = try #require(guide["steps"] as? [String])
+        let storage = try #require(steps.firstIndex { $0.contains("0700") && $0.contains("0600") })
+        #expect(steps[storage].contains("umask 077"))
+        for file in ["draft.json", "patch.json", "grant.json"] {
+            #expect(steps[storage].contains(file))
+            #expect(!steps[..<storage].contains { $0.contains(file) })
+        }
+    }
+
+    @Test("group setup asks the owner for unresolved settings before drafting automatic access")
+    func unresolvedGroupChoices() async throws {
+        let guide = try await commandData(["guide", "--topic", "beta-groups"])
+        let steps = try #require(guide["steps"] as? [String])
+        let draft = try #require(steps.firstIndex { $0.contains("hasAccessToAllBuilds") })
+        let setup = try #require(steps[..<draft].first { $0.contains("beta-groups setup") })
+        #expect(setup.contains("ask the owner") && setup.contains("unresolved"))
+        #expect(setup.contains("names") && setup.contains("audience") && setup.contains("invitation-only") && setup.contains("public link"))
+        #expect(setup.contains("automatic access to all existing and future builds"))
+        #expect(setup.contains("decline") && setup.contains("leave the internal group uncreated"))
+    }
+
+    @Test("public link guidance preserves access, resolves the limit and rechecks consent after a change")
+    func betaGroupPublicLinkChoices() async throws {
+        let guide = try await commandData(["guide", "--topic", "beta-groups"])
+        let steps = try #require(guide["steps"] as? [String])
+        #expect(steps.contains { $0.contains("public link") && $0.contains("ask only") &&
+            $0.contains("1–10000") && $0.contains("no group limit") })
+        #expect(steps.contains { $0.contains("explicitly") && $0.contains("publicLinkEnabled=true") &&
+            $0.contains("publicLinkLimitEnabled=false") && $0.contains("omit publicLinkLimit") })
+        #expect(steps.contains { $0.contains("desired") && $0.contains("latest reply") &&
+            $0.contains("new plan") && $0.contains("new run") && $0.contains("preview") && $0.contains("fresh confirmation") })
+    }
+
+    @Test("the public beta group example seals a create plan and previews the same exposure for consent")
+    func publicBetaGroupCreation() async throws {
+        let guide = try await commandData(["guide", "--topic", "beta-groups"])
+        let steps = try #require(guide["steps"] as? [String])
+        let example = try #require(steps.first { $0.contains("\"publicLinkEnabled\"") })
+        let json = try #require(example.firstMatch(of: /\{.*\}/)?.output)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let draft = root.appendingPathComponent("draft.json"), plan = root.appendingPathComponent("plan.json")
+        let create = ["beta-groups", "plan", "create", "--input", draft.path, "--output", plan.path]
+        try Data(json.utf8).write(to: draft)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: draft.path)
+        let output = OutputLines()
+        let exit = await CLIRunner.run(root: PellarCommand.self, toolName: "pellar", arguments: create + ["--json"],
+            channels: .init(out: output.append, err: { _ in }))
+        let rejected = try output.envelope()
+        #expect(exit != 0 && rejected.error?.message.contains("0600") == true)
+        #expect(!FileManager.default.fileExists(atPath: plan.path))
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: draft.path)
+        let sealed = try await commandData(create)
+        #expect(sealed["remoteWrites"] as? Bool == false)
+        #expect(try BetaGroupFiles.plan(at: plan).draft.action == .create)
+        let shown = try await commandData(["beta-groups", "plan", "show", "--plan", plan.path])
+        let args = ["--plan", plan.path, "--journal", root.appendingPathComponent("journal").path]
+        _ = try await commandData(["beta-groups", "run", "start"] + args)
+        let template = try await commandData(["beta-groups", "plan", "authorization-template"] + args)
+        #expect(template["requiresDirectConfirmation"] as? Bool == true)
+        for preview in [sealed, shown, template] {
+            let desired = try #require(preview["desired"] as? [String: Any])
+            #expect(desired["name"] as? String == "Beta")
+            #expect(desired["isInternalGroup"] as? Bool == false)
+            #expect(desired["hasAccessToAllBuilds"] as? Bool == false)
+            #expect(desired["publicLinkEnabled"] as? Bool == true)
+            #expect(desired["publicLinkLimitEnabled"] as? Bool == true)
+            #expect(desired["publicLinkLimit"] as? Int == 50)
+        }
+    }
+
+    @Test("beta group input help covers new groups and prepared updates")
+    func betaGroupDraftSources() async throws {
+        let command = try await commandData(["commands", "--path", "beta-groups plan create"])
+        let parameters = try #require(command["parameters"] as? [[String: Any]])
+        let input = try #require(parameters.first { ($0["names"] as? [String])?.contains("--input") == true })
+        let help = try #require(input["description"] as? String)
+        #expect(help.contains("create draft") && help.contains("beta-groups prepare --output"))
+    }
+
     @Test("setup guide explains Xcode package resolution with no-probe")
     func noProbeSetupExplainsXcodePackageResolution() async throws {
         let data = try await commandData(["guide", "--topic", "setup"])
@@ -98,10 +183,22 @@ struct GuideCommandTests {
         #expect(steps.contains { $0.contains("--no-probe") && $0.contains("ASC and Sentry") && $0.contains("resolve Swift packages") })
     }
 
+    @Test("the API guide distinguishes rate limits before intent, on the write and during readback")
+    func apiRateLimits() async throws {
+        let guide = try await commandData(["guide", "--topic", "api"])
+        let steps = try #require(guide["steps"] as? [String])
+        let limits = steps.filter { $0.contains("429") }
+        #expect(limits.contains { $0.contains("preflight") && $0.contains("before intent") && $0.contains("awaiting_authorization") })
+        #expect(limits.contains { $0.contains("After intent") && $0.contains("unknown") && $0.contains("Never resend") })
+        #expect(limits.contains { $0.contains("readback") && $0.contains("2xx") && $0.contains("http_succeeded") })
+        #expect(steps.contains { $0.contains("api run status") })
+    }
+
     @Test("cold-start guide lookups resolve to the executable API route", .enabled(if: ProcessInfo.processInfo.environment["PELLAR_OPENAPI_SPEC_PATH"] != nil, "Requires the pinned external Apple schema"),
           arguments: [
             ("reports", "/v1/analyticsReportRequests", "exact_plan"),
             ("api", "/v1/customerReviewResponses", "exact_plan"),
+            ("api", "/v1/betaTesters", "native_workflow_required"),
             ("api", "/v1/subscriptionSubmissions", "native_workflow_required"),
           ])
     func followGuideLookup(topic: String, path: String, expectedRoute: String) async throws {
@@ -117,7 +214,10 @@ struct GuideCommandTests {
         #expect(coverage["method"] as? String == "POST")
         #expect(coverage["path"] as? String == path)
         #expect(route["kind"] as? String == expectedRoute)
-        if expectedRoute == "native_workflow_required" {
+        if path == "/v1/betaTesters" {
+            #expect(coverage["integration"] as? String == "workflow_available")
+            #expect(route["commands"] as? [String] == ["pellar api plan prepare"])
+        } else if expectedRoute == "native_workflow_required" {
             #expect(coverage["integration"] as? String == "not_integrated")
         }
     }

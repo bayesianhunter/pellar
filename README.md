@@ -79,6 +79,13 @@ check `pellar guide --topic aso --json` and use the [first-use guide](Skills/pel
 Repeat the review after a listing change. Keep keyword signals separate from
 download attribution.
 
+## Custom product pages
+
+Ask “For US English searches about quick capture, reuse our screenshots,
+lead with the widget and show me the page before review.” Pellar can prepare
+a localized page, follow review and check the sharing link. Choose search
+keywords, a paused Apple Ads variation or both. See the [page workflow](Skills/pellar/references/custom-pages.md).
+
 ## Apple Ads paid search
 
 Ask “Which purchased keywords spent the most last week, and what did people

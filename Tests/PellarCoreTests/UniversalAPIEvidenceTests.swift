@@ -14,14 +14,14 @@ struct UniversalAPIEvidenceTests {
     @Test("every construction record is exact while only eighteen wire operations have synthetic execution records")
     func scopes() throws {
         let catalog = try OfficialAPICatalog.bundled()
-        #expect(try catalog.filtered(verification: "synthetic").count == 37)
+        #expect(try catalog.filtered(verification: "synthetic").count == 44)
         #expect(try catalog.filtered(verification: "synthetic", verificationStage: "request_construction").count == 1342)
         let wire = try catalog.filtered(verification: "synthetic", verificationStage: "transport_execution")
-        #expect(Set(wire.map(\.operationID)) == Set(ProtectedAPIAction.allCases.map(\.operationID)).union(["apps_getCollection", "webhooks_updateInstance", "betaTesters_createInstance", "appStoreVersionPhasedReleases_createInstance", "appStoreVersionPhasedReleases_updateInstance", "appStoreVersionPhasedReleases_deleteInstance"]))
+        #expect(Set(wire.map(\.operationID)) == Set(ProtectedAPIAction.allCases.map(\.operationID)).union(["apps_getCollection", "webhooks_updateInstance", "appStoreVersionPhasedReleases_createInstance", "appStoreVersionPhasedReleases_updateInstance", "appStoreVersionPhasedReleases_deleteInstance"]))
         #expect(try catalog.filtered(verification: "production_verified", verificationStage: "transport_execution").isEmpty)
         let reads = try catalog.filtered(access: "read_cli"), writes = try catalog.filtered(access: "write_plan"), protected = try catalog.filtered(access: "native_workflow_required")
         let ownerOnly = try catalog.filtered(access: "owner_action_required")
-        #expect(reads.count == 851 && writes.count == 376 && protected.count == 52 && ownerOnly.count == 63)
+        #expect(reads.count == 851 && writes.count == 375 && protected.count == 53 && ownerOnly.count == 63)
         #expect(reads.count + writes.count + protected.count + ownerOnly.count == 1342)
         let gaps = protected.filter { $0.integration != "workflow_available" }
         #expect(gaps.count == 17 && gaps.filter(\.deprecated).count == 14)
@@ -57,6 +57,6 @@ struct UniversalAPIEvidenceTests {
         snapshot["operations"] = operations
         let catalog = try OfficialAPICatalog(specData: spec, coverageData: JSONSerialization.data(withJSONObject: snapshot))
         #expect(try catalog.filtered(verification: "synthetic", verificationStage: "request_construction").isEmpty)
-        #expect(try catalog.filtered(verification: "synthetic").count == 37)
+        #expect(try catalog.filtered(verification: "synthetic").count == 44)
     }
 }

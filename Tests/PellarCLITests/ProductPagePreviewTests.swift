@@ -19,6 +19,12 @@ struct ProductPagePreviewTests {
         #expect(zh.contains("locale zh-Hans") && zh.contains("\"旧\" -> \"新\""))
     }
 
+    @Test("the signing account reads as plain text")
+    func signerText() {
+        #expect(ProductPagePreview.signer(.team(issuerID: "issuer", keyID: "KEY1")) == "team key KEY1 (issuer issuer)")
+        #expect(ProductPagePreview.signer(.individual(keyID: "KEY2")) == "individual key KEY2")
+    }
+
     @Test("creating drafts stays non-customer-visible")
     func draftsAreNotVisible() {
         for action in [ProductPageAction.createPage, .createPageVersion, .createPageLocalization,

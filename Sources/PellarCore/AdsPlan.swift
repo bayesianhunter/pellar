@@ -24,6 +24,15 @@ package enum AdsResource: String, Codable, Sendable {
     case campaigns, adgroups, keywords, creatives, ads
 }
 
+package struct AdsPage: Codable, Equatable, Sendable {
+    package let page: CPPPage
+    package let identity: APICredentialIdentity
+    package init(page: CPPPage, identity: APICredentialIdentity) {
+        self.page = page
+        self.identity = identity
+    }
+}
+
 package struct AdsChange: Codable, Equatable, Sendable {
     package enum Action: String, Codable, Sendable, CaseIterable {
         case campaign = "create-campaign", group = "create-group", keyword = "create-keyword"
@@ -34,11 +43,13 @@ package struct AdsChange: Codable, Equatable, Sendable {
     package let action: Action
     package let currency: String
     package let campaign, group, keyword, creative, ad: Int?
+    package let customPage: AdsPage?
     package let name, text, match, amount, start, end: String?
 
     package init(scope: AdsScope, action: Action, currency: String, campaign: Int?, group: Int?, keyword: Int?,
                  creative: Int?, ad: Int?, name: String?, text: String?, match: String?, amount: String?,
-                 start: String?, end: String?) throws {
+                 start: String?, end: String?, customPage: AdsPage? = nil) throws {
+        self.customPage = customPage
         self.scope = scope
         self.action = action
         self.currency = currency
@@ -102,6 +113,12 @@ package struct AdsChange: Codable, Equatable, Sendable {
               (start != nil) == [.campaign, .group].contains(action), (end != nil) == (start != nil),
               (amount != nil) == [.campaign, .group, .keyword, .budget, .groupBid, .keywordBid].contains(action)
         else { throw invalid }
+        if let customPage {
+            guard [.creative, .ad, .enable, .budget, .groupBid, .keywordBid].contains(action),
+                  customPage.page.visible else { throw invalid }
+            _ = try customPage.identity.validated()
+            _ = try customPage.page.publicID(app: scope.market.appID)
+        }
         if action == .pause || action == .enable {
             guard ad == nil || keyword == nil, (ad == nil && keyword == nil) || group != nil else { throw invalid }
         } else {
@@ -149,6 +166,12 @@ package struct AdsChange: Codable, Equatable, Sendable {
             return ["adGroupId": .int(group!), "text": .string(text!), "matchType": .string(match!),
                     "status": "PAUSED", "bid": money]
         case .creative:
+            if let customPage {
+                let id = try customPage.page.publicID(app: scope.market.appID)
+                return ["name": .string(name!), "creativeType": "CUSTOM_PRODUCT_PAGE", "creativeSpec": .object([:]),
+                        "destination": ["destinationType": "APP_STORE_PRODUCT_PAGE",
+                                        "parameters": ["adamId": .string(scope.market.appID), "productPageId": .string(id)]]]
+            }
             return ["name": .string(name!), "creativeType": "DEFAULT_PRODUCT_PAGE", "creativeSpec": .object([:]),
                     "destination": ["destinationType": "APP_STORE_PRODUCT_PAGE", "parameters": ["adamId": .string(scope.market.appID)]]]
         case .ad:
@@ -181,7 +204,7 @@ package struct AdsPlan: Codable, Equatable, BetaJournalPlan {
     package let planHash: String
 
     package static func seal(change: AdsChange, context: AdsFields, before: AdsFields, identity: String, at: Date) throws -> Self {
-        let draft = Draft(schemaVersion: "pellar/ads-plan/1.0.0", createdAt: ISO8601DateFormatter().string(from: at),
+        let draft = Draft(schemaVersion: change.customPage == nil ? "pellar/ads-plan/1.0.0" : "pellar/ads-plan/1.1.0", createdAt: ISO8601DateFormatter().string(from: at),
                           identitySHA256: identity, change: change, context: context, before: before,
                           request: try change.payload(), authority: try authority(change, before))
         let plan = try Self(draft: draft, planHash: CanonicalJSON.sha256(of: draft))
@@ -216,7 +239,7 @@ package struct AdsPlan: Codable, Equatable, BetaJournalPlan {
 
     package func validate() throws {
         let c = draft.change
-        guard draft.schemaVersion == "pellar/ads-plan/1.0.0", AssetLibraryPlan.validSHA(draft.identitySHA256),
+        guard draft.schemaVersion == (c.customPage == nil ? "pellar/ads-plan/1.0.0" : "pellar/ads-plan/1.1.0"), AssetLibraryPlan.validSHA(draft.identitySHA256),
               GrantWindow.timestamp(draft.createdAt) != nil,
               draft.request == (try c.payload()), draft.authority == (try Self.authority(c, draft.before)),
               c.targetID == nil ? draft.before.isEmpty : draft.before["id"] == c.targetID.map(JSONValue.int),
@@ -227,15 +250,35 @@ package struct AdsPlan: Codable, Equatable, BetaJournalPlan {
     }
 
     package static func read<T: Codable>(_ type: T.Type, path: String) throws -> T {
+        let isPlan = type == AdsPlan.self
+        let subject = isPlan ? "Apple Ads plan" : "Apple Ads authorization"
+        let data: Data
         do {
-            let data = try SecureLocalFile.readBoundedRegularFile(at: path, maximumBytes: type == AdsPlan.self ? 4 * 1024 * 1024 : 16384,
-                                                                 requiresPrivateOwnership: true, subject: "Apple Ads artifact")
+            guard let bytes = try SecureLocalFile.readBoundedRegularFileIfPresent(
+                at: path, maximumBytes: isPlan ? 4 * 1024 * 1024 : 16384,
+                requiresPrivateOwnership: true, subject: subject
+            ) else {
+                throw SecureLocalFile.Error("\(subject) does not exist")
+            }
+            data = bytes
+        } catch let error as SecureLocalFile.Error {
+            let location = SecretScanner.containsSecretValue(path) ? "[redacted]" : path.debugDescription
+            let hint = isPlan
+                ? "Check --plan and locate the original plan and its .jsonl journal. Use ads plan only for a new proposal."
+                : "Check --authorization and use the private grant for this plan and run."
+            throw OpsError(code: .configurationError, message: "\(error.message). File \(location). \(hint)")
+        }
+        do {
             try SecretScanner.rejectSecrets(in: data)
             let value = try JSONDecoder().decode(type, from: data)
             guard try CanonicalJSON.value(from: data) == CanonicalJSON.value(from: CanonicalJSON.data(for: value)) else { throw invalid }
             if let plan = value as? AdsPlan { try plan.validate() }
             return value
-        } catch { throw OpsError(code: .configurationError, message: "Check the private Apple Ads artifact, its exact schema, fields and hash.") }
+        } catch {
+            throw OpsError(code: .configurationError, message: isPlan
+                ? "Invalid Apple Ads plan contents. Check the private plan's schema, fields and hash."
+                : "Invalid Apple Ads authorization contents. Check the private grant's schema and fields.")
+        }
     }
 }
 

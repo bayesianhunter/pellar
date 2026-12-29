@@ -14,14 +14,27 @@ private actor ProtectedPolicy: ReleaseProjectPolicyProviding {
 private actor ProtectedWire: ASCTransporting {
     var scenario: String
     var requests: [ASCRequest] = []
+    private var collection: (path: String, response: ASCResponse)?
     init(_ scenario: String = "valid") { self.scenario = scenario }
     func change(_ scenario: String) { self.scenario = scenario }
+    func serve(_ response: ASCResponse, at path: String) { collection = (path, response) }
+    func serveData(_ data: JSONValue, at path: String) throws {
+        serve(.init(statusCode: 200, body: try CanonicalJSON.data(for: ["data": data])), at: path)
+    }
     func send(_ request: ASCRequest) throws -> ASCResponse {
         requests.append(request)
         if request.method != "GET" {
             if scenario == "lost" { throw URLError(.networkConnectionLost) }
+            if scenario == "internal_refused" {
+                let failure = #"{"errors":[{"status":"409","code":"STATE_ERROR","detail":"synthetic@example.invalid","meta":{"associatedErrors":{"/v1/betaGroups/private-id":[{"code":"ENTITY_ERROR","source":{"pointer":"/data/relationships/betaGroups/data/0/id"},"detail":"private-id"}]}}}]}"#
+                return .init(statusCode: 409, body: Data(failure.utf8))
+            }
+            if request.path == "/v1/betaTesters" {
+                return .init(statusCode: 201, body: Data(#"{"data":{"type":"betaTesters","id":"tester-1"}}"#.utf8))
+            }
             return .init(statusCode: 204)
         }
+        if let collection, collection.path == request.path { return collection.response }
         func resource(_ type: String, _ id: String, attrs: [String: JSONValue] = [:], rels: [String: JSONValue] = [:]) -> JSONValue {
             ["type": .string(type), "id": .string(id), "attributes": .object(attrs), "relationships": .object(rels)]
         }
@@ -46,12 +59,29 @@ private actor ProtectedWire: ASCTransporting {
             func listed(_ id: String, expired: Bool = false, audience: JSONValue = "APP_STORE_ELIGIBLE") -> JSONValue {
                 resource("builds", id, attrs: ["processingState": "VALID", "expired": .bool(expired), "buildAudienceType": audience])
             }
-            let builds: [JSONValue] = scenario == "internal_mixed" ? [listed("build-1"), listed("build-2", expired: true)]
+            let builds: [JSONValue] = ["internal_first", "internal_refused"].contains(scenario) ? [listed("build-1")]
+                : scenario == "internal_mixed" ? [listed("build-1"), listed("build-2", expired: true)]
                 : scenario == "external_mixed" ? [listed("build-1"), listed("build-2", expired: true), listed("build-3", audience: "INTERNAL_ONLY")]
                 : scenario == "internal_stale" ? [listed("build-2", expired: true)]
                 : scenario == "internal_unproven" ? [listed("build-1"), resource("builds", "build-4")] : []
             document = ["data": .array(builds)]
         case "/v1/betaTesters/tester-1": document = ["data": resource("betaTesters", "tester-1", attrs: ["email": "synthetic@example.invalid", "state": "ACCEPTED"])]
+        case "/v1/betaTesters":
+            let query = request.preparedTarget?.query?.removingPercentEncoding?.split(separator: "&") ?? []
+            let scoped = query.contains("filter[apps]=app-1") && query.contains("filter[email]=synthetic@example.invalid")
+            func tester(_ id: String) -> JSONValue { resource("betaTesters", id, attrs: ["email": "synthetic@example.invalid"]) }
+            if !scoped { document = ["data": [tester("foreign-a"), tester("foreign-b"), tester("foreign-c")]] }
+            else if ["internal_first", "internal_refused", "internal_group_conflict", "internal_redacted"].contains(scenario) { document = ["data": []] }
+            else if scenario == "internal_incomplete" { document = ["data": [], "meta": ["paging": ["total": 1]]] }
+            else if scenario == "internal_ambiguous" { document = ["data": [tester("tester-1"), tester("tester-2")]] }
+            else if scenario == "internal_other_id" { document = ["data": [tester("tester-2")]] }
+            else { document = ["data": [tester("tester-1")]] }
+        case "/v1/betaTesters/tester-1/apps", "/v1/betaTesters/tester-2/apps":
+            document = ["data": [resource("apps", scenario == "internal_foreign" ? "app-2" : "app-1")]]
+        case "/v1/betaGroups/group-1/betaTesters":
+            let tester = resource("betaTesters", "tester-1", attrs: ["email": "synthetic@example.invalid"])
+            if scenario == "internal_redacted" { document = ["data": [resource("betaTesters", "tester-1")]] }
+            else { document = ["data": ["internal_member", "internal_group_conflict"].contains(scenario) ? [tester] : []] }
         case "/v1/users":
             let roles: [JSONValue] = scenario == "internal_role" ? ["FINANCE"] : ["DEVELOPER"]
             let user = resource("users", "user-1", attrs: ["username": scenario == "internal_username" ? "other@example.invalid" : "synthetic@example.invalid", "roles": .array(roles), "allAppsVisible": .bool(scenario != "internal_access")])
@@ -139,6 +169,7 @@ struct ProtectedAPIExecutionTests {
         }
         let target: String
         switch action {
+        case .createInternalTester: return invitation
         case .createDraftVersion: target = "app-1"
         case .addGroupTesters: target = "group-1"
         case .addTesterGroups, .addTesterBuilds: target = "tester-1"
@@ -209,7 +240,8 @@ struct ProtectedAPIExecutionTests {
 
     @Test("each protected method/path is prepared, revalidated, dispatched exactly once and never replayed", arguments: ProtectedAPIAction.allCases)
     func actions(_ action: ProtectedAPIAction) async throws {
-        let wire = ProtectedWire(), policy = ProtectedPolicy(), catalog = try OfficialAPICatalog.bundled(), builder = try catalog.requestBuilder()
+        let wire = ProtectedWire(action == .createInternalTester ? "internal_first" : "valid")
+        let policy = ProtectedPolicy(), catalog = try OfficialAPICatalog.bundled(), builder = try catalog.requestBuilder()
         let context = try await executor(wire, policy).prepare(projectID: "synthetic", input: input(action), parentID: action == .removeDraftReviewItem ? "review-1" : nil)
         #expect(await wire.requests.allSatisfy { $0.method == "GET" })
         let plan = try APIMutationPlan.create(input: context.input, account: account, policyContext: .protectedOperation(context), at: date, builder: builder)
@@ -231,6 +263,17 @@ struct ProtectedAPIExecutionTests {
         #expect(mutations.count == 1)
         let prepared = try builder.prepare(context.input)
         #expect(mutations[0].method == prepared.method && mutations[0].path == prepared.percentEncodedPath)
+        if action == .createInternalTester {
+            #expect(mutations[0].path == "/v1/betaTesters" && mutations[0].method == "POST")
+            let body = try #require(mutations[0].body)
+            #expect(try JSONDecoder().decode(JSONValue.self, from: body) == invitation.body)
+            let lookups = await wire.requests.filter { $0.method == "GET" && $0.path == "/v1/betaTesters" }
+            #expect(lookups.count == 2)
+            let query = try #require(lookups.first?.preparedTarget?.query?.removingPercentEncoding)
+            #expect(query.contains("filter[apps]=app-1") && query.contains("filter[email]=synthetic@example.invalid"))
+            #expect(await wire.requests.contains { $0.path == "/v1/builds/build-1/buildBetaDetail" })
+            #expect(context.witnesses.keys.contains("scope:internal-group/group-1"))
+        }
         #expect(!context.witnesses.keys.contains(where: { $0.contains("@") }))
     }
     @Test("unsafe or incomplete observations never prepare a mutation", arguments: [
@@ -250,6 +293,170 @@ struct ProtectedAPIExecutionTests {
         }
         #expect(await wire.requests.allSatisfy { $0.method == "GET" })
     }
+    private var invitation: APIOperationInput {
+        .init(operationID: "betaTesters_createInstance", body: ["data": ["type": "betaTesters",
+            "attributes": ["email": "synthetic@example.invalid"],
+            "relationships": ["betaGroups": ["data": [["type": "betaGroups", "id": "group-1"]]]]]])
+    }
+    @Test("existing tester discovery distinguishes membership from an available tester without creating another",
+        arguments: ["internal", "internal_member"])
+    func existingEnrollment(_ scenario: String) async throws {
+        let wire = ProtectedWire(scenario)
+        let error = await #expect(throws: OpsError.self) {
+            _ = try await executor(wire, ProtectedPolicy()).prepare(projectID: "synthetic", input: invitation)
+        }
+        #expect(error?.details?["existingTesterID"] == "tester-1")
+        #expect(error?.details?["alreadyEnrolled"] == .bool(scenario == "internal_member"))
+        #expect(await wire.requests.allSatisfy { $0.method == "GET" })
+    }
+    @Test("first enrollment rejects missing proofs, external groups and contradictory app or group records",
+        arguments: ["valid", "internal_role", "internal_missing", "internal_access", "internal_username",
+                    "internal_stale", "internal_unproven", "internal_ambiguous", "internal_group_conflict", "internal_incomplete", "internal_redacted"])
+    func unsafeFirstEnrollment(_ scenario: String) async throws {
+        let wire = ProtectedWire(scenario)
+        await #expect(throws: OpsError.self) {
+            _ = try await executor(wire, ProtectedPolicy()).prepare(projectID: "synthetic", input: invitation)
+        }
+        #expect(await wire.requests.allSatisfy { $0.method == "GET" })
+    }
+    @Test("a partial response or an unconsumed cursor cannot prove tester absence")
+    func incompleteEnrollmentCollections() async throws {
+        let wire = ProtectedWire("internal_first")
+        let engine = try executor(wire, ProtectedPolicy())
+        let pages: [(Int, JSONValue)] = [
+            (206, ["data": []]),
+            (200, ["data": [], "errors": [["status": "503"]]]),
+            (200, ["data": [], "meta": ["paging": ["nextCursor": "more"]]]),
+            (200, ["data": [], "meta": ["paging": ["total": "1"]]])
+        ]
+        for (status, page) in pages {
+            await wire.serve(.init(statusCode: status, body: try CanonicalJSON.data(for: page)), at: "/v1/betaTesters")
+            await #expect(throws: OpsError.self) { _ = try await engine.prepare(projectID: "synthetic", input: invitation) }
+        }
+        #expect(await wire.requests.allSatisfy { $0.method == "GET" })
+    }
+    @Test("first enrollment rechecks internal eligibility as builds and beta review progress")
+    func invitationBuildChanges() async throws {
+        let wire = ProtectedWire("internal_first")
+        let engine = try executor(wire, ProtectedPolicy())
+        let detailPath = "/v1/builds/build-1/buildBetaDetail"
+        func detail(_ internalState: JSONValue, external: JSONValue = "READY_FOR_BETA_TESTING") -> JSONValue {
+            ["type": "buildBetaDetails", "id": "detail-1", "attributes": ["internalBuildState": internalState, "externalBuildState": external]]
+        }
+        try await wire.serveData(detail("READY_FOR_BETA_TESTING"), at: detailPath)
+        let context = try await engine.prepare(projectID: "synthetic", input: invitation)
+        let plan = try APIMutationPlan.create(input: invitation, account: account, policyContext: .protectedOperation(context),
+            at: date, builder: OfficialAPICatalog.bundled().requestBuilder())
+        try await wire.serveData([["type": "betaTesters", "id": "other", "attributes": ["email": "other@example.invalid"]]],
+            at: "/v1/betaGroups/group-1/betaTesters")
+        try await engine.validate(plan: plan)
+        try await wire.serveData(detail("READY_FOR_BETA_TESTING", external: "WAITING_FOR_BETA_REVIEW"), at: detailPath)
+        try await engine.validate(plan: plan)
+        try await wire.serveData(detail("IN_BETA_TESTING"), at: detailPath)
+        try await engine.validate(plan: plan)
+        try await wire.serveData([
+            ["type": "builds", "id": "build-1", "attributes": ["processingState": "VALID", "expired": false, "buildAudienceType": "APP_STORE_ELIGIBLE"]],
+            ["type": "builds", "id": "build-2", "attributes": ["processingState": "PROCESSING"]]
+        ], at: "/v1/betaGroups/group-1/builds")
+        try await engine.validate(plan: plan)
+        func group(automatic: Bool) -> JSONValue {
+            ["type": "betaGroups", "id": "group-1",
+             "attributes": ["name": "Synthetic", "isInternalGroup": true, "hasAccessToAllBuilds": .bool(automatic)],
+             "relationships": ["app": ["data": ["type": "apps", "id": "app-1"]],
+                 "builds": ["data": [["type": "builds", "id": "build-1"]]]]]
+        }
+        try await wire.serveData(group(automatic: true), at: "/v1/betaGroups/group-1")
+        try await engine.validate(plan: plan)
+        try await wire.serveData(group(automatic: false), at: "/v1/betaGroups/group-1")
+        await #expect(throws: OpsError.self) { try await engine.validate(plan: plan) }
+        try await wire.serveData([["type": "users", "id": "replacement",
+            "attributes": ["username": "synthetic@example.invalid", "roles": ["ADMIN"], "allAppsVisible": true]]], at: "/v1/users")
+        await #expect(throws: OpsError.self) { try await engine.validate(plan: plan) }
+        try await wire.serveData(detail("EXPIRED"), at: detailPath)
+        await #expect(throws: OpsError.self) { try await engine.validate(plan: plan) }
+        #expect(await wire.requests.allSatisfy { $0.method == "GET" })
+    }
+    @Test("internal enrollment tolerates installation and other app access but requires the selected app",
+          arguments: [ProtectedAPIAction.addGroupTesters, .addTesterGroups])
+    func enrollmentTesterChanges(_ action: ProtectedAPIAction) async throws {
+        let wire = ProtectedWire("internal")
+        let engine = try executor(wire, ProtectedPolicy())
+        let context = try await engine.prepare(projectID: "synthetic", input: input(action))
+        let plan = try APIMutationPlan.create(input: context.input, account: account, policyContext: .protectedOperation(context),
+            at: date, builder: OfficialAPICatalog.bundled().requestBuilder())
+        let app: JSONValue = ["type": "apps", "id": "app-1"]
+        let other: JSONValue = ["type": "apps", "id": "app-2"]
+        try await wire.serveData(["type": "betaTesters", "id": "tester-1",
+            "attributes": ["email": "synthetic@example.invalid", "state": "INSTALLED"],
+            "relationships": ["apps": ["data": [app]]]], at: "/v1/betaTesters/tester-1")
+        try await engine.validate(plan: plan)
+        try await wire.serveData([app, other], at: "/v1/betaTesters/tester-1/apps")
+        try await engine.validate(plan: plan)
+        try await wire.serveData([other], at: "/v1/betaTesters/tester-1/apps")
+        await #expect(throws: OpsError.self) { try await engine.validate(plan: plan) }
+        #expect(await wire.requests.allSatisfy { $0.method == "GET" })
+    }
+    @Test("a new tester, membership or lost permission stops before intent and a 409 cannot be replayed",
+          arguments: ["internal", "internal_member", "internal_access", "internal_refused"])
+    func invitationApply(_ scenario: String) async throws {
+        let wire = ProtectedWire("internal_first"), policy = ProtectedPolicy(), catalog = try OfficialAPICatalog.bundled()
+        let context = try await executor(wire, policy).prepare(projectID: "synthetic", input: invitation)
+        let builder = try catalog.requestBuilder()
+        let plan = try APIMutationPlan.create(input: invitation, account: account, policyContext: .protectedOperation(context), at: date, builder: builder)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try AssetLibraryFiles.prepareDirectory(directory)
+        let store = APIMutationJournalStore(url: directory.appendingPathComponent("journal.jsonl"), builder: builder)
+        let journal = try store.start(plan: plan, at: date), formatter = ISO8601DateFormatter()
+        let grant = APIMutationAuthorization(planHash: plan.planHash, runID: journal.runID, authorizationID: "consent", confirmationText: "Invite the synthetic tester",
+            authorizedAt: formatter.string(from: date), expiresAt: formatter.string(from: date.addingTimeInterval(600)))
+        let engine = OfficialAPIMutationExecution(transport: wire, identity: account, catalog: catalog, projectPolicy: policy, now: { date })
+        await wire.change(scenario)
+        let refused = scenario == "internal_refused"
+        let error = await #expect(throws: OpsError.self) { _ = try await engine.apply(plan: plan, authorization: grant, store: store) }
+        if refused {
+            let details = try #require(error?.details)
+            #expect(details["httpStatus"] == 409 && details["automaticReplayAllowed"] == false)
+            let diagnostics = try CanonicalJSON.string(for: details)
+            #expect(diagnostics.contains("STATE_ERROR") && diagnostics.contains("/data/relationships/betaGroups/data/0/id"))
+            #expect(!diagnostics.contains("@") && !diagnostics.contains("private-id"))
+        }
+        await #expect(throws: OpsError.self) { _ = try await engine.apply(plan: plan, authorization: grant, store: store) }
+        #expect(try store.load(plan: plan).status == (refused ? "http_rejected" : "awaiting_authorization"))
+        #expect(await wire.requests.filter { $0.method != "GET" }.count == (refused ? 1 : 0))
+        #expect(!(try String(contentsOf: store.url, encoding: .utf8)).contains("@"))
+    }
+    @Test("readback verifies the exact app, tester and internal group without claiming email delivery",
+        arguments: [ProtectedAPIAction.createInternalTester, .addGroupTesters, .addTesterGroups])
+    func enrollmentObservation(_ action: ProtectedAPIAction) async throws {
+        let wire = ProtectedWire(action == .createInternalTester ? "internal_first" : "internal")
+        let context = try await executor(wire, ProtectedPolicy()).prepare(projectID: "synthetic", input: input(action))
+        let catalog = try OfficialAPICatalog.bundled()
+        let plan = try APIMutationPlan.create(input: context.input, account: account, policyContext: .protectedOperation(context), at: date, builder: catalog.requestBuilder())
+        for scenario in ["internal_first", "internal", "internal_other_id", "internal_member"] {
+            await wire.change(scenario)
+            let facts = try await OfficialMutationObservation.read(plan: plan, identity: account, transport: wire, catalog: catalog)
+            let verified = scenario == "internal_member"
+            #expect(facts["state"] == (verified ? "matched" : "unknown"))
+            #expect(facts["invitationDeliveryVerified"] == false && facts["creationAttributionVerified"] == false)
+            if verified { #expect(facts["testerIDs"] == ["tester-1"] && facts["appID"] == "app-1") }
+            #expect(!(try CanonicalJSON.string(for: facts)).contains("@"))
+        }
+        #expect(await wire.requests.allSatisfy { $0.method == "GET" })
+    }
+    @Test("neither enrollment direction accepts foreign, ambiguous, replaced or enrolled testers",
+        arguments: [ProtectedAPIAction.addGroupTesters, .addTesterGroups],
+        ["internal_first", "internal_foreign", "internal_ambiguous", "internal_other_id", "internal_member"])
+    func unsafeMembership(_ action: ProtectedAPIAction, _ scenario: String) async throws {
+        let wire = ProtectedWire(scenario)
+        let error = await #expect(throws: OpsError.self) {
+            _ = try await executor(wire, ProtectedPolicy()).prepare(projectID: "synthetic", input: input(action))
+        }
+        if scenario == "internal_member" {
+            #expect(error?.message.contains("tester-1") == true && error?.message.contains("group-1") == true)
+        }
+        #expect(await wire.requests.allSatisfy { $0.method == "GET" })
+    }
     @Test("internal group membership uses positive team/audience proofs", arguments: [ProtectedAPIAction.addGroupTesters, .addTesterGroups])
     func internalGroups(_ action: ProtectedAPIAction) async throws {
         let wire = ProtectedWire("internal"), policy = ProtectedPolicy()
@@ -258,19 +465,27 @@ struct ProtectedAPIExecutionTests {
         #expect(await wire.requests.allSatisfy { $0.method == "GET" })
     }
     @Test("group enrollment skips builds the listing proves ineligible and proves the rest", arguments: [
-        (ProtectedAPIAction.addGroupTesters, "internal_mixed"), (.addTesterGroups, "internal_mixed"), (.addGroupTesters, "external_mixed")])
+        (ProtectedAPIAction.addGroupTesters, "internal_mixed"), (.addTesterGroups, "internal_mixed"),
+        (.addGroupTesters, "external_mixed"), (.addTesterGroups, "external_mixed")])
     func groupBuildFilter(_ action: ProtectedAPIAction, _ scenario: String) async throws {
         let wire = ProtectedWire(scenario), policy = ProtectedPolicy()
-        _ = try await executor(wire, policy).prepare(projectID: "synthetic", input: input(action))
+        let context = try await executor(wire, policy).prepare(projectID: "synthetic", input: input(action))
+        #expect(context.witnesses.keys.contains("/v1/builds/build-1/buildBetaDetail") == (scenario == "external_mixed"))
         let paths = await wire.requests.map(\.path)
         #expect(paths.contains("/v1/builds/build-1/buildBetaDetail"))
         #expect(!paths.contains("/v1/builds/build-2") && !paths.contains("/v1/builds/build-3"))
     }
-    @Test("registry holds, fact drift, absent policy ports and lost responses do not permit redispatch", arguments: ["hold", "drift", "no_port", "lost", "forged"])
+    @Test("registry holds, fact drift, stale enrollment proofs, absent policy ports and lost responses prevent dispatch or replay",
+          arguments: ["hold", "drift", "no_port", "lost", "forged", "legacyEnrollment"])
     func applyGates(_ scenario: String) async throws {
-        let wire = ProtectedWire(), policy = ProtectedPolicy(), catalog = try OfficialAPICatalog.bundled(), builder = try catalog.requestBuilder()
-        let context = try await executor(wire, policy).prepare(projectID: "synthetic", input: input(.addBuildGroups))
-        let sealed = scenario == "forged" ? ProtectedAPIPolicyContext(projectID: context.projectID, policySHA256: String(repeating: "f", count: 64), appID: context.appID, bundleID: context.bundleID, action: context.action, input: context.input, parentID: nil, witnesses: context.witnesses, at: date) : context
+        let legacy = scenario == "legacyEnrollment"
+        let wire = ProtectedWire(legacy ? "internal" : "valid"), policy = ProtectedPolicy()
+        let catalog = try OfficialAPICatalog.bundled(), builder = try catalog.requestBuilder()
+        let context = try await executor(wire, policy).prepare(projectID: "synthetic", input: input(legacy ? .addGroupTesters : .addBuildGroups))
+        let sealed = ProtectedAPIPolicyContext(projectID: context.projectID,
+            policySHA256: scenario == "forged" ? String(repeating: "f", count: 64) : context.policySHA256,
+            appID: context.appID, bundleID: context.bundleID, action: context.action, input: context.input, parentID: nil,
+            witnesses: legacy ? ["scope:internal-group/group-1": String(repeating: "0", count: 64)] : context.witnesses, at: date)
         let plan = try APIMutationPlan.create(input: context.input, account: account, policyContext: .protectedOperation(sealed), at: date, builder: builder)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -283,7 +498,8 @@ struct ProtectedAPIExecutionTests {
         if scenario == "drift" { await wire.change("expired") }
         if scenario == "lost" { await wire.change("lost") }
         let engine = OfficialAPIMutationExecution(transport: wire, identity: account, catalog: catalog, projectPolicy: scenario == "no_port" ? nil : policy, now: { date })
-        await #expect(throws: OpsError.self) { _ = try await engine.apply(plan: plan, authorization: grant, store: store) }
+        let failure = await #expect(throws: OpsError.self) { _ = try await engine.apply(plan: plan, authorization: grant, store: store) }
+        if legacy { #expect(failure?.message.contains("facts or project policy changed") == true) }
         await #expect(throws: OpsError.self) { _ = try await engine.apply(plan: plan, authorization: grant, store: store) }
         #expect(await wire.requests.filter { $0.method != "GET" }.count == (scenario == "lost" ? 1 : 0))
         #expect(try store.load(plan: plan).status == (scenario == "lost" ? "unknown" : "awaiting_authorization"))

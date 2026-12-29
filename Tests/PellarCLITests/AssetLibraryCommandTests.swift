@@ -56,11 +56,11 @@ private enum AssetCommandFixture {
         let attributes = #"{"features":[{"featureId":"APP_STORE_VERSIONS","placementPolicies":[{"placementType":"APP_SCREENSHOT","groupLimits":[{"groupIds":["synthetic-group"],"maxCount":10}]}]}],"placementProfileGroups":[{"placementProfileGroupId":"synthetic-group","platform":"IOS","displayClassId":"DEFAULT"}],"displayClasses":[{"displayClassId":"DEFAULT","deviceFamily":"IPHONE","screenDimensions":["2x3"]}],"placementTypes":[{"placementTypeId":"APP_SCREENSHOT","acceptsAssetCategories":["APP_SCREENSHOTS_AND_PREVIEWS"],"specMappings":[{"placementGroupId":"synthetic-group","specs":["synthetic-png"]}]}],"imageSpecs":[{"specId":"synthetic-png","dimensions":{"minWidth":2,"maxWidth":2,"minHeight":3,"maxHeight":3},"aspectRatio":"2:3","compatiblePlacementTypes":["APP_SCREENSHOT"],"alphaAllowed":false,"fileExtensions":[".png"],"mimeTypes":["image/png"],"maxFileSize":100000,"universalAsset":false}],"videoSpecs":[]}"#
         return .init(id: "synthetic-reference", attributes: try JSONDecoder().decode([String: JSONValue].self, from: Data(attributes.utf8)))
     }
-    static func image(_ directory: URL, width: Int = 2, height: Int = 3, alpha: Bool = false) throws -> URL {
+    static func image(_ directory: URL, width: Int = 2, height: Int = 3, alpha: Bool = false, green: CGFloat = 0.25) throws -> URL {
         let url = directory.appendingPathComponent("synthetic-\(width)x\(height)-\(alpha).png")
         let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: (alpha ? CGImageAlphaInfo.premultipliedLast : .noneSkipLast).rawValue))
-        context.setFillColor(CGColor(red: 1, green: 0.25, blue: 0.5, alpha: 1))
+        context.setFillColor(CGColor(red: 1, green: green, blue: 0.5, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         let image = try #require(context.makeImage())
         let destination = try #require(CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil))
@@ -163,6 +163,94 @@ struct AssetLibraryCommandTests {
         let plan = try AssetLibraryPlan.create(.init(createdAt: "2026-11-08T00:00:00Z", appID: "app", libraryID: "library", reference: snapshot,
             files: [], targets: [prepared.target], assets: prepared.assets))
         #expect(plan.effects.map(\.action) == [.createPlacements])
+    }
+    @Test("Header and Search prepared separately for one page seal as one target; other repeated groups are refused")
+    func preparedCreativeSlotsMerge() throws {
+        let header = "PRODUCT_PAGE_HEADER_ASSET", search = "APP_STORE_SEARCH_RESULTS_ASSET"
+        let kept = AssetLibraryPlan.ExistingPlacement(id: "kept", assetID: "kept-asset", mediaType: "IMAGE", placementType: "OTHER")
+        func part(_ type: String, _ member: AssetLibraryPlan.Member, group: String = "creative", baseline: [AssetLibraryPlan.ExistingPlacement] = [],
+            policy: AssetLibraryPlan.OrderingPolicy? = .independentSlots) -> AssetLibraryPrepared {
+            .init(files: [], target: .init(id: "target-\(group)", localizationID: "page", locale: "zh-Hans", feature: "CUSTOM_PRODUCT_PAGES",
+                placementType: type, placementGroup: group, displayClass: "DEFAULT", platform: "ANY", baseline: baseline,
+                order: baseline.map { .init(placementID: $0.id) } + [member], orderingPolicy: policy))
+        }
+        let files = try AssetLibraryPrepared.mergedTargets([part(header, .init(fileID: "h")), part(search, .init(fileID: "s"))])
+        #expect(files.count == 1 && files[0].order == [.init(fileID: "h"), .init(fileID: "s")] && files[0].orderingPolicy == .independentSlots)
+        // A baseline member is kept once, and the side reusing an asset leads.
+        let mixed = try AssetLibraryPrepared.mergedTargets([part(header, .init(fileID: "h"), baseline: [kept]), part(search, .init(assetID: "s"), baseline: [kept])])
+        #expect(mixed.map(\.placementType) == [search])
+        #expect(mixed[0].order == [.init(placementID: "kept"), .init(assetID: "s"), .init(fileID: "h")])
+        #expect(try AssetLibraryPrepared.mergedTargets([part(header, .init(fileID: "h")), part(search, .init(fileID: "s"), group: "other")]).count == 2)
+        for refused in [
+            [part(header, .init(fileID: "a")), part(header, .init(fileID: "b"))],
+            [part(header, .init(fileID: "h"), policy: nil), part(search, .init(fileID: "s"), policy: nil)],
+            [part(header, .init(fileID: "h")), part(search, .init(fileID: "s"), baseline: [kept])],
+            [part(header, .init(assetID: "h")), part(search, .init(assetID: "s"))],
+        ] { #expect(throws: OpsError.self) { try AssetLibraryPrepared.mergedTargets(refused) } }
+    }
+    @Test("separately prepared Header and Search files or assets seal through plan create", arguments: ["files", "mixed", "assets"])
+    func preparedCreativeSlotsSeal(source: String) async throws {
+        let root = try AssetCommandFixture.directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let types = ["PRODUCT_PAGE_HEADER_ASSET", "APP_STORE_SEARCH_RESULTS_ASSET"]
+        let base = try CanonicalJSON.string(for: AssetCommandFixture.reference())
+            .replacingOccurrences(of: "APP_SCREENSHOTS_AND_PREVIEWS", with: "CREATIVE_ASSETS").replacingOccurrences(of: "\"maxCount\":10", with: "\"maxCount\":1")
+        let each = try types.map { try JSONDecoder().decode(AssetLibraryReference.self, from: Data(base.replacingOccurrences(of: "APP_SCREENSHOT", with: $0).utf8)).attributes }
+        var attributes = each[0]
+        attributes["placementTypes"] = .array(each.flatMap { AssetLibraryReference.objects($0["placementTypes"]).map(JSONValue.object) })
+        attributes["imageSpecs"] = .array(AssetLibraryReference.objects(each[0]["imageSpecs"]).map { spec in
+            .object(spec.merging(["compatiblePlacementTypes": .array(types.map(JSONValue.string))]) { $1 }) })
+        var feature = try #require(AssetLibraryReference.objects(attributes["features"]).first)
+        feature["placementPolicies"] = .array(each.flatMap { AssetLibraryReference.objects($0["features"]).flatMap { AssetLibraryReference.objects($0["placementPolicies"]).map(JSONValue.object) } })
+        attributes["features"] = .array([.object(feature)])
+        let reference = root.appendingPathComponent("reference.json")
+        try AssetLibraryFiles.write(AssetLibraryReference(id: "synthetic-reference", attributes: attributes), to: reference)
+
+        func prepare(_ index: Int, reuse: Bool, baseline: URL? = nil) async throws -> String {
+            let output = root.appendingPathComponent("prepared-\(index)-\(reuse)-\(baseline != nil).json"), member: [String]
+            if reuse {
+                let path = root.appendingPathComponent("asset-\(index).json")
+                if !FileManager.default.fileExists(atPath: path.path) {
+                    try AssetLibraryFiles.write(AssetLibraryPlan.LibraryAsset(id: "asset-\(index)", mediaType: "IMAGE", fileName: "\(index).png",
+                        fileSize: 1_234, category: "CREATIVE_ASSETS", specID: "synthetic-png"), to: path)
+                }
+                member = ["--asset", path.path]
+            } else {
+                // Distinct bytes per slot: file IDs are content hashes.
+                let folder = root.appendingPathComponent("slot-\(index)")
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                member = ["--file", try AssetCommandFixture.image(folder, green: CGFloat(index)).path, "--category", "CREATIVE_ASSETS"]
+            }
+            let result = await runAssetCommand(["asset-library", "prepare", "--reference", reference.path, "--placement-type", types[index],
+                "--placement-group", "synthetic-group", "--display-class", "DEFAULT", "--platform", "IOS", "--locale", "en-US", "--localization-id", "locale",
+                "--output", output.path] + member + (baseline.map { ["--baseline", $0.path] } ?? []))
+            #expect(result.exitCode == 0, "\(result)")
+            return output.path
+        }
+        func create(_ parts: [String], _ name: String) async throws -> AssetLibraryPlan? {
+            let url = root.appendingPathComponent(name)
+            let result = await runAssetCommand(["asset-library", "plan", "create"] + parts.flatMap { ["--prepared", $0] }
+                + ["--reference", reference.path, "--app", "synthetic-app", "--library-id", "synthetic-library", "--output", url.path])
+            return result.exitCode == 0 ? try AssetLibraryFiles.readPlan(url) : nil
+        }
+        let header = try await prepare(0, reuse: source == "assets"), search = try await prepare(1, reuse: source != "files")
+        let combined = try await create([header, search], "plan.json")
+        if source == "assets" {
+            // Refused with the two-plan route, which must itself work.
+            #expect(combined == nil)
+            #expect(try await create([header], "first.json")?.effects.map(\.action) == [.createPlacements])
+            let baseline = root.appendingPathComponent("baseline.json")
+            try AssetLibraryFiles.write([AssetLibraryPlan.ExistingPlacement(id: "placed-header", assetID: "asset-0", mediaType: "IMAGE", placementType: types[0])], to: baseline)
+            let second = try #require(try await create([try await prepare(1, reuse: true, baseline: baseline)], "second.json"))
+            #expect(second.effects.map(\.action) == [.createPlacements])
+            #expect(second.draft.targets[0].order == [.init(placementID: "placed-header"), .init(assetID: "asset-1")])
+        } else {
+            let plan = try #require(combined)
+            #expect(plan.draft.targets.count == 1 && plan.draft.targets[0].order.count == 2)
+            #expect(plan.effects.filter { $0.action == .createPlacements }.count == 2)
+            #expect(!plan.effects.contains { $0.action == .orderPlacements })
+            #expect(Set(plan.effects.compactMap { plan.placementSource($0)?.placementType }) == Set(types))
+        }
     }
     @Test("prepared targets that reuse one library asset seal into one plan")
     func preparedTargetsShareAnAsset() async throws {

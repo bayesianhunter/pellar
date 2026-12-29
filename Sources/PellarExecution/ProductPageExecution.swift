@@ -67,7 +67,7 @@ public struct ProductPageExecution: Sendable {
         authorization: ProductPageAuthorization?, observeOnly: Bool) async throws -> ProductPageJournal {
         let journal = try store.load(plan: plan)
         for op in plan.draft.operations {
-            if let expected = op.productReview?.snapshot.identity ?? op.reviewScreenshot?.identity ?? op.icon?.identity, expected != productReviewIdentity {
+            if let expected = op.productReview?.snapshot.identity ?? op.reviewScreenshot?.identity ?? op.icon?.identity ?? op.distribution?.before.identity, expected != productReviewIdentity {
                 throw blocked("Native action signer identity does not match the sealed plan.")
             }
         }
@@ -187,6 +187,11 @@ public struct ProductPageExecution: Sendable {
                 locale: op.locale!, promotionalText: op.promotionalText) }
             try execution.expect(localization, type: "appCustomProductPageLocalizations")
             try progress(localization.id, stage: "localization_created")
+        case .addPageKeywords, .removePageKeywords, .pageVisibility:
+            let change = op.distribution!
+            try attempt.gate()
+            try progress(change.target, stage: "distribution_dispatching")
+            try await attempt.send { try await client.changeDistribution(change, action: op.action) }
         case .updatePageLocalization:
             // A PATCH targets a known ID: seal it before dispatch so a
             // lost response can still be reconciled by exact ID.
@@ -424,6 +429,13 @@ public struct ProductPageExecution: Sendable {
                 throw blocked("This page version already has the planned locale.")
             }
             prepared.parentID = versionID
+        case .addPageKeywords, .removePageKeywords, .pageVisibility:
+            let change = op.distribution!
+            let scope: ASCClient.DistributionScope = change.visible.map { $0 ? .show : .hide } ?? .keywords
+            guard try await distribution(change, app: app, scope: scope) == change.before else {
+                throw blocked("Page, approved locales, promotional text, visibility, keywords or source changed. Prepare a fresh preview.")
+            }
+            try client.validateDistribution(change, action: op.action)
         case .updatePageLocalization:
             let localization = try await client.customProductPageLocalization(id: op.localizationID!)
             guard localization.type == "appCustomProductPageLocalizations", localization.id == op.localizationID,
@@ -612,6 +624,23 @@ public struct ProductPageExecution: Sendable {
                   localization.attribute("locale") == op.locale, localization.relationshipID("appCustomProductPageVersion") == versionID,
                   op.promotionalText == nil || localization.attribute("promotionalText") == op.promotionalText else { return nil }
             result["localization_id"] = .string(id)
+        case .addPageKeywords, .removePageKeywords, .pageVisibility:
+            let change = op.distribution!
+            var expected = try change.result(op.action)
+            guard id == change.target else { return nil }
+            if change.visible != nil {
+                // Old visibility records have no publication snapshot. They can still be reconciled.
+                let scope: ASCClient.DistributionScope = expected.publication == nil ? .hide : .show
+                guard let observed = try change.observed(op.action, as: await distribution(change, app: app, scope: scope)) else { return nil }
+                expected = observed
+            } else {
+                // The approved source and peer pages gate the write. They do not own its result.
+                var observed = expected
+                observed.page = try await client.approvedPage(app: app, page: expected.page.id, locale: expected.page.locale)
+                observed.current = try await client.pageKeywordIDs(localization: observed.page.localization)
+                guard observed == expected else { return nil }
+            }
+            result["distribution"] = try change.evidence(of: expected)
         case .updatePageLocalization:
             let localization = try await client.customProductPageLocalization(id: id)
             guard localization.id == op.localizationID, localization.attribute("promotionalText") == op.promotionalText else { return nil }
@@ -711,6 +740,12 @@ public struct ProductPageExecution: Sendable {
         }
         return id
     }
+    private func distribution(_ change: CPPChange, app: String, scope: ASCClient.DistributionScope) async throws -> CPPDistribution {
+        let before = change.before
+        return try await client.distribution(app: app, page: before.page.id, locale: before.page.locale,
+                                             identity: before.identity, scope: scope, sourceVersionID: before.sourceVersion)
+    }
+
     private func allPages(appID: String) async throws -> [ASCAssetLibraryResource] {
         let (items, paging) = try await client.listCustomProductPages(appID: appID, limit: 200)
         guard !paging.hasMore else { throw blocked("Too many custom product pages to verify name uniqueness in one bounded read.") }

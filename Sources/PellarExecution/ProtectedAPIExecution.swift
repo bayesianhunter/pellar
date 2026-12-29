@@ -16,10 +16,11 @@ public struct ProtectedAPIExecution: Sendable {
         let action = try ProtectedAPIAction(operationID: input.operationID)
         let members = try action.resourceIDs(input: input)
         _ = try catalog.requestBuilder().prepare(input)
-        guard (action == .removeDraftReviewItem ? parentID.map(PhasedReleasePolicyContext.validResourceID) == true : parentID == nil),
-              action == .createDraftVersion || input.path["id"] != nil else { throw rejected("Only review-item removal requires an exact parent review submission ID.") }
+        guard (action == .removeDraftReviewItem ? parentID.map(PhasedReleasePolicyContext.validResourceID) == true : parentID == nil)
+        else { throw rejected("Only review-item removal requires an exact parent review submission ID.") }
         let id: String
         if action == .createDraftVersion { id = try AppStoreDraftTarget(input: input).appID }
+        else if action == .createInternalTester { id = members[0] }
         else if case .string(let value)? = input.path["id"] { id = value }
         else { throw rejected("Missing protected resource ID.") }
         let current = try await policy.currentPolicy(projectID: projectID)
@@ -29,11 +30,16 @@ public struct ProtectedAPIExecution: Sendable {
         let app = try await reader.one("/v1/apps/{id}", id: appID, type: "apps")
         try require(app["attributes"]?["bundleId"] == .string(current.expectedBundleIdentifier), "ASC app bundle does not match current project policy.")
         switch action {
+        case .createInternalTester:
+            let invitation = try InternalTesterInvitation(input: input)
+            try require(try await group(id, appID: appID, reader: reader, includeBuilds: true),
+                "First enrollment is available only for an internal TestFlight group.")
+            try await internalEnrollment(email: invitation.email, testerID: nil, groupID: id, appID: appID, reader: reader)
         case .addGroupTesters:
             let internalGroup = try await group(id, appID: appID, reader: reader, includeBuilds: true)
             for tester in members {
                 let value = try await testerExists(tester, reader: reader)
-                if internalGroup { try await internalTester(value, appID: appID, reader: reader) }
+                if internalGroup { try await internalTester(value, groupID: id, appID: appID, reader: reader) }
             }
         case .addTesterGroups:
             let tester = try await testerExists(id, reader: reader)
@@ -41,7 +47,7 @@ public struct ProtectedAPIExecution: Sendable {
             for groupID in members {
                 let internalGroup = try await group(groupID, appID: appID, reader: reader, includeBuilds: true)
                 audiences.insert(internalGroup)
-                if internalGroup { try await internalTester(tester, appID: appID, reader: reader) }
+                if internalGroup { try await internalTester(tester, groupID: groupID, appID: appID, reader: reader) }
             }
             try require(audiences.count == 1, "Do not mix internal and external enrollment in one operation.")
         case .addBuildGroups:
@@ -158,9 +164,12 @@ public struct ProtectedAPIExecution: Sendable {
     private func testerExists(_ id: String, reader: ProtectedAPIReader) async throws -> [String: JSONValue] {
         try await reader.one("/v1/betaTesters/{id}", id: id, type: "betaTesters")
     }
-    private func internalTester(_ tester: [String: JSONValue], appID: String, reader: ProtectedAPIReader) async throws {
-        guard case .string(let email)? = tester["attributes"]?["email"], email.contains("@"),
-              !email.contains(","), email.utf8.count <= 320 else { throw rejected("Internal membership needs a tester email that can identify an exact team user.") }
+    private func internalTester(_ tester: [String: JSONValue], groupID: String, appID: String, reader: ProtectedAPIReader) async throws {
+        guard case .string(let id)? = tester["id"], case .string(let email)? = tester["attributes"]?["email"],
+              InternalTesterInvitation.validEmail(email) else { throw rejected("Internal membership needs a tester email that can identify an exact team user.") }
+        try await internalEnrollment(email: email, testerID: id, groupID: groupID, appID: appID, reader: reader)
+    }
+    private func internalEnrollment(email: String, testerID: String?, groupID: String, appID: String, reader: ProtectedAPIReader) async throws {
         let users = try await reader.list("/v1/users", id: appID, type: "users", filters: ["filter[username]": [.string(email)]])
         try require(users.count == 1 && users[0]["attributes"]?["username"] == .string(email), "Internal tester must match exactly one current ASC team user; email aliases are not inferred.")
         let user = users[0]
@@ -171,6 +180,21 @@ public struct ProtectedAPIExecution: Sendable {
             let visible = try await reader.list("/v1/users/{id}/visibleApps", id: userID, type: "apps")
             try require(visible.contains(where: { $0["id"] == .string(appID) }), "Team user is not proven to have access to this app.")
         }
+        let existing = try await reader.testerID(appID: appID, email: email)
+        if let testerID {
+            try require(existing == testerID, "The selected tester does not match this app and team email.")
+        }
+        let enrolled = try await reader.isMember(groupID: groupID, email: email, testerID: existing)
+        if let existing, enrolled || testerID == nil {
+            var details: [String: JSONValue] = ["remoteWrites": false, "existingTesterID": .string(existing),
+                "groupID": .string(groupID), "appID": .string(appID)]
+            if testerID == nil { details["alreadyEnrolled"] = .bool(enrolled) }
+            throw OpsError(code: .interactionRequired, message: enrolled
+                ? "Tester \(existing) is already enrolled in group \(groupID)."
+                : "This app already has tester \(existing). Prepare \(ProtectedAPIAction.addGroupTesters.operationID) with separate consent.",
+                details: details)
+        }
+        try await reader.noteInternalTester(testerID, email: email, userID: userID)
     }
     private func group(_ id: String, appID: String, reader: ProtectedAPIReader, includeBuilds: Bool) async throws -> Bool {
         let value = try await reader.one("/v1/betaGroups/{id}", id: id, type: "betaGroups", include: ["app"])
@@ -181,7 +205,7 @@ public struct ProtectedAPIExecution: Sendable {
             try require(value["attributes"]?["hasAccessToAllBuilds"] == true || value["attributes"]?["hasAccessToAllBuilds"] == false,
                 "Internal group automatic/manual access must be explicit.")
         }
-        await reader.noteScope((internalGroup ? "internal-group/" : "external-group/") + id)
+        try await reader.noteGroup(id, internalGroup: internalGroup, attributes: value["attributes"])
         if includeBuilds {
             // Enrollment reaches the group's eligible builds only, so expired or
             // otherwise ineligible builds are skipped; unproven ones still refuse.
@@ -256,10 +280,44 @@ actor ProtectedAPIReader {
     private let catalog: OfficialAPICatalog
     private var resources: [String: [String: JSONValue]] = [:]
     private var collections: [String: [[String: JSONValue]]] = [:]
-    private(set) var witnesses: [String: String] = [:]
+    private var resourceWitnesses: [String: String] = [:]
+    // Internal invitations cover future eligible builds. Only the selected identities and access are sealed.
+    private var internalEnrollment: [String: String] = [:]
+    var witnesses: [String: String] { internalEnrollment.isEmpty ? resourceWitnesses : internalEnrollment }
     init(transport: any ASCTransporting, catalog: OfficialAPICatalog) throws {
         client = .init(transport: transport, builder: try catalog.requestBuilder())
         self.catalog = catalog
+    }
+    func testerID(appID: String, email: String) async throws -> String? {
+        let matches = try await list("/v1/betaTesters", id: appID, type: "betaTesters",
+            filters: ["filter[apps]": [.string(appID)], "filter[email]": [.string(email)]])
+        guard !matches.isEmpty else { return nil }
+        guard matches.count == 1, matches[0]["attributes"]?["email"] == .string(email),
+              case .string(let id)? = matches[0]["id"] else {
+            throw ProtectedAPIAction.rejected("The app and email must identify a single exact tester. Do not select the first result.")
+        }
+        let apps = try await list("/v1/betaTesters/{id}/apps", id: id, type: "apps")
+        guard apps.contains(where: { $0["id"] == .string(appID) }) else {
+            throw ProtectedAPIAction.rejected("The tester's app list does not confirm the selected app.")
+        }
+        return id
+    }
+    func isMember(groupID: String, email: String, testerID: String?) async throws -> Bool {
+        let members = try await list("/v1/betaGroups/{id}/betaTesters", id: groupID, type: "betaTesters")
+        if testerID == nil {
+            for member in members {
+                guard case .string(let value)? = member["attributes"]?["email"], InternalTesterInvitation.validEmail(value) else {
+                    throw ProtectedAPIAction.rejected("An internal group member has no verifiable email. First enrollment cannot prove absence.")
+                }
+            }
+        }
+        let matches = members.filter { $0["attributes"]?["email"] == .string(email) || $0["id"] == testerID.map(JSONValue.string) }
+        guard !matches.isEmpty else { return false }
+        guard let testerID, matches.count == 1, matches[0]["id"] == .string(testerID),
+              matches[0]["attributes"]?["email"] == .string(email) else {
+            throw ProtectedAPIAction.rejected("Group membership conflicts with the tester identity for this app and email.")
+        }
+        return true
     }
     func one(_ path: String, id: String, type: String, include: [String] = [], expectedID: String? = "same") async throws -> [String: JSONValue] {
         let cacheKey = path.replacingOccurrences(of: "{id}", with: id) + "?include=" + include.joined(separator: ",")
@@ -271,7 +329,7 @@ actor ProtectedAPIReader {
               expectedID == nil || resourceID == (expectedID == "same" ? id : expectedID) else {
             throw ProtectedAPIAction.rejected("ASC read did not prove the exact resource identity: " + path)
         }
-        witnesses[path.replacingOccurrences(of: "{id}", with: id)] = try CanonicalJSON.sha256(of: projection(data))
+        resourceWitnesses[path.replacingOccurrences(of: "{id}", with: id)] = try CanonicalJSON.sha256(of: projection(data))
         resources[cacheKey] = data
         return data
     }
@@ -315,19 +373,89 @@ actor ProtectedAPIReader {
         }
         guard total == nil || total == values.count else { throw ProtectedAPIAction.rejected("Collection is incomplete; its empty/cascade proof is unavailable.") }
         let sorted = values.sorted { String(describing: $0["id"]) < String(describing: $1["id"]) }
-        witnesses[cacheKey] = try CanonicalJSON.sha256(of: sorted.map(projection))
+        resourceWitnesses[cacheKey] = try CanonicalJSON.sha256(of: sorted.map(projection))
         collections[cacheKey] = sorted
         return sorted
     }
-    func noteScope(_ scope: String) { witnesses["scope:" + scope] = String(repeating: "0", count: 64) }
+    func noteGroup(_ id: String, internalGroup: Bool, attributes: JSONValue?) throws {
+        let key = ProtectedAPIPolicyContext.groupScopeKey(id, internalGroup: internalGroup)
+        if internalGroup {
+            internalEnrollment[key] = try CanonicalJSON.sha256(of: ["name": attributes?["name"] ?? .null,
+                "hasAccessToAllBuilds": attributes?["hasAccessToAllBuilds"] ?? .null])
+        } else {
+            resourceWitnesses[key] = String(repeating: "0", count: 64)
+        }
+    }
+    func noteInternalTester(_ id: String?, email: String, userID: String) throws {
+        let emailHash = try CanonicalJSON.sha256(of: email)
+        internalEnrollment["team-user/" + emailHash] = try CanonicalJSON.sha256(of: userID)
+        if let id { internalEnrollment[ProtectedAPIPolicyContext.internalTesterKey(id)] = emailHash }
+    }
+    func enrolledTesters(_ context: ProtectedAPIPolicyContext) async throws -> [String]? {
+        let input = context.input
+        let groups: [String], testers: [String: String]
+        if context.action == .createInternalTester {
+            let invitation = try InternalTesterInvitation(input: input)
+            guard let id = try await testerID(appID: context.appID, email: invitation.email) else { return nil }
+            testers = [id: invitation.email]
+            groups = [invitation.groupID]
+        } else {
+            guard case .string(let id)? = input.path["id"] else { return nil }
+            let members = try context.action.resourceIDs(input: input)
+            groups = context.action == .addGroupTesters ? [id] : members
+            var emails: [String: String] = [:]
+            for tester in context.action == .addGroupTesters ? members : [id] {
+                let row = try await one("/v1/betaTesters/{id}", id: tester, type: "betaTesters")
+                guard case .string(let email)? = row["attributes"]?["email"], InternalTesterInvitation.validEmail(email),
+                      context.witnesses[ProtectedAPIPolicyContext.internalTesterKey(tester)] == (try CanonicalJSON.sha256(of: email)) else {
+                    throw ProtectedAPIAction.rejected("The tester email does not match the approved enrollment.")
+                }
+                guard let current = try await testerID(appID: context.appID, email: email) else { return nil }
+                guard current == tester else { throw ProtectedAPIAction.rejected("The app and email identify a different tester.") }
+                emails[tester] = email
+            }
+            testers = emails
+        }
+        for groupID in groups {
+            let group = try await one("/v1/betaGroups/{id}", id: groupID, type: "betaGroups", include: ["app"])
+            guard group["attributes"]?["isInternalGroup"] == true,
+                  group["relationships"]?["app"]?["data"]?["type"] == "apps",
+                  group["relationships"]?["app"]?["data"]?["id"] == .string(context.appID) else {
+                throw ProtectedAPIAction.rejected("Cannot verify the internal group on the selected app.")
+            }
+            for (id, email) in testers {
+                guard try await isMember(groupID: groupID, email: email, testerID: id) else { return nil }
+            }
+        }
+        return testers.keys.sorted()
+    }
     private func read(_ path: String, id: String, query: [String: JSONValue]) async throws -> [String: JSONValue] {
         guard let op = catalog.operations.first(where: { $0.method == "GET" && $0.path == path }) else {
             throw ProtectedAPIAction.rejected("The pinned official specification has no required read proof: " + path)
         }
         let parameters: [String: JSONValue] = path.contains("{id}") ? ["id": .string(id)] : [:]
-        let response = try await client.read(.init(operationID: op.operationID, path: parameters, query: query)).response
-        guard case .object(let value) = try JSONDecoder().decode(JSONValue.self, from: response.body) else {
+        let response: ASCResponse
+        do {
+            response = try await client.read(.init(operationID: op.operationID, path: parameters, query: query)).response
+        } catch where query["filter[email]"] != nil || query["filter[username]"] != nil {
+            // Network errors can repeat the full URL, including the invitation address.
+            let failure = error as? OpsError
+            if let failure, failure.code != .transportError || failure.details?["httpStatus"] != nil { throw failure }
+            var details: [String: JSONValue] = ["operationID": .string(op.operationID)]
+            if case .int(let code)? = failure?.details?["urlErrorCode"] { details["urlErrorCode"] = .int(code) }
+            throw OpsError(code: .transportError, message: "Identity lookup failed. Check the network connection.", details: details)
+        }
+        guard case .object(let value)? = try? JSONDecoder().decode(JSONValue.self, from: response.body) else {
             throw ProtectedAPIAction.rejected("ASC returned no structured proof.")
+        }
+        if path.hasSuffix("/betaTesters") {
+            // A partial tester list cannot prove that a first invitation is safe.
+            let paging = value["meta"]?["paging"]
+            guard response.statusCode != 206, value["errors"] == nil,
+                  case .int = paging?["total"] ?? .int(0),
+                  (paging?["nextCursor"] ?? .null) == .null || (value["links"]?["next"] ?? .null) != .null else {
+                throw ProtectedAPIAction.rejected("ASC returned an incomplete tester list.")
+            }
         }
         return value
     }

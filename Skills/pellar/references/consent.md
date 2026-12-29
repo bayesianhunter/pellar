@@ -259,7 +259,7 @@ Example:
   Uploading doesn't authorize placing, and placing doesn't authorize ordering,
   deletion, review or release.
 - **Product pages and experiments:** each action (create page, version,
-  localization, promotional text, experiment, treatment, submit, start) gets
+  localization, promotional text, keyword addition, keyword removal, page-wide visibility, experiment, treatment, submit, start) gets
   its own preview from `pellar product-pages plan show` and its own confirmation.
   Creating doesn't authorize submitting, and submitting doesn't authorize
   starting. Treatment icon changes and PPO promotion have their own previews

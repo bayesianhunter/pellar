@@ -39,6 +39,10 @@ public enum OfficialAPIMutationPolicy {
             return .init(kind: "native_workflow_required", commands: ["pellar app-store-versions prepare-draft", "pellar release", "pellar api run"],
                 reason: "Standalone drafts require explicit app/version/platform, current project policy and fresh version absence proofs. Build binding, review submission and release retain separate native authorization.")
         }
+        if operation.operationID == ProtectedAPIAction.createInternalTester.operationID {
+            return .init(kind: "native_workflow_required", commands: ["pellar api plan prepare"],
+                reason: "Use api plan prepare with the registered project, one team email and one internal group. Creation without a group, external enrollment at creation and inline build access are unsupported.")
+        }
         if (try? ProtectedAPIAction(operationID: operation.operationID)) != nil {
             return .init(kind: "native_workflow_required", commands: ["pellar api plan prepare", "pellar api run"],
                 reason: "Exact protected preparation and fresh project/resource proofs are required; an ordinary raw API grant cannot enable this action.")
@@ -70,11 +74,6 @@ public enum OfficialAPIMutationPolicy {
         if operation.method == "DELETE" && ["appAssetLibraryImages", "appAssetLibraryVideos", "appAssetLibraryPlacements"].contains(root) {
             return .init(kind: "native_workflow_required", commands: ["pellar asset-library"],
                 reason: "Material deletion retains placement proofs and independent irreversible confirmation.")
-        }
-        if root == "betaTesters", operation.method == "POST", !operation.path.contains("/relationships/") {
-            return .init(kind: "exact_plan", commands: ["pellar api plan", "pellar api run"],
-                reason: "Standalone tester creation is available; inline group/build delivery requires the native release workflow.",
-                guardedBodyPointers: ["/data/relationships/builds/data", "/data/relationships/betaGroups/data"])
         }
         if operation.operationID == "subscriptions_updateInstance" {
             return .init(kind: "exact_plan", commands: ["pellar api plan", "pellar api run"],

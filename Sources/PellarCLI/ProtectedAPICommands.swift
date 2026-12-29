@@ -44,9 +44,11 @@ public struct ProtectedAPIPlanPrepareCommand: AsyncParsableCommand {
         let plan = try APIMutationPlan.create(input: value, account: identity, policyContext: .protectedOperation(context), at: Date(), builder: builder)
         let location = try ManagedArtifacts.publishPlan(plan, lane: .api, planHash: plan.planHash, output: output,
             context: ManagedArtifacts.contextArguments(credentials: credentials, project: project, registryDirectory: registryDirectory))
+        var preview = try CanonicalJSON.object(from: context)
+        if action == .createInternalTester { preview.removeValue(forKey: "input") }
         ASCCommandSupport.emit(subcommand: "api plan prepare", data: ["artifacts": location.json,
             "nextAction": ManagedArtifacts.next(ManagedArtifacts.command(lane: .api, group: "plan", verb: "show", location: location)),
-            "project": .string(project), "context": try JSONValue.fromEncodable(context), "effect": .string(action.effectDescription),
+            "project": .string(project), "context": .object(preview), "effect": .string(action.effectDescription),
             "requiresDirectConfirmation": true, "remoteWrites": false],
             human: [action.effectDescription, "Review api plan show, start its journal, then authorize this exact operation independently."])
     }

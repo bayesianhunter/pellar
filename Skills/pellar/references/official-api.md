@@ -225,6 +225,9 @@ the write, which stays single-dispatch.
 Read each route's supported scope and closed states from `api show`
 `limitations` before preparing.
 
+- First internal enrollment by email through `betaTesters_createInstance`.
+  Use one internal group. Standalone creation, external groups at creation,
+  inline builds and team account changes are outside this route.
 - Tester membership and access:
   `betaGroups_betaTesters_createToManyRelationship`,
   `betaTesters_betaGroups_createToManyRelationship`,
@@ -249,6 +252,20 @@ Read each route's supported scope and closed states from `api show`
   confirmation.
 
 ### Group enrollment and internal eligibility
+
+For “invite me”, resolve the owner's team account. Use the app and email
+together as shown in `guide --topic api`. Stop on ambiguous or incomplete
+results. Skip existing memberships. Reuse the unique app-scoped tester ID
+or prepare first enrollment for one team email and one internal group.
+Keep the request private. A changed target or route needs a fresh preview
+and consent.
+
+If preflight fails before intent, correct the problem and apply with a valid
+grant or cancel. After dispatch never resend. Check `businessObservation`.
+If blocked, resolve the reported problem before using `api run observe`
+on the same run. Stop when membership matches, even if a lost response
+leaves the write `unknown`. Report only current membership. It does not
+prove who added the tester, email delivery or acceptance.
 
 Enrollment gives the tester eligible current and future builds in the group,
 and Apple may send invitations; say so in the preview. Builds that are expired,
@@ -275,6 +292,8 @@ choices. The agent builds the inputs and plans. Preview the before/after content
 and the customer-visible consequence, get that action's direct confirmation and
 run it in its own lane. Read back the exact objects and states, not just a
 successful PATCH.
+
+For search intent, keyword links, page visibility, sharing and paid destinations follow [Custom pages](custom-pages.md).
 
 **Icons.** Preview the draft treatment's current and chosen `appIconName`;
 creating a treatment with an icon and changing one are separate scopes. A local

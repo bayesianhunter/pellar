@@ -2,11 +2,12 @@ import Foundation
 
 /// Fixed guard families; never caller-selected policy names or scripts.
 public enum ProtectedAPIAction: String, Codable, CaseIterable, Sendable {
-    case addGroupTesters, addTesterGroups, addTesterBuilds, addBuildGroups, addBuildTesters
+    case createInternalTester, addGroupTesters, addTesterGroups, addTesterBuilds, addBuildGroups, addBuildTesters
     case createDraftVersion, deleteDraftVersion, deleteEmptyUpload, removeDraftReviewItem, deleteUnstartedExperiment, bindAppClip, bindAppClipVersion
 
     public var operationID: String {
         switch self {
+        case .createInternalTester: "betaTesters_createInstance"
         case .addGroupTesters: "betaGroups_betaTesters_createToManyRelationship"
         case .addTesterGroups: "betaTesters_betaGroups_createToManyRelationship"
         case .addTesterBuilds: "betaTesters_builds_createToManyRelationship"
@@ -29,6 +30,8 @@ public enum ProtectedAPIAction: String, Codable, CaseIterable, Sendable {
     }
     public var effectDescription: String {
         switch self {
+        case .createInternalTester:
+            "Create one tester for the verified team email and enroll them in the specified internal group. They gain access to current and future eligible group builds. Apple may send an invitation. No team account changes, build upload or Beta Review submission."
         case .addGroupTesters, .addTesterGroups:
             "Enroll the exact testers in the selected audience groups, granting access to current and future eligible builds in those groups; internal enrollment requires current team-role and app-access proof. Apple may send tester invitations. No build upload or Beta Review submission."
         case .addTesterBuilds, .addBuildTesters:
@@ -60,6 +63,7 @@ public enum ProtectedAPIAction: String, Codable, CaseIterable, Sendable {
         }
     }
     public func resourceIDs(input: APIOperationInput) throws -> [String] {
+        if self == .createInternalTester { return [try InternalTesterInvitation(input: input).groupID] }
         if self == .createDraftVersion { _ = try AppStoreDraftTarget(input: input); return [] }
         guard input.operationID == operationID, input.query.isEmpty, input.accept == nil,
               Set(input.path.keys) == ["id"], case .string(let id)? = input.path["id"],
@@ -91,7 +95,34 @@ public enum ProtectedAPIAction: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// Only hashes of fresh read witnesses are persisted, never tester PII or signed URLs.
+public struct InternalTesterInvitation: Sendable {
+    public let email: String
+    public let groupID: String
+
+    public init(input: APIOperationInput) throws {
+        guard input.operationID == ProtectedAPIAction.createInternalTester.operationID,
+              input.path.isEmpty, input.query.isEmpty, input.accept == nil,
+              case .object(let root)? = input.body, Set(root.keys) == ["data"],
+              case .object(let data)? = root["data"], Set(data.keys) == ["type", "attributes", "relationships"],
+              data["type"] == "betaTesters", case .object(let attrs)? = data["attributes"], Set(attrs.keys) == ["email"],
+              case .string(let email)? = attrs["email"], Self.validEmail(email),
+              case .object(let rels)? = data["relationships"], Set(rels.keys) == ["betaGroups"],
+              case .object(let groups)? = rels["betaGroups"], Set(groups.keys) == ["data"],
+              case .array(let items)? = groups["data"], items.count == 1,
+              case .object(let group) = items[0], Set(group.keys) == ["type", "id"], group["type"] == "betaGroups",
+              case .string(let groupID)? = group["id"], PhasedReleasePolicyContext.validResourceID(groupID) else {
+            throw ProtectedAPIAction.rejected("First enrollment requires one team email and one internal beta group. Standalone creation, build links, additional fields and multiple groups are unsupported.")
+        }
+        self.email = email
+        self.groupID = groupID
+    }
+
+    public static func validEmail(_ value: String) -> Bool {
+        value.utf8.count <= 320 && value.range(of: #"\A[^@,\s\p{Cc}]+@[^@,\s\p{Cc}]+\z"#, options: .regularExpression) != nil
+    }
+}
+
+/// The private request includes the invitation email. Read witnesses store only hashes.
 /// Witness keys identify every affected resource/collection in the consent preview.
 public struct ProtectedAPIPolicyContext: Codable, Equatable, Sendable {
     public let schemaVersion: String
@@ -104,6 +135,17 @@ public struct ProtectedAPIPolicyContext: Codable, Equatable, Sendable {
     public let parentID: String?
     public let witnesses: [String: String]
     public let observedAt: String
+    public static func groupScopeKey(_ id: String, internalGroup: Bool) -> String {
+        (internalGroup ? "scope:internal-group/" : "scope:external-group/") + id
+    }
+    public static func internalTesterKey(_ id: String) -> String { "internal-tester/" + id }
+    public var isInternalEnrollment: Bool {
+        switch action {
+        case .createInternalTester: true
+        case .addGroupTesters, .addTesterGroups: witnesses.keys.contains { $0.hasPrefix(Self.internalTesterKey("")) }
+        default: false
+        }
+    }
     public init(projectID: String, policySHA256: String, appID: String, bundleID: String,
         action: ProtectedAPIAction, input: APIOperationInput, parentID: String?, witnesses: [String: String], at: Date) {
         schemaVersion = PellarSchemaVersion.v1; self.projectID = projectID; self.policySHA256 = policySHA256

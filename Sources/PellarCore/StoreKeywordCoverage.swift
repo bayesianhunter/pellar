@@ -129,7 +129,14 @@ package enum StoreKeywordCoverage {
             (item.term, item.readings.compactMap(\.row.searchPopularity1to100).max(), item.readings)
         }.sorted { ($0.best ?? 0, $1.term) > ($1.best ?? 0, $0.term) }
         let popularTerms: [JSONValue] = popular.map { item in
-            ["term": .string(item.term), "readings": .array(item.readings.map(json)), "placements": .array(placements(item.term))]
+            let found = placements(item.term)
+            // Custom pages link only whole keyword entries of an approved version. Verify live with distribution --term.
+            let candidates = found.compactMap { placement -> JSONValue? in
+                guard case .object(let p) = placement, p["field"] == "keywords", p["match"] == "entry" else { return nil }
+                return p["locale"]
+            }
+            return ["term": .string(item.term), "readings": .array(item.readings.map(json)), "placements": .array(found),
+                    "customPageCandidateLocales": .array(candidates)]
         }
         let uncovered: [JSONValue] = !hasText ? [] : popular.filter { placements($0.term).isEmpty }.map {
             ["term": .string($0.term), "bestSearchPopularity1to100": $0.best.map(JSONValue.int) ?? .null]
@@ -227,7 +234,8 @@ package enum StoreKeywordCoverage {
                 "Containment is textual. Apple may match words across fields and locales and its indexing is not public.",
                 "Popularity is relative within one country, genre and period. Returned terms only; a term never queried stays unknown.",
                 "Discovery queries without term filters prove presence, never absence. Empty or at-limit samples leave terms unresolved.",
-                "Field counts are raw. Pellar does not judge Apple's length rules."
+                "Field counts are raw. Pellar does not judge Apple's length rules.",
+                "customPageCandidateLocales lists whole keyword entries of the captured version, which may not be approved. Check each term with custom-product-pages distribution --term."
             ]
         ]
     }

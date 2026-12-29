@@ -44,8 +44,9 @@ follow `pellar guide --topic setup`.
 Each GitHub release publishes `pellar-<version>-darwin-<arch>.tar.gz` and a
 `SHA256SUMS` file, where `<arch>` is what `uname -m` prints. Releases currently
 include `arm64` (Apple silicon) only; on an Intel Mac, [run from
-source](#run-from-source). For archives that have not been notarized, see
+source](#run-from-source). For a browser download, see
 [Archives downloaded with a browser](#archives-downloaded-with-a-browser).
+For a scheduled job, [check first launch in Terminal](#first-launch-before-automation).
 
 Start in an empty download directory and use the same shell for each step.
 This looks up the latest GitHub release once and downloads both files from
@@ -92,11 +93,39 @@ that matches the binary. If `~/.local/bin` is new to your PATH, add the export
 line to your shell profile for future sessions. Keep LICENSE, NOTICE and the
 third-party notices when redistributing the package.
 
+### First launch before automation
+
+Run the installation checks in Terminal as the user who will run the job.
+The first launch of a browser-downloaded, quarantined binary can hang under
+`launchd` even when `spctl` accepts its notarized signature. A background
+job may show no prompt. macOS can [request approval on first
+open](https://support.apple.com/guide/security/gatekeeper-and-runtime-protection-sec5599b66df/web).
+
+For an already verified and extracted archive, run these offline checks
+from the directory containing the executable. Configure the job with the
+absolute path to that same executable.
+
+```sh
+"$PWD/pellar" version --json &&
+"$PWD/pellar" skill --json
+```
+
+Confirm both exit successfully and the skill path belongs to this installation
+before scheduling work. Repeat for a newly installed copy. If the job hangs,
+pause automatic retries and record the macOS version, Pellar version and which
+check stalled. If possible, take a process sample in Activity Monitor while
+the process is still running. Review the sample for sensitive information
+before sharing it. If macOS blocks the executable, stop and verify the download.
+
 ### Archives downloaded with a browser
 
-A browser marks the archive with the `com.apple.quarantine` attribute, and
-`tar` copies it to the extracted files. For an archive that has not been
-notarized, macOS can block `version` or `skill` before they print anything.
+A browser can mark the archive with the `com.apple.quarantine` attribute, and
+`tar` can copy it to the extracted files. For a notarized release, use the
+normal checksum and installation steps in Terminal, including the
+[first-launch checks](#first-launch-before-automation).
+
+For an archive that has not been notarized, macOS can block `version` or
+`skill` before they print anything.
 The shell may report a killed process or exit status 137. Verify the archive
 against the `SHA256SUMS` from the same release first. Then remove quarantine
 from that archive before running the install block:

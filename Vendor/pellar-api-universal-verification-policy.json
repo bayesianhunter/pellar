@@ -1372,14 +1372,13 @@
       "kind": "synthetic",
       "stage": "transport_execution",
       "operationIDs": [
-        "webhooks_updateInstance",
-        "betaTesters_createInstance"
+        "webhooks_updateInstance"
       ],
       "reference": "Tests/PellarExecutionTests/OfficialAPIMutationExecutionTests.swift",
-      "sourceSHA256": "7d22b4829da8f6fdcfb2228a4eebc48b3a31d8256746e827521d9e16a769d851",
+      "sourceSHA256": "3daf1c957557ce63c87af34dfc7424cec919cc72986b97ad2db0169c217c1482",
       "specificationSHA256": "ba2ab338aa3ecb68948aefa5514d56d22df933422b9d8b5b25f17569e0d3e259",
-      "scope": "Injected transport verifies exact webhook mutation and standalone tester creation, protected-delivery refusal, grant and runtime preflight, and single dispatch after definite refusal or ambiguity. Definitive refusals preserve sanitized diagnostics. No live account.",
-      "observedAt": "2026-11-29",
+      "scope": "Injected transport verifies exact webhook mutation, raw tester creation and protected-delivery refusal, grant and runtime preflight, and single dispatch after definite refusal or ambiguity. Definitive refusals preserve sanitized diagnostics. No live account.",
+      "observedAt": "2026-12-28",
       "toolRevision": "ASC 4.6.1 candidate; validated by the accompanying offline regression run"
     },
     {
@@ -1401,6 +1400,7 @@
       "kind": "synthetic",
       "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
       "operationIDs": [
+        "betaTesters_createInstance",
         "betaGroups_betaTesters_createToManyRelationship",
         "betaTesters_betaGroups_createToManyRelationship",
         "betaTesters_builds_createToManyRelationship",
@@ -1414,11 +1414,11 @@
         "appClipDefaultExperiences_releaseWithAppStoreVersion_updateToOneRelationship",
         "appStoreVersions_createInstance"
       ],
-      "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-      "observedAt": "2026-11-20",
+      "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+      "observedAt": "2026-12-29",
       "toolRevision": "ASC 4.6.1 candidate; validated by the accompanying offline regression run",
       "stage": "transport_execution",
-      "sourceSHA256": "8f47e0f6bfc27c036d5f6a5a51eaf6d0b43b0195d0102e3fe2f241fec0d9ac60",
+      "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d",
       "specificationSHA256": "ba2ab338aa3ecb68948aefa5514d56d22df933422b9d8b5b25f17569e0d3e259"
     }
   ]

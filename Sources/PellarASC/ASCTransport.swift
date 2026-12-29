@@ -59,6 +59,13 @@ public struct ASCResponse: Equatable, Sendable {
 
 public protocol ASCTransporting: Sendable {
     func send(_ request: ASCRequest) async throws -> ASCResponse
+    /// Rejects a request this transport would refuse locally, without sending it.
+    /// Callers use it before recording intent, so a refusal cannot look like a lost write.
+    func validate(_ request: ASCRequest) throws
+}
+
+extension ASCTransporting {
+    public func validate(_ request: ASCRequest) throws {}
 }
 
 /// Placeholder transport for tests; every request fails with the

@@ -5,6 +5,19 @@ import PellarCore
 
 @Suite("ASC durable diagnostic privacy")
 struct ASCErrorDiagnosticsTests {
+    @Test("tester relationship errors keep field locations without reflecting private values or arbitrary indices")
+    func testerPointers() throws {
+        let paths = ["/data/0/id", "/data/relationships/betaGroups/data/0/id", "/data/attributes/email",
+                     "/data/private-id/id", "/data/relationships/betaGroups/data/tester@example.invalid/id", "/data/12345678/id"]
+        let body = try JSONSerialization.data(withJSONObject: ["errors": paths.map {
+            ["source": ["pointer": $0], "detail": "tester@example.invalid", "title": "private-id"]
+        }])
+        let error = ASCClient.classify(.init(statusCode: 409, body: body), path: "/v1/betaGroups/private-id/relationships/betaTesters")
+        let live = ASCErrorDiagnostics.liveOutput(for: error)
+        #expect(live["ascDiagnostics"] == .array(paths.prefix(3).map { ["pointer": .string($0)] }))
+        let durable = ASCErrorDiagnostics.evidence(for: error)
+        #expect(durable["ascDiagnostics"] == .array(paths[1...2].map { ["pointer": .string($0)] }))
+    }
     @Test("official questionnaire fields survive sanitization but arbitrary fields do not", arguments: Array(AgeRatingAssessment.attributeFields).sorted())
     func questionnairePointers(field: String) throws {
         let body = Data("{\"errors\":[{\"code\":\"ENTITY_ERROR.ATTRIBUTE.REQUIRED\",\"source\":{\"pointer\":\"/data/attributes/\(field)\"},\"detail\":\"PRIVATE_VALUE\"}]}".utf8)

@@ -110,6 +110,10 @@ public struct BetaJournalStore<Plan: BetaJournalPlan>: Sendable {
                 guard case .string(let id)? = event.evidence["resource_id"], AssetLibraryPlan.validID(id),
                       resourceID == nil || resourceID == id else { throw invalid }
                 if event.kind == .completed {
+                    if let ads = plan as? AdsPlan, let binding = ads.draft.change.customPage {
+                        guard event.evidence["productPageId"] == .string(try binding.page.publicID(app: ads.journalAppID)),
+                              event.evidence["deliveryVerified"] == false else { throw invalid }
+                    }
                     guard resourceID == id, event.evidence["app_id"] == .string(plan.journalAppID),
                           event.evidence["configuration_sha256"] == .string(try CanonicalJSON.sha256(of: plan.desired)) else { throw invalid }
                     return true

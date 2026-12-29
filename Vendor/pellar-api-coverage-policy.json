@@ -831,6 +831,9 @@
         },
         {
           "file": "ASCPPOIcon.swift"
+        },
+        {
+          "file": "ASCDistribution.swift"
         }
       ],
       "evidence": [
@@ -843,6 +846,19 @@
           "kind": "synthetic",
           "reference": "Tests/PellarExecutionTests/PPOIconExecutionTests.swift",
           "scope": "Named injected-transport fixtures only, including exact targets and unknown-result observation; not a live ASC run, complete endpoint/field coverage or customer visibility."
+        },
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarCLITests/CPPDistributionTests.swift",
+          "scope": "Approved iOS localized ID sets, precise relationship deltas and page visibility using an injected transport. Search exposure is unknown.",
+          "operationIDs": [
+            "apps_searchKeywords_getToManyRelated",
+            "appStoreVersionLocalizations_searchKeywords_getToManyRelated",
+            "appCustomProductPageLocalizations_searchKeywords_getToManyRelated",
+            "appCustomProductPageLocalizations_searchKeywords_createToManyRelationship",
+            "appCustomProductPageLocalizations_searchKeywords_deleteToManyRelationship",
+            "appCustomProductPages_updateInstance"
+          ]
         }
       ],
       "limitations": [
@@ -974,6 +990,7 @@
           "kind": "synthetic",
           "reference": "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift",
           "operationIDs": [
+            "betaTesters_createInstance",
             "betaGroups_betaTesters_createToManyRelationship",
             "betaTesters_betaGroups_createToManyRelationship",
             "betaTesters_builds_createToManyRelationship",
@@ -987,10 +1004,10 @@
             "appClipDefaultExperiences_releaseWithAppStoreVersion_updateToOneRelationship",
             "appStoreVersions_createInstance"
           ],
-          "scope": "All twelve fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility.",
-          "observedAt": "2026-11-17",
+          "scope": "Fixed operations prepare read-only current app/policy/resource proofs, then dispatch once through fake transport and the real local journal. Negative fixtures cover ownership/state/membership, missing and incomplete proof, policy drift/hold, forged context, absent proof port, changed facts and lost-response non-replay. No live account or optional-field/lifecycle completeness. Standalone draft creation checks explicit version/platform, published history, absence, race refusal and readback without reading builds. Group enrollment skips builds its listing proves ineligible without further reads and refuses a group whose builds are all ineligible or include one with unproven eligibility. First internal enrollment and both membership directions check app-scoped tester identity, team access, duplicate enrollment and membership readback. A synthetic 409 closes the attempt without replay.",
+          "observedAt": "2026-12-29",
           "toolRevision": "pre-release synthetic verification",
-          "sourceSHA256": "9bc1c2b264860657911020e09030182e3ed7e6583291f07b03854e53d91d1e14"
+          "sourceSHA256": "c39b63292de8b66a392ef287839fffd7e5eefac53152b3689dfccddd2d06b94d"
         }
       ],
       "limitations": [
@@ -1220,6 +1237,7 @@
     },
     {
       "operationIDs": [
+        "betaTesters_createInstance",
         "betaGroups_betaTesters_createToManyRelationship",
         "betaTesters_betaGroups_createToManyRelationship",
         "betaTesters_builds_createToManyRelationship",
@@ -1555,14 +1573,44 @@
           "function": "prepareMetadata"
         }
       ]
+    },
+    {
+      "operationIDs": [
+        "apps_searchKeywords_getToManyRelated",
+        "appStoreVersionLocalizations_searchKeywords_getToManyRelated",
+        "appCustomProductPageLocalizations_searchKeywords_getToManyRelated"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarASC/ASCDistribution.swift",
+          "function": "keywordIDs"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "appCustomProductPageLocalizations_searchKeywords_createToManyRelationship",
+        "appCustomProductPageLocalizations_searchKeywords_deleteToManyRelationship"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarASC/ASCDistribution.swift",
+          "function": "changeDistribution"
+        }
+      ]
     }
   ],
   "operationLimitations": {
+    "betaTesters_createInstance": [
+      "Only one eligible team email and one internal group on the registered app. Requires no existing app tester or membership. No standalone creation, external groups, inline builds or team account changes. Membership readback does not prove mail delivery or acceptance."
+    ],
     "betaGroups_betaTesters_createToManyRelationship": [
-      "Internal membership requires an exact current ASC team user, an eligible role and app access; aliases, missing roles or unavailable Users API access fail closed. Current group builds must be proven eligible. No implicit user creation or team-role changes."
+      "Internal membership requires an exact current ASC team user, an eligible role and app access; aliases, missing roles or unavailable Users API access fail closed. Current group builds must be proven eligible. No implicit user creation or team-role changes.",
+      "Internal enrollment requires a unique tester for this app and email who is not already in the group. Use protected betaTesters_createInstance for the first enrollment."
     ],
     "betaTesters_betaGroups_createToManyRelationship": [
-      "One audience per operation. Internal enrollment requires an exact current team-user/role/app-access proof. No inline group creation or silent audience selection."
+      "One audience per operation. Internal enrollment requires an exact current team-user/role/app-access proof. No inline group creation or silent audience selection.",
+      "Internal enrollment requires a unique tester for this app and email who is not already in the group. Use protected betaTesters_createInstance for the first enrollment."
     ],
     "betaTesters_builds_createToManyRelationship": [
       "Existing testers and VALID, unexpired, APP_STORE_ELIGIBLE builds with positive external testing state only; internal-only binaries require internal groups. No Beta Review submission or upload."
@@ -1650,6 +1698,9 @@
     ],
     "retentionOffers_createInstance": [
       "Locked Apple 4.6 RetentionOfferPriceInlineCreate exposes only type/id; new territory/price-point configuration has no supported request shape. See retention-messages guide for existing-offer reuse or explicit ASC handoff."
+    ],
+    "appCustomProductPages_updateInstance": [
+      "Only page-wide visibility on an approved page. No rename or storefront visibility proof."
     ]
   }
 }

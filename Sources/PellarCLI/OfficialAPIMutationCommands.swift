@@ -97,8 +97,12 @@ public struct OfficialAPIRunOptions: ParsableArguments {
         }
         return (plan, APIMutationJournalStore(url: URL(fileURLWithPath: location.journalPath), builder: builder, localRecordOnly: localRecordOnly), catalog, location)
     }
+    static func enrollmentRecovery(_ verb: String, _ location: ManagedArtifacts.Location, reason: String) -> JSONValue {
+        let argv = ["pellar", "api", "run", verb, "--plan", location.planPath, "--journal", location.journalPath] + location.context
+        return ["kind": "blocked", "reason": .string(reason), "command": .array(argv.map(JSONValue.string))]
+    }
     static func emit(_ journal: APIMutationJournal, command: String, location initial: ManagedArtifacts.Location,
-                     extra: [String: JSONValue] = [:]) throws {
+                     observedPlan: APIMutationPlan? = nil, extra: [String: JSONValue] = [:]) throws {
         var location = initial
         location.runID = journal.runID
         let projection = try ManagedArtifacts.inspect(location)
@@ -109,7 +113,22 @@ public struct OfficialAPIRunOptions: ParsableArguments {
             "continuations": projection["continuations"] ?? .object([:])]
         if journal.status == "http_rejected" { data["httpStatus"] = journal.events.last?.evidence["http_status"] }
         data.merge(extra) { _, new in new }
-        ASCCommandSupport.emit(subcommand: "api run " + command, data: data, human: ["API run \(journal.runID): \(journal.status)."])
+        var human = ["API run \(journal.runID): \(journal.status)."]
+        if case .protectedOperation(let context)? = observedPlan?.draft.policyContext, context.isInternalEnrollment,
+           case .object(let facts)? = extra["businessObservation"] {
+            if case .string(let reason)? = facts["reason"] {
+                let message = reason + " Check membership before observing again. Do not resend the invitation."
+                human.append(message)
+                if case .object(let next)? = data["nextAction"], next["kind"] == "run" {
+                    data["nextAction"] = enrollmentRecovery("observe", location, reason: message)
+                }
+            } else if facts["state"] == "matched" && journal.status == "unknown" {
+                let message = "Membership matches. The write outcome is unknown. Stop observing and do not resend the invitation."
+                human.append(message)
+                data["nextAction"] = ["kind": "blocked", "reason": .string(message)]
+            }
+        }
+        ASCCommandSupport.emit(subcommand: "api run " + command, data: data, human: human)
     }
     static func noReplay(_ location: ManagedArtifacts.Location) -> OpsError {
         let next = (try? ManagedArtifacts.inspect(location)["nextAction"])
@@ -149,7 +168,7 @@ public struct OfficialAPIRunObserveCommand: AsyncParsableCommand {
         let credentials = options.credentials
         let (plan, store, catalog, location) = try options.load()
         let journal = try store.load(plan: plan)
-        guard OfficialMutationObservation.operations.contains(plan.draft.input.operationID), journal.intent != nil else {
+        guard plan.supportsAPIObservation, journal.intent != nil else {
             throw OpsError(code: .usageError, message: "Observation needs a dispatched plan with a supported business readback.")
         }
         let flags = try credentials.flags(project: plan.draft.policyContext?.projectID ?? plan.draft.routingProject, capability: KeyCapability(rawValue: plan.draft.input.operationID))
@@ -166,7 +185,7 @@ public struct OfficialAPIRunObserveCommand: AsyncParsableCommand {
         }
         let facts = try await OfficialMutationObservation.read(plan: plan, identity: identity, transport: transport, catalog: catalog)
         let observed = try store.recordObservation(plan: plan, journal: journal, facts: facts, at: Date())
-        try OfficialAPIRunOptions.emit(observed, command: "observe", location: location, extra: ["businessObservation": .object(facts)])
+        try OfficialAPIRunOptions.emit(observed, command: "observe", location: location, observedPlan: plan, extra: ["businessObservation": .object(facts)])
     }
 }
 public struct OfficialAPIRunCancelCommand: ParsableCommand {
@@ -266,7 +285,7 @@ public struct OfficialAPIRunApplyCommand: AsyncParsableCommand {
             result = try await OfficialAPIMutationExecution(transport: scoped, identity: identity, catalog: catalog,
             projectPolicy: CurrentReleaseProjectPolicyProvider(registryDirectory: registryDirectory))
                 .apply(plan: plan, authorization: authorization, store: store)
-        } catch let error as OpsError where error.details?["httpStatus"] == .int(403) {
+        } catch let error as OpsError where error.details?["httpStatus"] == .int(403) && error.details?["status"] != nil {
             let local = try LocalConfiguration.loadIfPresent()?.configuration
             let project = plan.draft.policyContext?.projectID ?? plan.draft.routingProject
             let capability = KeyCapability(rawValue: input.operationID)
@@ -288,7 +307,13 @@ public struct OfficialAPIRunApplyCommand: AsyncParsableCommand {
         } catch let error as OpsError {
             var details = error.details ?? [:]
             details["artifacts"] = location.json
-            details["nextAction"] = (try? ManagedArtifacts.inspect(location)["nextAction"]) ?? .object(["kind": "blocked", "reason": "Inspect this exact attempt; never repeat an unresolved dispatch."])
+            if case .protectedOperation(let context)? = plan.draft.policyContext, context.isInternalEnrollment,
+               (try? store.load(plan: plan).head) == prior.head {
+                let reason = error.message + " No invitation was sent. Retry api run apply only if the checks can pass and the grant is valid, or cancel this run."
+                details["nextAction"] = OfficialAPIRunOptions.enrollmentRecovery("cancel", location, reason: reason)
+            } else {
+                details["nextAction"] = (try? ManagedArtifacts.inspect(location)["nextAction"]) ?? .object(["kind": "blocked", "reason": "Inspect this exact attempt; never repeat an unresolved dispatch."])
+            }
             throw OpsError(code: error.code, message: error.message, details: details)
         }
         if let output, try !SecureLocalFile.publishPrivate(result.response.body, at: output, replacingExisting: false) {
@@ -300,7 +325,7 @@ public struct OfficialAPIRunApplyCommand: AsyncParsableCommand {
             "responseSHA256": .string(SHA256.hash(data: result.response.body).map { String(format: "%02x", $0) }.joined())]
         if let facts = result.businessObservation {
             outputFacts["businessObservation"] = .object(facts)
-        } else if OfficialMutationObservation.operations.contains(input.operationID) {
+        } else if plan.supportsAPIObservation {
             do {
                 outputFacts["businessObservation"] = .object(try await OfficialMutationObservation.read(
                     plan: plan, identity: identity, transport: transport, catalog: catalog))
@@ -314,6 +339,6 @@ public struct OfficialAPIRunApplyCommand: AsyncParsableCommand {
         }
         var artifacts = location
         artifacts.outputPath = output
-        try OfficialAPIRunOptions.emit(journal, command: "apply", location: artifacts, extra: outputFacts)
+        try OfficialAPIRunOptions.emit(journal, command: "apply", location: artifacts, observedPlan: plan, extra: outputFacts)
     }
 }
