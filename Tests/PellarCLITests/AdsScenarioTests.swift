@@ -216,7 +216,7 @@ private actor AdsServer {
                 items = fault == .duplicate ? matches + matches : matches
             }
             if resource == "adgroups", let listed {
-                let rows = listed.map { JSONValue.object(row("adgroups").merging(["status": $0]) { _, new in new }) }
+                let rows = listed.map { JSONValue.object(self.row("adgroups").merging(["status": $0]) { _, new in new }) }
                 return try respond(["result": .array(rows), "pagination": ["totalCount": .int(rows.count), "offset": 0, "pageSize": .int(rows.count)]])
             }
             let page = Array(items.dropFirst(offset).prefix(1))

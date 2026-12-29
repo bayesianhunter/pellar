@@ -50,6 +50,7 @@ versioning rules.
   matched together, and an existing or ambiguous tester stops the invitation.
   A dispatched invitation is never resent. The readback confirms current
   membership, not mail delivery. Network errors leave the email out.
+  `api plan create` no longer creates a tester without a group.
 - Custom Ads destinations use the 1.1.0 Ads plan. Default plans retain
   their 1.0.0 format. Existing product page plans and journals remain readable.
 
