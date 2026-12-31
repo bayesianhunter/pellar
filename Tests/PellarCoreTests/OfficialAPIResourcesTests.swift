@@ -25,12 +25,14 @@ struct OfficialAPIResourcesTests {
     func exactSourceBytes() throws {
         let plain = root.appendingPathComponent("OfficialAPI")
         let names = try FileManager.default.contentsOfDirectory(atPath: plain.path).filter { $0.hasSuffix(".json") }
-        #expect(Set(names) == ["coverage.json", "universal-verification-policy.json", "openapi-lock.json", "settings-help.json"])
+        #expect(Set(names) == ["coverage.json", "openapi-lock.json", "settings-help.json"])
         #expect(throws: OpsError.self) { _ = try EmbeddedOfficialAPI.read("openapi.json") }
         for name in names {
             let raw = try Data(contentsOf: plain.appendingPathComponent(name))
             #expect(try EmbeddedOfficialAPI.read(name) == raw)
         }
+        let policy = root.appendingPathComponent("../../../Vendor/pellar-api-universal-verification-policy.json")
+        #expect(try EmbeddedOfficialAPI.read("universal-verification-policy.json") == Data(contentsOf: policy))
         #expect(try OfficialAPICatalog.bundled().operations.count == 1342)
     }
     @Test("truncated, invalid and trailing compressed input fails closed")

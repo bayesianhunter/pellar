@@ -19,6 +19,8 @@ public struct OfficialAPIPlanCreateCommand: ParsableCommand {
     @OptionGroup public var credentials: ASCCredentialOptions
     @Option(name: .customLong("input"), help: "Private operation input, or - for bounded non-terminal stdin; values are not echoed.") public var input: String
     @Option(name: .customLong("output"), help: "Optional sealed plan path; otherwise use private storage keyed by the full plan hash.") public var output: String?
+    @Option(name: .customLong("leaderboard-id"), help: "Leaderboard within the exact parent set for a Game Center member localization.") public var leaderboardID: String?
+    @Option(name: .customLong("parent-id"), help: "Original parent for a child without its own GET. Seal and check membership before modifying or deleting it.") public var parentID: String?
     @Option(name: .customLong("runtime-bindings"), help: "Private JSON array of Keychain locators; values are loaded only during an authorized apply.") public var bindingsPath: String?
     public init() {}
     public func run() throws {
@@ -28,7 +30,8 @@ public struct OfficialAPIPlanCreateCommand: ParsableCommand {
         _ = try builder.prepare(value)
         let identity = try ASCCredentialsResolver.identity(flags: credentials.flags(project: project, capability: KeyCapability(rawValue: value.operationID)))
         let bindings = try bindingsPath.map { try APIMutationFiles.readBindings(at: URL(fileURLWithPath: $0)) } ?? []
-        let plan = try APIMutationPlan.create(input: value, account: identity, routingProject: project, runtimeBindings: bindings, at: Date(), builder: builder)
+        let readback = try APIMutationReadback.resolve(value, catalog: catalog, parentID: parentID, leaderboardID: leaderboardID)
+        let plan = try APIMutationPlan.create(input: value, account: identity, routingProject: project, runtimeBindings: bindings, at: Date(), builder: builder, readback: readback)
         let location = try ManagedArtifacts.publishPlan(plan, lane: .api, planHash: plan.planHash, output: output,
             context: ManagedArtifacts.contextArguments(credentials: credentials, project: project))
         let route = try OfficialAPIMutationPolicy.route(input: value, catalog: catalog)
@@ -102,16 +105,20 @@ public struct OfficialAPIRunOptions: ParsableArguments {
         return ["kind": "blocked", "reason": .string(reason), "command": .array(argv.map(JSONValue.string))]
     }
     static func emit(_ journal: APIMutationJournal, command: String, location initial: ManagedArtifacts.Location,
-                     observedPlan: APIMutationPlan? = nil, extra: [String: JSONValue] = [:]) throws {
+                     observedPlan: APIMutationPlan? = nil, trialReceipt: DefaultTrialReceipt? = nil, extra: [String: JSONValue] = [:]) throws {
         var location = initial
         location.runID = journal.runID
-        let projection = try ManagedArtifacts.inspect(location)
+        let projection = try ManagedArtifacts.inspect(location, trialReceipt: trialReceipt)
         var data: [String: JSONValue] = ["runID": .string(journal.runID), "journalHead": .string(journal.head),
             "status": .string(journal.status), "automaticReplayAllowed": false,
             "meaning": "http_succeeded means one HTTP 2xx response, not business completion, review approval or release.",
             "artifacts": location.json, "nextAction": projection["nextAction"] ?? .null,
             "continuations": projection["continuations"] ?? .object([:])]
         if journal.status == "http_rejected" { data["httpStatus"] = journal.events.last?.evidence["http_status"] }
+        if let id = journal.createdResourceID {
+            let offer = journal.httpSuccess?.evidence["offer_resource_id"] != nil
+            data[offer ? "createdOfferResourceID" : "createdResourceID"] = .string(id)
+        }
         data.merge(extra) { _, new in new }
         var human = ["API run \(journal.runID): \(journal.status)."]
         if case .protectedOperation(let context)? = observedPlan?.draft.policyContext, context.isInternalEnrollment,
@@ -126,6 +133,20 @@ public struct OfficialAPIRunOptions: ParsableArguments {
                 let message = "Membership matches. The write outcome is unknown. Stop observing and do not resend the invitation."
                 human.append(message)
                 data["nextAction"] = ["kind": "blocked", "reason": .string(message)]
+            }
+        } else if observedPlan?.supportsAPIObservation == true,
+           case .object(let facts)? = extra["businessObservation"] {
+            if facts["state"] == "matched" && journal.status == "unknown" {
+                let message = "The observed state matches. The write outcome remains unknown. Do not repeat the write."
+                human.append(message)
+                data["nextAction"] = ["kind": "blocked", "reason": .string(message)]
+            } else if case .string(let reason)? = facts["reason"] {
+                human.append(reason)
+                if case .int(let status)? = facts["httpStatus"], [401, 403, 429].contains(status) {
+                    data["nextAction"] = ["kind": "blocked", "reason": .string(reason)]
+                }
+            } else {
+                human.append(facts["state"] == "matched" ? "Observed state matches." : "State unverified. Recheck with api run observe without resending.")
             }
         }
         ASCCommandSupport.emit(subcommand: "api run " + command, data: data, human: human)
@@ -149,27 +170,66 @@ public struct OfficialAPIRunStartCommand: ParsableCommand {
         try OfficialAPIRunOptions.emit(try store.start(plan: plan, at: Date()), command: "start", location: location)
     }
 }
+enum ProductCreationResponse {
+    static func readPrivate(_ path: String, journal: APIMutationJournal) throws -> Data {
+        guard let receipt = journal.httpSuccess?.evidence,
+              case .int(let count)? = receipt["response_bytes"], path.hasPrefix("/"),
+              let bytes = try SecureLocalFile.readBoundedRegularFileIfPresent(at: path,
+                maximumBytes: max(1, min(count, 128 * 1024 * 1024)), requiresPrivateOwnership: true, subject: "API response"),
+              bytes.count == count, receipt["response_sha256"] == .string(SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()) else {
+            throw OpsError(code: .configurationError, message: "The private response does not match this run's HTTP receipt.")
+        }
+        return bytes
+    }
+}
+
 public struct OfficialAPIRunStatusCommand: ParsableCommand {
     public static let configuration = CommandConfiguration(commandName: "status", abstract: "Read only the local exact API journal.")
     @OptionGroup public var global: GlobalOptions
     @OptionGroup public var options: OfficialAPIRunOptions
+    @Option(name: .long, help: "Verify a private response file against this run's recorded HTTP size and SHA-256 without network access.") public var response: String?
     public init() {}
     public func run() throws {
-        let (plan, store, _, location) = try options.load(localRecordOnly: true)
-        try OfficialAPIRunOptions.emit(try store.load(plan: plan), command: "status", location: location)
+        let (plan, store, catalog, location) = try options.load(localRecordOnly: true)
+        let journal = try store.load(plan: plan)
+        var facts: [String: JSONValue] = ["businessReadbackVerified": .bool(journal.businessReadbackVerified)]
+        if let response {
+            let bytes = try ProductCreationResponse.readPrivate(response, journal: journal)
+            facts["responseVerified"] = true
+            if case .int(let status)? = journal.httpSuccess?.evidence["http_status"], let builder = try? catalog.requestBuilder() {
+                facts.merge(builder.responseValidation(body: bytes, operationID: plan.draft.input.operationID, statusCode: status, contentType: "application/json").json) { $1 }
+            }
+        }
+        try OfficialAPIRunOptions.emit(journal, command: "status", location: location, extra: facts)
     }
 }
 public struct OfficialAPIRunObserveCommand: AsyncParsableCommand {
     public static let configuration = CommandConfiguration(commandName: "observe", abstract: "Read back a supported mutation result using its original plan and signer.")
     @OptionGroup public var global: GlobalOptions
     @OptionGroup public var options: OfficialAPIRunOptions
+    @Option(name: .long, help: "Verify the original private 201 receipt to match a free trial whose start date Apple selected.") public var response: String?
     public init() {}
     public func run() async throws {
         let credentials = options.credentials
         let (plan, store, catalog, location) = try options.load()
         let journal = try store.load(plan: plan)
+        if journal.status == "http_rejected" {
+            throw OpsError(code: .interactionRequired, message: "App Store Connect refused this write. Check api run status or read current state separately.")
+        }
         guard plan.supportsAPIObservation, journal.intent != nil else {
             throw OpsError(code: .usageError, message: "Observation needs a dispatched plan with a supported business readback.")
+        }
+        let defaultTrial: DefaultTrialReceipt?
+        if let response {
+            let bytes = try ProductCreationResponse.readPrivate(response, journal: journal)
+            guard try catalog.requestBuilder().responseValidation(body: bytes, operationID: plan.draft.input.operationID,
+                      statusCode: 201, contentType: "application/json").passed,
+                  let receipt = DefaultTrialReceipt(plan: plan, journal: journal, bytes: bytes) else {
+                throw OpsError(code: .configurationError, message: "Observe with --response requires the matching 201 free trial receipt with an Apple-selected start date.")
+            }
+            defaultTrial = receipt
+        } else {
+            defaultTrial = nil
         }
         let flags = try credentials.flags(project: plan.draft.policyContext?.projectID ?? plan.draft.routingProject, capability: KeyCapability(rawValue: plan.draft.input.operationID))
         let identity = try ASCCredentialsResolver.identity(flags: flags)
@@ -183,9 +243,12 @@ public struct OfficialAPIRunObserveCommand: AsyncParsableCommand {
             }
             transport = URLSessionASCTransport(tokenProvider: ASCTokenProvider(credentials: resolved))
         }
-        let facts = try await OfficialMutationObservation.read(plan: plan, identity: identity, transport: transport, catalog: catalog)
+        let facts = try await OfficialMutationObservation.read(plan: plan, identity: identity, transport: transport, catalog: catalog,
+            createdID: journal.createdResourceID, defaultTrial: defaultTrial)
         let observed = try store.recordObservation(plan: plan, journal: journal, facts: facts, at: Date())
-        try OfficialAPIRunOptions.emit(observed, command: "observe", location: location, observedPlan: plan, extra: ["businessObservation": .object(facts)])
+        var artifacts = location
+        artifacts.outputPath = response
+        try OfficialAPIRunOptions.emit(observed, command: "observe", location: artifacts, observedPlan: plan, trialReceipt: defaultTrial, extra: ["businessObservation": .object(facts)])
     }
 }
 public struct OfficialAPIRunCancelCommand: ParsableCommand {
@@ -236,7 +299,7 @@ public struct OfficialAPIRunApplyCommand: AsyncParsableCommand {
     @Option(name: .customLong("authorization"), help: "Private run-bound grant recording direct owner consent; exclusive with --confirm.") public var authorizationPath: String?
     @Flag(name: .customLong("confirm"), help: "Preview and type the exact plan/run phrase in an interactive terminal.") public var confirm = false
     @Option(name: .customLong("authorization-output"), help: "New private artifact for terminal consent; defaults next to the journal.") public var authorizationOutput: String?
-    @Option(name: .customLong("output"), help: "Explicitly save the full response at a new private path. It may contain sensitive account data or signed upload URLs.") public var output: String?
+    @Option(name: .customLong("output"), help: "Save the full response at a new private path. Required for a free trial with an Apple-selected start date. Responses may contain sensitive details.") public var output: String?
     public init() {}
     public func run() async throws {
         let credentials = options.credentials
@@ -251,6 +314,9 @@ public struct OfficialAPIRunApplyCommand: AsyncParsableCommand {
         }
         let prior = try store.load(plan: plan)
         guard prior.status == "awaiting_authorization" else { throw OfficialAPIRunOptions.noReplay(location) }
+        if DefaultTrialReceipt.required(for: plan.draft.input), self.output == nil {
+            throw OpsError(code: .usageError, message: "Provide a new private --output path to retain the free trial ID and Apple-selected start date for verification. No request was sent.")
+        }
         let output = try self.output.map(ManagedArtifacts.responsePath)
         let authorization: APIMutationAuthorization
         if let path = authorizationPath { authorization = try APIMutationFiles.readAuthorization(at: URL(fileURLWithPath: path)) }
@@ -321,14 +387,31 @@ public struct OfficialAPIRunApplyCommand: AsyncParsableCommand {
                 details: ["artifacts": location.json, "nextAction": (try? ManagedArtifacts.inspect(location)["nextAction"]) ?? .null])
         }
         var outputFacts: [String: JSONValue] = ["httpStatus": .int(result.response.statusCode),
-            "responseBytes": .int(result.response.body.count), "schemaValidation": .string(result.schemaValidation),
+            "responseBytes": .int(result.response.body.count),
             "responseSHA256": .string(SHA256.hash(data: result.response.body).map { String(format: "%02x", $0) }.joined())]
+        outputFacts.merge(result.validation.json) { $1 }
+        var trial: DefaultTrialReceipt?
         if let facts = result.businessObservation {
             outputFacts["businessObservation"] = .object(facts)
         } else if plan.supportsAPIObservation {
             do {
-                outputFacts["businessObservation"] = .object(try await OfficialMutationObservation.read(
-                    plan: plan, identity: identity, transport: transport, catalog: catalog))
+                trial = result.validation.passed
+                    ? DefaultTrialReceipt(plan: plan, journal: result.journal, bytes: result.response.body) : nil
+                if DefaultTrialReceipt.required(for: input), trial == nil {
+                    outputFacts["businessObservation"] = ["state": "unknown", "writes": 0,
+                        "operationID": .string(input.operationID), "creationAttributionVerified": false,
+                        "reason": .string(DefaultTrialReceipt.unverifiable)]
+                } else {
+                    outputFacts["businessObservation"] = .object(try await OfficialMutationObservation.read(
+                        plan: plan, identity: identity, transport: transport, catalog: catalog, createdID: result.journal.createdResourceID,
+                        defaultTrial: trial))
+                }
+            } catch let error as OpsError where plan.supportsAPIObservation && error.details?["httpStatus"] != nil {
+                var facts: [String: JSONValue] = ["state": "unknown", "writes": 0,
+                    "reason": .string("Readback failed. " + error.message + " Recheck with api run observe when resolved. Do not repeat the write.")]
+                facts["httpStatus"] = error.details?["httpStatus"]
+                facts["retryAfterSeconds"] = error.details?["retryAfterSeconds"]
+                outputFacts["businessObservation"] = .object(facts)
             } catch {
                 outputFacts["businessObservation"] = ["state": "unknown"]
             }
@@ -339,6 +422,6 @@ public struct OfficialAPIRunApplyCommand: AsyncParsableCommand {
         }
         var artifacts = location
         artifacts.outputPath = output
-        try OfficialAPIRunOptions.emit(journal, command: "apply", location: artifacts, observedPlan: plan, extra: outputFacts)
+        try OfficialAPIRunOptions.emit(journal, command: "apply", location: artifacts, observedPlan: plan, trialReceipt: trial, extra: outputFacts)
     }
 }

@@ -173,6 +173,8 @@ private actor FakeTestFlightClient: TestFlightASCClienting {
     var buildLocalizations: [ASCBetaBuildLocalizationResource]
     var appLocalizations: [ASCBetaAppLocalizationResource]
     var addCalls: [(String, String)] = []
+    var assignmentRefusal: (group: String, status: Int)?
+    func refuseAssignment(group: String, status: Int) { assignmentRefusal = (group, status) }
     var detailUpdates: [BetaReviewDetailUpdate] = []
     var createSubmissionCount = 0
     var failSubmissionCreate = false
@@ -222,6 +224,9 @@ private actor FakeTestFlightClient: TestFlightASCClienting {
         buildIDs[betaGroupID] ?? []
     }
     func addBuild(id: String, toBetaGroupID groupID: String) async throws {
+        if let refusal = assignmentRefusal, refusal.group == groupID {
+            throw ASCClient.classify(.init(statusCode: refusal.status), path: "/v1/betaGroups/fixture/relationships/builds")
+        }
         if let limit = rateLimitAddAfterSuccessfulWrites, addCalls.count >= limit {
             let body = Data(#"{"errors":[{"code":"ENTITY_ERROR","source":{"pointer":"/data/attributes/name"}},{"source":{"pointer":"/data/attributes/feedbackEnabled"}}]}"#.utf8)
             var failure = ASCClient.classify(.init(statusCode: 429, headers: ["retry-after": "17"], body: body),
@@ -512,13 +517,80 @@ struct TestFlightDeliveryAdapterTests {
         #expect(await client.recordedAdds().isEmpty)
     }
 
-    @Test("internal manual assignment and external without review fail at plan creation")
-    func impossibleDistributionPlansFailClosed() {
-        #expect(throws: ReleasePlanValidationError.self) {
+    @Test("a sealed manual internal target cannot dispatch through release delivery even with a matching grant")
+    func sealedManualInternalGroup() async throws {
+        let automatic = try TestFlightFixtures.plan(groups: [.init(id: "alpha", audience: .internal, distribution: .automatic)])
+        var object = try CanonicalJSON.object(from: automatic)
+        var testFlight = try CanonicalJSON.object(from: automatic.testFlight)
+        testFlight["groups"] = [["id": "alpha", "audience": "internal", "distribution": "manual"]]
+        object["testFlight"] = .object(testFlight)
+        object.removeValue(forKey: "planHash")
+        object["planHash"] = .string(try CanonicalJSON.sha256(of: JSONValue.object(object)))
+        let sealed = try CanonicalJSON.data(for: JSONValue.object(object))
+        #expect(throws: ReleasePlanValidationError.self) { try ReleasePlanFile.decodePlan(sealed) }
+        let plan = try JSONDecoder().decode(ReleasePlan.self, from: sealed)
+        let step = try #require(plan.steps.first { $0.id == "distribute-internal-testflight" })
+        let client = try FakeTestFlightClient(upload: TestFlightFixtures.upload(), build: TestFlightFixtures.build(),
+            groups: ["alpha": TestFlightFixtures.group(id: "alpha", internal: true, automatic: false)])
+        let auth = UserAuthorization(authorizationID: "consent", action: .assignBetaGroups, planHash: plan.planHash,
+            buildUploadID: "upload-1", buildID: "build-1", targetIDs: ["alpha"], authorizedAt: "2026-08-08T01:00:00Z")
+        let adapter = TestFlightDistributionAdapter(client: client, authorizations: [auth])
+        let observed = try await adapter.observe(plan: plan, step: step, artifactFingerprint: nil, context: TestFlightFixtures.context)
+        #expect(observed.state == .failed)
+        let applied = await adapter.applyAuthorized(plan: plan, step: step, attemptID: "blocked")
+        #expect(applied.state == .failed)
+        #expect(await client.recordedAdds().isEmpty)
+    }
+
+    @Test("manual assignment recovery requests the full authorized group set when some links already exist")
+    func manualRecoveryScope() async throws {
+        let targets = ["a", "b"].map { ReleasePlan.TestFlightIntent.BetaGroup(id: $0, audience: .external, distribution: .manual) }
+        let plan = try TestFlightFixtures.plan(groups: targets, review: .submit)
+        let client = try FakeTestFlightClient(upload: TestFlightFixtures.upload(), build: TestFlightFixtures.build(),
+            groups: Dictionary(uniqueKeysWithValues: targets.map { ($0.id, try TestFlightFixtures.group(id: $0.id, internal: false, automatic: false)) }),
+            buildIDs: ["a": [.init(type: "builds", id: "build-1")]],
+            submissions: [TestFlightFixtures.submission(state: "APPROVED")])
+        let step = try #require(plan.steps.first { $0.id == "distribute-testflight" })
+        let observed = try await TestFlightDistributionAdapter(client: client).observe(
+            plan: plan, step: step, artifactFingerprint: nil, context: TestFlightFixtures.context)
+        #expect(observed.state == .unknown)
+        #expect(observed.recoverySuggestion?.contains("all manual groups a, b") == true)
+        #expect(await client.recordedAdds().isEmpty)
+    }
+
+    @Test("Apple decides manual assignment and a refusal after partial acceptance stays unresolved", arguments: [("a", 403), ("a", 422), ("b", 422)])
+    func manualAssignmentRefusal(group: String, status: Int) async throws {
+        let targets = ["a", "b"].map { ReleasePlan.TestFlightIntent.BetaGroup(id: $0, audience: .external, distribution: .manual) }
+        let plan = try TestFlightFixtures.plan(groups: targets, review: .submit)
+        let auth = UserAuthorization(authorizationID: "consent", action: .assignBetaGroups, planHash: plan.planHash,
+            buildUploadID: "upload-1", buildID: "build-1", targetIDs: ["a", "b"], authorizedAt: "2026-08-08T01:00:00Z")
+        let client = try FakeTestFlightClient(upload: TestFlightFixtures.upload(), build: TestFlightFixtures.build(),
+            groups: Dictionary(uniqueKeysWithValues: targets.map { ($0.id, try TestFlightFixtures.group(id: $0.id, internal: false, automatic: false)) }),
+            submissions: [TestFlightFixtures.submission(state: "APPROVED")])
+        await client.refuseAssignment(group: group, status: status)
+        let step = try #require(plan.steps.first { $0.id == "distribute-testflight" })
+        let adapter = TestFlightDistributionAdapter(client: client, authorizations: [auth])
+        let result = await adapter.applyAuthorized(plan: plan, step: step, attemptID: "manual")
+        #expect(result.state == (group == "a" ? .abortedBeforeWrite : .unknown))
+        #expect(result.evidence["httpStatus"] == .int(status) && result.evidence["refused_group_id"] == .string(group))
+        #expect(await client.recordedAdds().count == (group == "a" ? 0 : 1))
+    }
+
+    @Test("manual internal targets fail before release, even alongside automatic groups")
+    func manualInternalReleaseRejected() {
+        #expect {
             _ = try TestFlightFixtures.plan(groups: [
-                .init(id: "alpha-manual", audience: .internal, distribution: .manual)
+                .init(id: "alpha", audience: .internal, distribution: .automatic),
+                .init(id: "beta", audience: .internal, distribution: .manual)
             ])
+        } throws: { error in
+            guard let validation = error as? ReleasePlanValidationError else { return false }
+            return validation.issues.contains { $0.contains("automatic internal distribution") }
         }
+    }
+
+    @Test("external groups without review fail at plan creation")
+    func impossibleDistributionPlansFailClosed() {
         #expect(throws: ReleasePlanValidationError.self) {
             _ = try TestFlightFixtures.plan(groups: [
                 .init(id: "external", audience: .external, distribution: .manual)

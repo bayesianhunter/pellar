@@ -210,7 +210,7 @@ enum ManagedArtifacts {
         return result
     }
 
-    static func inspect(_ input: Location) throws -> [String: JSONValue] {
+    static func inspect(_ input: Location, trialReceipt: DefaultTrialReceipt? = nil) throws -> [String: JSONValue] {
         var location = input
         var summary: [String: JSONValue] = [:]
         var status = "prepared"
@@ -244,10 +244,25 @@ enum ManagedArtifacts {
                     }
                     nextAction = networkContinuation(argv, location: location, identity: plan.draft.account,
                         project: plan.draft.policyContext?.projectID ?? plan.draft.routingProject, operation: plan.draft.input.operationID)
+                } else if journal.intent != nil, let reason = OfficialMutationObservation.resourceLimitation(plan, createdID: journal.createdResourceID) {
+                    nextAction = ["kind": "blocked", "reason": .string(reason)]
+                } else if journal.intent != nil, let readback = plan.draft.readback, !plan.supportsAPIObservation {
+                    nextAction = ["kind": "blocked", "reason": .string(readback.guidance + " Reconcile the original request. Do not resend.")]
+                } else if journal.intent != nil, plan.draft.readback == nil, let reason = OfficialMutationObservation.manualVerification(plan.draft.input, createdID: journal.createdResourceID) {
+                    nextAction = ["kind": "blocked", "reason": .string(reason)]
                 } else if journal.intent != nil && plan.supportsAPIObservation {
-                    nextAction = networkContinuation(command(lane: .api, group: "run", verb: "observe", location: location), location: location,
-                        identity: plan.draft.account, project: plan.draft.policyContext?.projectID ?? plan.draft.routingProject,
-                        operation: plan.draft.input.operationID)
+                    var argv = command(lane: .api, group: "run", verb: "observe", location: location)
+                    let trial = DefaultTrialReceipt.required(for: plan.draft.input)
+                    if trial && (trialReceipt?.planHash != plan.planHash || location.outputPath == nil) {
+                        let reason = location.outputPath == nil
+                            ? "Use api run observe --response with this run's original private 201. If unavailable, reconcile manually. Do not resend."
+                            : DefaultTrialReceipt.unverifiable
+                        nextAction = ["kind": "blocked", "reason": .string(reason)]
+                    } else {
+                        if trial, let path = location.outputPath { argv += ["--response", path] }
+                        nextAction = networkContinuation(argv, location: location, identity: plan.draft.account,
+                            project: plan.draft.policyContext?.projectID ?? plan.draft.routingProject, operation: plan.draft.input.operationID)
+                    }
                 } else { nextAction = .object(["kind": "blocked", "reason": "Inspect this exact dispatched or ended API run; its intent must not be replayed."]) }
             }
         case .productPages:

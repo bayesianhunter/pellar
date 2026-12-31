@@ -26,10 +26,19 @@ public struct ProductPageExecution: Sendable {
             && !finishedExperimentStates.contains(experiment.attribute("state") ?? "")
     }
 
-    /// `started:false` has not been observed on real ASC and Apple's Stop Test
-    /// cannot be undone, so stop is disabled until a controlled live run
-    /// verifies it. Only tests turn it on; the CLI never does.
-    private let allowUnverifiedStop: Bool
+    public static func stopSelection(client: ASCClient, appID: String, experimentID: String,
+        identity: APICredentialIdentity, projectID: String?, at now: Date) async throws -> PPOStopSelection {
+        let experiment = try await client.experimentV2(id: experimentID)
+        guard experiment.type == "appStoreVersionExperiments", experiment.id == experimentID,
+              experiment.relationships?["app"]?["data"]?["type"] == "apps", experiment.relationshipID("app") == appID,
+              experiment.attribute("state") == startable, running(experiment),
+              let date = experiment.attribute("startDate"),
+              let start = GrantWindow.timestamp(date), start <= now else {
+            throw OpsError(code: .interactionRequired, message: "Only an approved running experiment on this app with a proven start date and no end date can be stopped.")
+        }
+        return .init(startDate: date, identity: identity, projectID: projectID)
+    }
+
     /// Every local product-pages run that sealed or recorded a submission ID.
     /// Without it no review draft can be adopted.
     public typealias DraftLedger = @Sendable (String) throws -> [ReviewDraftReference]
@@ -39,19 +48,11 @@ public struct ProductPageExecution: Sendable {
         sleep: @escaping @Sendable () async -> Void = { try? await Task.sleep(nanoseconds: 3_000_000_000) },
         identity: APICredentialIdentity? = nil, projectPolicySHA256: String? = nil, binaryTransport: any BuildUploadBinaryTransporting = URLSessionBuildUploadBinaryTransport(),
         draftLedger: DraftLedger? = nil) {
-        self.init(client: client, now: now, sleep: sleep, allowUnverifiedStop: false, identity: identity, projectPolicySHA256: projectPolicySHA256,
-            binaryTransport: binaryTransport, draftLedger: draftLedger)
-    }
-    /// Tests only (`@testable`); no public caller can open stop.
-    init(client: ASCClient, now: @escaping @Sendable () -> Date, sleep: @escaping @Sendable () async -> Void,
-        allowUnverifiedStop: Bool, identity: APICredentialIdentity? = nil, projectPolicySHA256: String? = nil,
-        binaryTransport: any BuildUploadBinaryTransporting = URLSessionBuildUploadBinaryTransport(), draftLedger: DraftLedger? = nil) {
         self.draftLedger = draftLedger
         self.productReviewPolicySHA256 = projectPolicySHA256
         self.productReviewIdentity = identity; self.productReviewBinaryTransport = binaryTransport
-        self.client = client; self.now = now; self.sleep = sleep; self.allowUnverifiedStop = allowUnverifiedStop
+        self.client = client; self.now = now; self.sleep = sleep
     }
-    public static let stopDisabledMessage = "stop_product_page_experiment is disabled until its remote semantics are verified on real ASC; nothing was written."
 
     /// Fully resolved inputs for the first write, sealed before intent.
     private struct Prepared {
@@ -67,16 +68,12 @@ public struct ProductPageExecution: Sendable {
         authorization: ProductPageAuthorization?, observeOnly: Bool) async throws -> ProductPageJournal {
         let journal = try store.load(plan: plan)
         for op in plan.draft.operations {
-            if let expected = op.productReview?.snapshot.identity ?? op.reviewScreenshot?.identity ?? op.icon?.identity ?? op.distribution?.before.identity, expected != productReviewIdentity {
+            let native = op.stop?.identity ?? op.icon?.identity ?? op.distribution?.before.identity
+            if let expected = op.productReview?.snapshot.identity ?? op.reviewScreenshot?.identity ?? native, expected != productReviewIdentity {
                 throw blocked("Native action signer identity does not match the sealed plan.")
             }
         }
         guard !journal.cancelled, !journal.finished else { return journal }
-        // A plan from any source that holds a disabled action is refused as a
-        // whole, before its first effect, so it can never half-run.
-        if !allowUnverifiedStop, plan.draft.operations.contains(where: { ProductPagePlan.disabledActions.contains($0.action) }) {
-            throw blocked(Self.stopDisabledMessage)
-        }
         let run = Run(execution: self, plan: plan, store: store, authorization: authorization)
         return try await EffectRunner(lane: run).run(from: journal, observeOnly: observeOnly)
     }
@@ -152,12 +149,22 @@ public struct ProductPageExecution: Sendable {
                 attempt.evidence["submission_id"] = .string(submission.id)
                 try progress(submission.id, stage: "submission_created")
             case .addItem:
-                let target = review.snapshot.targets.first { $0.key == review.targetKey }!
-                try attempt.gate()
-                let item = try await attempt.send { try await client.createProductReviewItem(submissionID: prepared.parentID!, target: target) }
-                try execution.expect(item, type: "reviewSubmissionItems")
-                attempt.evidence["item_id"] = .string(item.id); attempt.evidence["target_key"] = .string(target.key)
-                try progress(item.id, stage: "item_created")
+                guard let key = review.targetKey, let submission = prepared.parentID else { throw execution.malformed("Missing review item binding.") }
+                let itemID: String
+                if let app = review.snapshot.appVersion, key == app.key {
+                    try attempt.gate()
+                    let item = try await attempt.send { try await client.createReviewSubmissionItem(submissionID: submission, appStoreVersionID: app.versionID) }
+                    guard AssetLibraryPlan.validID(item.id) else { throw execution.malformed("The app review item has no valid ID.") }
+                    itemID = item.id
+                } else {
+                    guard let target = review.snapshot.targets.first(where: { $0.key == key }) else { throw execution.malformed("Unknown product review item.") }
+                    try attempt.gate()
+                    let item = try await attempt.send { try await client.createProductReviewItem(submissionID: submission, target: target) }
+                    try execution.expect(item, type: "reviewSubmissionItems")
+                    itemID = item.id
+                }
+                attempt.evidence["item_id"] = .string(itemID); attempt.evidence["target_key"] = .string(key)
+                try progress(itemID, stage: "item_created")
             case .submit:
                 try attempt.gate(); try progress(prepared.parentID!, stage: "known_submission")
                 let response = try await attempt.send { try await client.submitReviewSubmission(id: prepared.parentID!) }
@@ -565,17 +572,15 @@ public struct ProductPageExecution: Sendable {
             prepared.parentID = experimentID
             prepared.intentEvidence["state_before"] = .string(state)
         case .stopExperiment:
-            guard allowUnverifiedStop else { throw blocked(Self.stopDisabledMessage) }
-            let experimentID = try resolve(op.experiment!, .experiment, plan: plan, journal: journal)
-            let resource = try await experiment(experimentID, app: app, states: nil)
-            let state = resource.attribute("state") ?? ""
-            // Stopping is irreversible for customers: only a test that is
-            // provably running (started, not ended, not in a terminal state).
-            guard Self.running(resource) else {
-                throw blocked("Only a running experiment (startDate set, no endDate, not stopped/completed/rejected) can be stopped (observed state \(state.isEmpty ? "none" : state)).")
+            guard let experimentID = op.experiment?.id, let stop = op.stop,
+                  try await Self.stopSelection(client: client, appID: app, experimentID: experimentID,
+                      identity: stop.identity, projectID: stop.projectID, at: now()) == stop else {
+                throw blocked("The experiment start date changed. Prepare and confirm a new stop.")
             }
             prepared.parentID = experimentID
-            prepared.intentEvidence["state_before"] = .string(state)
+            prepared.intentEvidence["state_before"] = .string(Self.startable)
+            prepared.intentEvidence["start_date"] = .string(stop.startDate)
+            prepared.intentEvidence["signer_identity"] = stop.identity.json
         }
         return prepared
     }
@@ -679,17 +684,22 @@ public struct ProductPageExecution: Sendable {
             result["treatment_localization_id"] = .string(id)
         case .startExperiment, .stopExperiment:
             let experiment = try await client.experimentV2(id: id)
-            guard experiment.id == id, experiment.relationshipID("app") == app else { return nil }
+            guard experiment.type == "appStoreVersionExperiments", experiment.id == id,
+                  experiment.relationshipID("app") == app else { return nil }
             let state = experiment.attribute("state") ?? ""
             let startDate = Self.present(experiment.attributes?["startDate"])
-            let endDate = Self.present(experiment.attributes?["endDate"])
             if op.action == .startExperiment {
                 // Only an exact start date on a still-running test proves the
                 // start; a bare state change could be review or rejection.
                 guard startDate, Self.running(experiment) else { return nil }
                 result["start_date"] = experiment.attributes?["startDate"]
             } else {
-                guard ["STOPPED", "COMPLETED"].contains(state) || endDate else { return nil }
+                let end = experiment.attributes?["endDate"]
+                guard let stop = op.stop, id == op.experiment?.id,
+                      experiment.relationships?["app"]?["data"]?["type"] == "apps",
+                      experiment.attribute("startDate") == stop.startDate,
+                      stop.ended(state: state, endDate: end, at: now()) else { return nil }
+                result["end_date"] = end
             }
             result["experiment_state"] = .string(state)
         case .submitRetentionMessage:

@@ -45,6 +45,10 @@ public struct PhasedReleaseBaseline: Codable, Equatable, Sendable {
     }
 }
 public struct PhasedReleasePolicyContext: Codable, Equatable, Sendable {
+    package static let configurableStates: Set<String> = [
+        "PREPARE_FOR_SUBMISSION", "WAITING_FOR_REVIEW", "IN_REVIEW", "WAITING_FOR_EXPORT_COMPLIANCE",
+        "PENDING_DEVELOPER_RELEASE", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED",
+    ]
     public let schemaVersion: String
     public let projectID: String
     public let policySHA256: String
@@ -95,16 +99,16 @@ public struct PhasedReleasePolicyContext: Codable, Equatable, Sendable {
         }
         switch action {
         case .configureInactive:
-            guard versionState == "PREPARE_FOR_SUBMISSION", baseline.phaseID == nil else { throw invalid() }
+            guard Self.configurableStates.contains(versionState), baseline.phaseID == nil else { throw invalid() }
         case .cancelUnstarted:
-            guard versionState == "PREPARE_FOR_SUBMISSION", baseline.phaseID != nil,
+            guard Self.configurableStates.contains(versionState), baseline.phaseID != nil,
                   baseline.state == "INACTIVE", baseline.startDate == nil else { throw invalid() }
         case .pause:
             guard versionState == "READY_FOR_DISTRIBUTION", baseline.state == "ACTIVE" else { throw invalid() }
         case .resume:
             guard versionState == "READY_FOR_DISTRIBUTION", baseline.state == "PAUSED" else { throw invalid() }
         case .complete:
-            guard versionState == "READY_FOR_DISTRIBUTION", ["ACTIVE", "PAUSED"].contains(baseline.state ?? "") else { throw invalid() }
+            guard versionState == "READY_FOR_DISTRIBUTION", ["INACTIVE", "ACTIVE", "PAUSED"].contains(baseline.state ?? "") else { throw invalid() }
         }
     }
     public static func validResourceID(_ value: String) -> Bool {

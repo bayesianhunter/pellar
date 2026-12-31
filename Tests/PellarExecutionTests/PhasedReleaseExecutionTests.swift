@@ -34,7 +34,8 @@ actor PhasedWire: ASCTransporting {
         requests.append(request)
         guard request.method == "GET" else { throw OpsError(code: .usageError, message: "Synthetic phased reader attempted a mutation.") }
         let initial = action == .configureInactive || action == .cancelUnstarted
-        let versionState = initial ? "PREPARE_FOR_SUBMISSION" : "READY_FOR_DISTRIBUTION"
+        let versionState = scenario.hasPrefix("version=") ? String(scenario.dropFirst("version=".count))
+            : initial ? "PREPARE_FOR_SUBMISSION" : "READY_FOR_DISTRIBUTION"
         func version(_ id: String, state: String, scoped: Bool = false) -> JSONValue {
             var attrs: [String: JSONValue] = ["platform": "IOS", "versionString": "2.0", "appVersionState": .string(state)]
             if scenario == "legacy_alias" && !initial { attrs["appStoreState"] = "READY_FOR_SALE" }
@@ -74,6 +75,7 @@ actor PhasedWire: ASCTransporting {
         case "/v1/appStoreVersions/version-1/appStoreVersionPhasedRelease":
             if scenario == "phase500" { return .init(statusCode: 500) }
             if scenario == "resource_null" { return .init(statusCode: 200, body: Data(#"{"data":null}"#.utf8)) }
+            if scenario == "confirmed_missing" { return .init(statusCode: 404, body: Data(#"{"errors":[{"code":"NOT_FOUND","status":"404"}]}"#.utf8)) }
             if (action == .configureInactive && scenario != "already" && !scenario.hasPrefix("inactive_")) || scenario == "phase404" { return .init(statusCode: 404) }
             let state: String = switch action { case .configureInactive, .cancelUnstarted: "INACTIVE"; case .resume: "PAUSED"; default: "ACTIVE" }
             var attrs: [String: JSONValue] = ["phasedReleaseState": .string(state), "currentDayNumber": state == "INACTIVE" ? 0 : 2,
@@ -84,11 +86,13 @@ actor PhasedWire: ASCTransporting {
             if scenario == "phase_null" { attrs["phasedReleaseState"] = .null }
             if scenario == "already" { attrs["phasedReleaseState"] = action.desiredState.map(JSONValue.string) ?? .null }
             if scenario == "inactive" { attrs["phasedReleaseState"] = "INACTIVE"; attrs.removeValue(forKey: "startDate") }
+            if scenario == "public_unstarted" { attrs = ["phasedReleaseState": "INACTIVE", "totalPauseDuration": 0, "currentDayNumber": 0] }
             if scenario == "inactive_day" { attrs["currentDayNumber"] = 2 }
             if scenario == "inactive_pause" { attrs["totalPauseDuration"] = 7 }
             if scenario == "inactive_nil" { attrs.removeValue(forKey: "currentDayNumber"); attrs.removeValue(forKey: "totalPauseDuration") }
             if scenario == "complete_paused" { attrs["phasedReleaseState"] = "PAUSED" }
-            document = ["data": ["type": "appStoreVersionPhasedReleases", "id": scenario == "phase_id" ? "phase/unsafe" : "phase-1", "attributes": .object(attrs)]]
+            if scenario == "other_pause" { attrs["phasedReleaseState"] = "PAUSED" }
+            document = ["data": ["type": "appStoreVersionPhasedReleases", "id": scenario == "phase_id" ? "phase/unsafe" : scenario == "other_pause" ? "phase-2" : "phase-1", "attributes": .object(attrs)]]
         default:
             throw OpsError(code: .usageError, message: "Unexpected synthetic read route.")
         }
@@ -141,6 +145,49 @@ struct PhasedReleaseExecutionTests {
         }
         #expect(await wire.requests.allSatisfy { $0.method == "GET" })
         #expect(await pauseWire.requests.allSatisfy { $0.method == "GET" })
+    }
+
+    @Test("phasing can be configured and removed throughout Apple's supported pre-release update states",
+        arguments: ["PREPARE_FOR_SUBMISSION", "WAITING_FOR_REVIEW", "IN_REVIEW", "WAITING_FOR_EXPORT_COMPLIANCE",
+                    "PENDING_DEVELOPER_RELEASE", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED"])
+    func configurationStages(_ state: String) async throws {
+        for action in [PhasedReleaseAction.configureInactive, .cancelUnstarted] {
+            let wire = PhasedWire(action, scenario: "version=" + state), executor = execution(wire, PhasedPolicy())
+            let context = try await executor.prepare(projectID: "synthetic", versionID: "version-1", action: action)
+            #expect(context.versionState == state)
+            try await executor.validate(plan: plan(context))
+            await wire.change("version=" + (state == "REJECTED" ? "IN_REVIEW" : "REJECTED"))
+            await #expect(throws: OpsError.self) { try await executor.validate(plan: plan(context)) }
+            #expect(await wire.requests.allSatisfy { $0.method == "GET" })
+        }
+    }
+
+    @Test("only an already public binary may immediately complete an inactive rollout")
+    func completePublicUpdate() async throws {
+        let wire = PhasedWire(.complete, scenario: "public_unstarted"), executor = execution(wire, PhasedPolicy())
+        let context = try await executor.prepare(projectID: "synthetic", versionID: "version-1", action: .complete)
+        #expect(context.baseline.state == "INACTIVE")
+        try await executor.validate(plan: plan(context))
+        await wire.change("already")
+        #expect(try await PhasedReleaseExecution.matches(context, transport: wire))
+        #expect(await wire.requests.allSatisfy { $0.method == "GET" })
+    }
+
+    @Test("phased readback binds version, app and prior phase ID and needs explicit absence to verify deletion")
+    func readbackProof() async throws {
+        let pause = PhasedWire(), cancel = PhasedWire(.cancelUnstarted)
+        let a = try await execution(pause, PhasedPolicy()).prepare(projectID: "synthetic", versionID: "version-1", action: .pause)
+        let b = try await execution(cancel, PhasedPolicy()).prepare(projectID: "synthetic", versionID: "version-1", action: .cancelUnstarted)
+        for scenario in ["valid", "other_pause", "phase404", "resource_null", "wrong_app"] {
+            await pause.change(scenario)
+            let matched = try await PhasedReleaseExecution.matches(a, transport: pause)
+            #expect(!matched)
+        }
+        for scenario in ["phase404", "wrong_app", "valid", "confirmed_missing", "resource_null"] {
+            await cancel.change(scenario)
+            let matched = try await PhasedReleaseExecution.matches(b, transport: cancel)
+            #expect(matched == ["resource_null", "confirmed_missing"].contains(scenario))
+        }
     }
 
     @Test("wrong observations and unproven builds cannot prepare", arguments: ["app_id", "bundle", "version_id", "wrong_app", "missing_included_app", "scoped_id", "scoped_platform", "scoped_version", "scoped_build", "duplicate", "build_id", "invalid", "expired", "expired_missing", "internal_only", "no_prior", "prior_unreleased", "phase404", "phase500", "phase_unknown", "phase_null", "phase_id", "state_conflict", "version_unknown", "inactive"])

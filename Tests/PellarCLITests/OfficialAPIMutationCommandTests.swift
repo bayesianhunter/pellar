@@ -48,6 +48,55 @@ struct OfficialAPIMutationCommandTests {
         #expect(await wire.calls == 0)
         return (planPath, journalPath)
     }
+    @Test("A clean build receipt directs the caller to manual verification without repeating an unprovable GET")
+    func cleanBuildReadback() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let planURL = root.appendingPathComponent("plan"), journalURL = root.appendingPathComponent("journal")
+        let wire = MutationCLIWire(), catalog = try OfficialAPICatalog.bundled(), builder = try catalog.requestBuilder()
+        let input = APIOperationInput(operationID: "ciBuildRuns_createInstance", body: ["data": [
+            "type": "ciBuildRuns", "attributes": ["clean": true],
+            "relationships": ["workflow": ["data": ["type": "ciWorkflows", "id": "workflow"]]]]])
+        let target = try #require(try APIMutationReadback.resolve(input, catalog: catalog))
+        let now = Date(), formatter = ISO8601DateFormatter()
+        let plan = try APIMutationPlan.create(input: input, account: .team(issuerID: "synthetic-issuer", keyID: "SYNTHKEY01"),
+            at: now, builder: builder, readback: target)
+        try SecureLocalFile.publishPrivate(CanonicalJSON.data(for: plan), at: planURL.path, replacingExisting: false)
+        let store = APIMutationJournalStore(url: journalURL, builder: builder)
+        let initial = try store.start(plan: plan, at: now)
+        let grant = APIMutationAuthorization(planHash: plan.planHash, runID: initial.runID, authorizationID: "test",
+            confirmationText: "Request one synthetic clean build", authorizedAt: formatter.string(from: now.addingTimeInterval(-3)),
+            expiresAt: formatter.string(from: now.addingTimeInterval(600)))
+        let intent = try store.claim(plan: plan, authorization: grant, at: now)
+        let receipt = try store.succeed(plan: plan, expectedHead: intent.head, at: now, httpStatus: 201,
+            responseSHA256: String(repeating: "a", count: 64), responseBytes: 100, createdResourceID: "run")
+        for verb in ["status", "observe"] {
+            let result = try await run(["api", "run", verb, "--plan", planURL.path, "--journal", journalURL.path], wire: wire)
+            #expect(result.ok && result.data?[ads: "status"] == "http_succeeded")
+            #expect(result.data?[ads: "nextAction"][ads: "kind"] == "blocked")
+            #expect(EnvelopeEncoding.encode(result).contains("Xcode Cloud"))
+        }
+        #expect(await wire.calls == 0)
+        #expect(try store.load(plan: plan).head == receipt.head)
+    }
+    @Test("creation receipts report optional nulls and still refuse wrong values", arguments: [
+        ("inAppPurchasesV2_createInstance", "inAppPurchases", "contentHosting"),
+        ("subscriptions_createInstance", "subscriptions", "reviewNote"),
+        ("subscriptionPrices_createInstance", "subscriptionPrices", "startDate"),
+    ])
+    func creationReceipt(operation: String, type: String, field: String) throws {
+        let builder = try OfficialAPICatalog.bundled().requestBuilder()
+        for id: JSONValue in ["example", .null] {
+            let body: JSONValue = ["data": ["type": .string(type), "id": id, "attributes": .object([field: .null])],
+                                   "links": ["self": "https://example.invalid"]]
+            let result = try builder.responseValidation(body: CanonicalJSON.data(for: body), operationID: operation,
+                statusCode: 201, contentType: "application/json")
+            #expect(result.passed == (id != .null))
+            #expect(result.nullFields == (id == .null ? [] : ["/data/attributes/" + field]))
+        }
+    }
+
     @Test("external exact grant executes non-interactively once and persists only a private response")
     func externalGrant() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -60,9 +109,17 @@ struct OfficialAPIMutationCommandTests {
         try APIMutationFiles.writeAuthorization(grant, plan: plan, runID: journal.runID, at: now, to: grantURL)
         let output = directory.appendingPathComponent("response.json").path
         let arguments = ["api", "run", "apply", "--plan", planPath, "--journal", journalPath, "--authorization", grantURL.path, "--output", output]
+        await wire.observe(#"{"data":{"id":"hook-1","type":"webhooks","attributes":{"name":"Exact synthetic webhook"}}}"#)
         let first = try await run(arguments, wire: wire), second = try await run(arguments, wire: wire)
         let callCount = await wire.calls
-        #expect(first.ok && !second.ok && callCount == 1)
+        #expect(first.ok && !second.ok && callCount == 2)
+        #expect(await wire.callsByMethod == ["GET": 1, "PATCH": 1])
+        let status = ["api", "run", "status", "--plan", planPath, "--journal", journalPath, "--response"]
+        let checked = try await run(status + [output], wire: wire)
+        #expect(checked.data?[ads: "businessReadbackVerified"] == true)
+        #expect(checked.data?[ads: "responseVerified"] == true)
+        #expect(try await !run(status + [planPath], wire: wire).ok)
+        #expect(await wire.calls == 2)
         #expect(!EnvelopeEncoding.encode(first).contains("private-synthetic-response"))
         let mode = try #require(try FileManager.default.attributesOfItem(atPath: output)[.posixPermissions] as? NSNumber)
         #expect(mode.intValue & 0o777 == 0o600)
@@ -94,6 +151,52 @@ struct OfficialAPIMutationCommandTests {
         #expect(await wire.calls == 0)
     }
 
+    @Test("An unknown write with an older guidance string retains its seal and uses current recovery instructions",
+          arguments: [false, true])
+    func historicalReadback(hasParent: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let planURL = root.appendingPathComponent("plan"), journalURL = root.appendingPathComponent("journal")
+        let wire = MutationCLIWire(), catalog = try OfficialAPICatalog.bundled(), builder = try catalog.requestBuilder()
+        let input = APIOperationInput(operationID: "subscriptionPrices_deleteInstance", path: ["id": "price"])
+        let target = try #require(try APIMutationReadback.resolve(input, catalog: catalog, parentID: hasParent ? "sub" : nil))
+        let now = Date(), formatter = ISO8601DateFormatter()
+        let current = try APIMutationPlan.create(input: input, account: .team(issuerID: "synthetic-issuer", keyID: "SYNTHKEY01"),
+            at: now, builder: builder, readback: target)
+        var draft = try CanonicalJSON.object(from: current.draft), fields = try CanonicalJSON.object(from: target)
+        fields["guidance"] = "Stale synthetic advice"
+        draft["readback"] = .object(fields)
+        let hash = try CanonicalJSON.sha256(of: draft)
+        let artifact: JSONValue = ["draft": .object(draft), "planHash": .string(hash)]
+        let bytes = try CanonicalJSON.data(for: artifact)
+        try SecureLocalFile.publishPrivate(bytes, at: planURL.path, replacingExisting: false)
+        let plan = try APIMutationFiles.readPlan(at: planURL, builder: builder)
+        #expect(try CanonicalJSON.data(for: plan) == bytes)
+        let store = APIMutationJournalStore(url: journalURL, builder: builder)
+        let initial = try store.start(plan: plan, at: now)
+        let grant = APIMutationAuthorization(planHash: hash, runID: initial.runID, authorizationID: "test",
+            confirmationText: "Confirm the synthetic operation", authorizedAt: formatter.string(from: now.addingTimeInterval(-3)),
+            expiresAt: formatter.string(from: now.addingTimeInterval(600)))
+        let intent = try store.claim(plan: plan, authorization: grant, at: now)
+        let args = ["--plan", planURL.path, "--journal", journalURL.path]
+        let status = try await run(["api", "run", "status"] + args, wire: wire)
+        #expect(status.ok && status.data?[ads: "status"] == "unknown")
+        #expect(await wire.calls == 0)
+        if hasParent {
+            await wire.observe(#"{"data":[{"type":"subscriptionPrices","id":"price"}],"meta":{"paging":{"total":1}}}"#)
+            let observed = try await run(["api", "run", "observe"] + args, wire: wire)
+            #expect(observed.ok && observed.data?[ads: "status"] == "unknown")
+            #expect(EnvelopeEncoding.encode(observed).contains(target.guidance))
+            #expect(!EnvelopeEncoding.encode(observed).contains("Stale synthetic advice"))
+            #expect(await wire.callsByMethod == ["GET": 1])
+        } else {
+            #expect(EnvelopeEncoding.encode(status).contains(target.guidance))
+            #expect(!EnvelopeEncoding.encode(status).contains("Stale synthetic advice"))
+        }
+        #expect(try store.load(plan: plan).head == intent.head)
+        #expect(try Data(contentsOf: planURL) == bytes)
+    }
     @Test("only a concrete denial removes this write from discovery, scoped to the app and signer")
     func scopedWriteDenial() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -208,7 +311,8 @@ struct OfficialAPIMutationCommandTests {
             #expect(preview.contains("Exact synthetic webhook") && preview.contains("synthetic-issuer")); return phrase
         }) { try await run(arguments, wire: wire, nonInteractive: false) }
         let acceptedCalls = await wire.calls
-        #expect(accepted.ok && acceptedCalls == 1)
+        #expect(accepted.ok && acceptedCalls == 2)
+        #expect(await wire.callsByMethod == ["PATCH": 1, "GET": 1])
         let consentFiles = try FileManager.default.contentsOfDirectory(atPath: consentDirectory.path).filter { $0.hasSuffix(".authorization.json") }
         #expect(consentFiles.count == 1)
         let consentFile = consentDirectory.appendingPathComponent(try #require(consentFiles.first))

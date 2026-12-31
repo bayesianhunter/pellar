@@ -38,6 +38,30 @@ struct APIMutationJournalTests {
         fixture.storage.mutate(at: fixture.url) { _ in data }
     }
 
+    @Test("registration readback requires the original resource ID from a typed creation receipt")
+    func creationReceipt() throws {
+        let f = try Fixture()
+        let input = APIOperationInput(operationID: "devices_createInstance", body: ["data": [
+            "type": "devices", "attributes": ["name": "Test", "platform": "IOS", "udid": "synthetic-device"]]])
+        let plan = try APIMutationPlan.create(input: input, account: f.plan.draft.account, at: Self.now, builder: f.builder)
+        let start = try f.store.start(plan: plan, at: Self.now)
+        let intent = try f.store.claim(plan: plan, authorization: grant(plan, runID: start.runID), at: Self.now)
+        for (status, id) in [(200, "issued"), (201, "../other"), (201, "eyJabc.def.ghi")] {
+            #expect(throws: OpsError.self) {
+                try f.store.succeed(plan: plan, expectedHead: intent.head, at: Self.now, httpStatus: status,
+                    responseSHA256: Self.digest, responseBytes: 128, createdResourceID: id)
+            }
+            #expect(try f.store.load(plan: plan).head == intent.head)
+        }
+        let receipt = try f.store.succeed(plan: plan, expectedHead: intent.head, at: Self.now, httpStatus: 201,
+            responseSHA256: Self.digest, responseBytes: 128, createdResourceID: "issued")
+        for id in ["other", "issued"] {
+            let observed = try f.store.recordObservation(plan: plan, journal: receipt,
+                facts: ["state": "matched", "resourceID": .string(id)], at: Self.now)
+            #expect(observed.businessReadbackVerified == (id == "issued"))
+        }
+    }
+
     @Test("start is non-overwriting, claim is permanent and 2xx means HTTP success only")
     func lifecycle() throws {
         let f = try Fixture(), start = try f.store.start(plan: f.plan, at: Self.now)

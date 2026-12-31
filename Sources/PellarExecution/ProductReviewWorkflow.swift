@@ -49,7 +49,14 @@ public enum ProductReviewWorkflow {
     }
     public static func prepare(client: ASCClient, appID: String, platform: String, identity: APICredentialIdentity,
                                selections: [(ProductReviewKind, String, String)], at: Date, projectID: String? = nil, projectPolicySHA256: String? = nil,
-                               recovery: (ProductPagePlan, ProductPageJournal)? = nil) async throws -> ProductPagePlan {
+                               recovery: (ProductPagePlan, ProductPageJournal)? = nil,
+                               appVersion requestedAppVersion: ProductReviewAppVersion? = nil) async throws -> ProductPagePlan {
+        let originalSnapshot = recovery?.0.draft.operations.first?.productReview?.snapshot
+        let appVersion = requestedAppVersion ?? originalSnapshot?.appVersion
+        guard !selections.isEmpty, selections.count + (appVersion == nil ? 0 : 1) <= 200,
+              Set(selections.map { $0.0.rawValue + ":" + $0.2 }).count == selections.count else {
+            throw blocked("Select distinct product versions and at most 200 items including any app version.")
+        }
         if let (original, journal) = recovery {
             try original.validate()
             let unresolvedSubmit = original.effects.contains { effect in
@@ -73,16 +80,28 @@ public enum ProductReviewWorkflow {
         if let (original, journal) = recovery {
             guard let sealed = original.draft.operations.first?.productReview?.snapshot,
                   sealed.appID == appID, sealed.platform == platform, sealed.identity == identity, sealed.targets == targets,
+                  sealed.appVersion == appVersion, sealed.projectID == projectID, sealed.projectPolicySHA256 == projectPolicySHA256,
                   let known = submissionID(plan: original, journal: journal) else { throw blocked("Known-draft recovery needs the exact original targets, identity and recorded submission ID.") }
             originalRun = journal.runID; submission = known
-            itemIDs = try await draftItems(client: client, submissionID: known, appID: appID, platform: platform, targets: targets, requiredIDs: nil)
+            var recorded = completedItems(plan: original, journal: journal)
+            if let pending = journal.pending(plan: original), let key = original.operation(pending.operationID)?.productReview?.targetKey {
+                let evidence = journal.evidence(pending.id)
+                if let item = evidence["item_id"] {
+                    guard case .string(let id) = item, evidence["target_key"] == .string(key), evidence["submission_id"] == .string(known)
+                    else { throw blocked("The recorded review item does not belong to this draft and target.") }
+                    recorded[key] = id
+                }
+            }
+            itemIDs = try await draftItems(client: client, submissionID: known, appID: appID, platform: platform, targets: targets, requiredIDs: nil, appVersion: appVersion)
+            guard recorded.allSatisfy({ itemIDs[$0.key] == $0.value }) else { throw blocked("An original draft item was replaced. Reconcile the original run.") }
         }
-        let facts = try await capture(client: client, appID: appID, platform: platform, targets: targets,
-            allowed: Dictionary(uniqueKeysWithValues: targets.map { ($0.key, Set([recovery == nil ? "PREPARE_FOR_SUBMISSION" : "READY_FOR_REVIEW"])) }))
+        let facts = try await capture(client: client, appID: appID, platform: platform, targets: targets, appVersion: appVersion, added: Set(itemIDs.keys),
+                                      sealed: originalSnapshot?.facts["appStoreVersion"])
+        if let originalSnapshot, originalSnapshot.facts != facts { throw blocked("The original submission contents changed. Reconcile the original run.") }
         let app = try await client.getApp(id: appID)
         guard let bundle = app.attributes?.bundleId else { throw blocked("Exact app bundle identity is absent.") }
         let snapshot = ProductReviewSnapshot(appID: appID, bundleID: bundle, platform: platform, identity: identity, projectID: projectID, projectPolicySHA256: projectPolicySHA256, targets: targets,
-            facts: facts, recoverySubmissionID: submission, recoveryItems: itemIDs, originalRunID: originalRun)
+            facts: facts, recoverySubmissionID: submission, recoveryItems: itemIDs, originalRunID: originalRun, appVersion: appVersion)
         try snapshot.validate()
         if submission == nil { try await noOpenSubmission(client: client, appID: appID, platform: platform) }
         return try ProductPagePlan.create(.init(createdAt: ISO8601DateFormatter().string(from: at), appID: appID, operations: ProductReviewOperation.operations(snapshot)))
@@ -93,11 +112,11 @@ public enum ProductReviewWorkflow {
         guard identity == snapshot.identity else { throw blocked("Selected signing identity differs from the sealed product-review identity.") }
         guard snapshot.projectPolicySHA256 == projectPolicySHA256 else { throw blocked("Project policy changed or was not supplied for the sealed review.") }
         let before = completedItems(plan: plan, journal: journal)
-        let allowed = Dictionary(uniqueKeysWithValues: snapshot.targets.map { target in
-            (target.key, Set([before[target.key] != nil ? "READY_FOR_REVIEW" : "PREPARE_FOR_SUBMISSION"]))
-        })
-        let facts = try await capture(client: client, appID: snapshot.appID, platform: snapshot.platform, targets: snapshot.targets, allowed: allowed)
-        guard facts == snapshot.facts else { throw blocked("Product review contents, ownership, price or approval witnesses drifted; prepare a new plan.") }
+        // Adding an item submits nothing, so the whole storefront is read again only before creation and submission.
+        let facts = try await capture(client: client, appID: snapshot.appID, platform: snapshot.platform, targets: snapshot.targets,
+                                      appVersion: snapshot.appVersion, added: Set(before.keys),
+                                      sealed: snapshot.facts["appStoreVersion"], readsListing: operation.phase != .addItem)
+        guard facts == snapshot.facts else { throw blocked("Review contents, ownership, price, release policy or approval evidence changed. Prepare a new plan.") }
         if operation.phase == .createSubmission {
             try await noOpenSubmission(client: client, appID: snapshot.appID, platform: snapshot.platform)
             return nil
@@ -105,8 +124,8 @@ public enum ProductReviewWorkflow {
         guard let id = submissionID(plan: plan, journal: journal) else { throw blocked("The original plan has no completed exact submission reference.") }
         let selectedTargets = snapshot.targets.filter { before[$0.key] != nil }
         _ = try await draftItems(client: client, submissionID: id, appID: snapshot.appID, platform: snapshot.platform,
-                                targets: selectedTargets, requiredIDs: before)
-        if operation.phase == .submit, before.count != snapshot.targets.count { throw blocked("Every exact planned version must be recorded before submission.") }
+                                targets: selectedTargets, requiredIDs: before, appVersion: snapshot.appVersion.flatMap { before[$0.key] != nil ? $0 : nil })
+        if operation.phase == .submit, Set(before.keys) != Set(snapshot.itemKeys) { throw blocked("Every exact planned version must be recorded before submission.") }
         return id
     }
     public static func submissionID(plan: ProductPagePlan, journal: ProductPageJournal) -> String? {
@@ -134,14 +153,27 @@ public enum ProductReviewWorkflow {
             let remote = try await client.getReviewSubmission(id: submission, includeApp: true)
             guard remote.id == submission, remote.relationshipID("app") == snapshot.appID,
                   remote.attribute("platform") == snapshot.platform, submittedStates.contains(remote.attribute("state") ?? "") else { return nil }
-            _ = try await exactItems(client: client, submissionID: submission, targets: snapshot.targets, requiredIDs: completedItems(plan: plan, journal: journal))
+            _ = try await exactItems(client: client, submissionID: submission, targets: snapshot.targets, requiredIDs: completedItems(plan: plan, journal: journal), appVersion: snapshot.appVersion)
+            if let appVersion = snapshot.appVersion {
+                let version = try await client.productReviewAppVersion(id: appVersion.versionID)
+                try verifyAppVersion(version, appID: snapshot.appID, platform: snapshot.platform, target: appVersion)
+                guard case .object(let sealed)? = snapshot.facts["appStoreVersion"],
+                      version.attributes?["versionString"] == sealed["versionString"],
+                      version.attributes?["releaseType"] == sealed["releaseType"],
+                      (version.attributes?["earliestReleaseDate"] ?? .null) == sealed["earliestReleaseDate"],
+                      try await submittedRolloutMatches(client: client, version: version, complete: remote.attribute("state") == "COMPLETE",
+                                                        sealed: sealed["phasedRelease"]),
+                      try await jointListing(client: client, versionID: appVersion.versionID, sealed: .object(sealed))["listingSHA256"] == sealed["listingSHA256"] else {
+                    throw blocked("The submitted app version, release policy or storefront differs from the approved joint review.")
+                }
+            }
             result["submission_state"] = remote.attributes?["state"]
         } else {
             var ids = completedItems(plan: plan, journal: journal)
             if let key = operation.targetKey { ids[key] = id }
             let expected = snapshot.targets.filter { ids[$0.key] != nil }
             _ = try await draftItems(client: client, submissionID: submission, appID: snapshot.appID, platform: snapshot.platform,
-                                    targets: expected, requiredIDs: ids)
+                                    targets: expected, requiredIDs: ids, appVersion: snapshot.appVersion.flatMap { ids[$0.key] != nil ? $0 : nil })
             result["submission_state"] = "READY_FOR_REVIEW"
         }
         result["observation"] = "matched"
@@ -149,28 +181,41 @@ public enum ProductReviewWorkflow {
         return result
     }
     public static func draftItems(client: ASCClient, submissionID: String, appID: String, platform: String,
-                                  targets: [ProductReviewTarget], requiredIDs: [String: String]?) async throws -> [String: String] {
+                                  targets: [ProductReviewTarget], requiredIDs: [String: String]?, appVersion: ProductReviewAppVersion? = nil) async throws -> [String: String] {
         let draft = try await client.getReviewSubmission(id: submissionID, includeApp: true)
-        guard draft.id == submissionID, draft.relationshipID("app") == appID, draft.attribute("platform") == platform,
-              draft.attribute("state") == "READY_FOR_REVIEW" else { throw blocked("Known review draft ownership, platform or editable state is unproven.") }
-        return try await exactItems(client: client, submissionID: submissionID, targets: targets, requiredIDs: requiredIDs)
+        guard draft.type == "reviewSubmissions", draft.id == submissionID, link(draft, "app", type: "apps", id: appID),
+              draft.attribute("platform") == platform, draft.attribute("state") == "READY_FOR_REVIEW",
+              (draft.attributes?["submittedDate"] ?? .null) == .null else {
+            throw blocked("The selected app and platform must own a never-submitted READY_FOR_REVIEW draft.")
+        }
+        return try await exactItems(client: client, submissionID: submissionID, targets: targets, requiredIDs: requiredIDs, appVersion: appVersion, draft: true)
     }
-    public static func exactItems(client: ASCClient, submissionID: String, targets: [ProductReviewTarget], requiredIDs: [String: String]?) async throws -> [String: String] {
+    public static func exactItems(client: ASCClient, submissionID: String, targets: [ProductReviewTarget], requiredIDs: [String: String]?,
+                                  appVersion: ProductReviewAppVersion? = nil, draft: Bool = false) async throws -> [String: String] {
         let items = try await client.productReviewItems(submissionID: submissionID)
-        guard items.count == targets.count else { throw blocked("Review draft contains missing or unrelated items; it was not changed.") }
+        guard items.count == targets.count + (appVersion == nil ? 0 : 1) else { throw blocked("Review draft contains missing or unrelated items; it was not changed.") }
+        let allowedStates: Set<String> = draft ? ["READY_FOR_REVIEW"] : ["READY_FOR_REVIEW", "ACCEPTED", "APPROVED", "REJECTED"]
         var result: [String: String] = [:]
         for item in items {
-            guard item.type == "reviewSubmissionItems", AssetLibraryPlan.validID(item.id),
-                  let target = targets.first(where: { link(item, $0.kind.relationship, type: $0.kind.versionType, id: $0.versionID) }), result[target.key] == nil,
-                  requiredIDs == nil || requiredIDs?[target.key] == item.id else { throw blocked("Review item IDs or version targets differ from the exact plan.") }
+            guard let state = item.attribute("state"), allowedStates.contains(state) else {
+                throw blocked("A review item was removed, has no verifiable state or is ineligible for this review phase.")
+            }
+            let key: String, relationship: String
+            if let appVersion, link(item, "appStoreVersion", type: "appStoreVersions", id: appVersion.versionID) {
+                key = appVersion.key; relationship = "appStoreVersion"
+            } else if let target = targets.first(where: { link(item, $0.kind.relationship, type: $0.kind.versionType, id: $0.versionID) }) {
+                key = target.key; relationship = target.kind.relationship
+            } else { throw blocked("Review item has no matching version in the exact plan.") }
+            guard item.type == "reviewSubmissionItems", AssetLibraryPlan.validID(item.id), result[key] == nil,
+                  requiredIDs == nil || requiredIDs?[key] == item.id else { throw blocked("Review item IDs or version targets differ from the exact plan.") }
             if let owner = item.relationshipID("reviewSubmission"), owner != submissionID { throw blocked("Foreign review item parent.") }
-            for (name, relation) in item.relationships ?? [:] where name != "reviewSubmission" && name != target.kind.relationship {
+            for (name, relation) in item.relationships ?? [:] where name != "reviewSubmission" && name != relationship {
                 guard case .object(let fields) = relation else { throw blocked("Review item relationship is not an object.") }
                 if let data = fields["data"], data != .null, data != .array([]) {
                     throw blocked("Review item contains another target relationship.")
                 }
             }
-            result[target.key] = item.id
+            result[key] = item.id
         }
         return result
     }
@@ -203,6 +248,11 @@ public enum ProductReviewWorkflow {
         }
         var result: [String: JSONValue] = ["runID": .string(journal.runID), "localStatus": .string(journal.status(plan: plan)),
             "versions": .array(rows), "saleNotVerified": true]
+        if let target = snapshot.appVersion {
+            let version = try await client.productReviewAppVersion(id: target.versionID)
+            try verifyAppVersion(version, appID: snapshot.appID, platform: snapshot.platform, target: target)
+            result["appStoreVersion"] = version.publicJSON(extraKeys: ["appVersionState", "releaseType", "earliestReleaseDate"])
+        }
         if let id = submissionID(plan: plan, journal: journal) {
             let submission = try await client.getReviewSubmission(id: id, includeApp: true)
             guard submission.relationshipID("app") == snapshot.appID, submission.attribute("platform") == snapshot.platform else { throw blocked("Recorded submission no longer proves its app/platform identity.") }
@@ -211,32 +261,20 @@ public enum ProductReviewWorkflow {
         } else { result["submission"] = .null; result["attribution"] = "unknown_without_recorded_submission_id" }
         return result
     }
-    static func capture(client: ASCClient, appID: String, platform: String, targets: [ProductReviewTarget], allowed: [String: Set<String>]) async throws -> [String: JSONValue] {
+    static func capture(client: ASCClient, appID: String, platform: String, targets: [ProductReviewTarget],
+                        appVersion: ProductReviewAppVersion?, added: Set<String>,
+                        sealed: JSONValue?, readsListing: Bool = true) async throws -> [String: JSONValue] {
         let app = try await client.getApp(id: appID)
         guard app.id == appID, let bundle = app.attributes?.bundleId else { throw blocked("Exact app identity is absent.") }
         let owned = try await ownedParents(client: client, appID: appID)
-        let appVersions = try await client.productReviewAppVersions(appID: appID, platform: platform)
-        guard let approvedApp = appVersions.first(where: { version in
-            let modern = version.attribute("appVersionState"), legacy = version.attribute("appStoreState")
-            return version.type == "appStoreVersions" && AssetLibraryPlan.validID(version.id) && version.relationshipID("app") == appID && version.attribute("platform") == platform
-                && (modern == "READY_FOR_DISTRIBUTION" || (modern == nil && legacy == "READY_FOR_SALE"))
-                && (legacy == nil || ["READY_FOR_SALE", "READY_FOR_DISTRIBUTION"].contains(legacy!))
-        }) else { throw blocked("first_product_type_requires_unconfirmed_binary_review_workflow: no approved app-version proof.") }
-        var approvals: [String: JSONValue] = [:]
-        let requiredTypes = Set(targets.filter { $0.kind != .subscriptionGroup }.map(\.productType))
-            .union(targets.contains(where: { $0.kind == .subscriptionGroup }) ? ["AUTO_RENEWABLE"] : [])
-        for kind in [ProductReviewKind.inAppPurchase, .subscription] {
-            for parent in owned[kind] ?? [] {
-                let type = kind == .subscription ? "AUTO_RENEWABLE" : parent.attribute("inAppPurchaseType") ?? ""
-                guard requiredTypes.contains(type), approvals[type] == nil else { continue }
-                let versions = try await client.productReviewVersions(kind: kind, parentID: parent.id)
-                for version in versions { try checkVersion(version, kind: kind, parent: parent.id) }
-                if let prior = versions.first(where: { $0.attribute("state") == "APPROVED" }) {
-                    approvals[type] = .object(["parentID": .string(parent.id), "version": prior.publicJSON(extraKeys: ["version", "state"])])
-                }
-            }
+        var result: [String: JSONValue]
+        if let appVersion {
+            result = ["appStoreVersion": try await appVersionFacts(client: client, appID: appID, platform: platform, target: appVersion,
+                                                                added: added.contains(appVersion.key), sealed: sealed, readsListing: readsListing),
+                      "approvedTypes": .object([:])]
+        } else {
+            result = try await independentReviewFacts(client: client, appID: appID, platform: platform, targets: targets, owned: owned)
         }
-        guard requiredTypes.allSatisfy({ approvals[$0] != nil }) else { throw blocked("first_product_type_requires_unconfirmed_binary_review_workflow: same-type APPROVED evidence is missing.") }
         var facts: [String: JSONValue] = [:]
         for target in targets {
             guard let parent = owned[target.kind]?.first(where: { $0.id == target.parentID }) else { throw blocked("Foreign product parent.") }
@@ -247,7 +285,7 @@ public enum ProductReviewWorkflow {
             let version = try await client.productReviewVersion(kind: target.kind, id: target.versionID)
             try checkVersion(version, kind: target.kind, parent: target.parentID)
             guard version.id == target.versionID else { throw blocked("Exact version read returned another version.") }
-            guard let state = version.attribute("state"), allowed[target.key]?.contains(state) == true else { throw blocked("Selected version is not editable for this exact phase.") }
+            guard version.attribute("state") == (added.contains(target.key) ? "READY_FOR_REVIEW" : "PREPARE_FOR_SUBMISSION") else { throw blocked("Selected version is not editable for this exact phase.") }
             let localizations = try await client.productReviewLocalizations(kind: target.kind, versionID: target.versionID)
             guard !localizations.isEmpty, Set(localizations.compactMap { $0.attribute("locale") }).count == localizations.count,
                   localizations.allSatisfy({ !($0.attribute("name") ?? "").isEmpty && !($0.attribute("locale") ?? "").isEmpty
@@ -286,8 +324,35 @@ public enum ProductReviewWorkflow {
             }
             facts[target.key] = .object(row)
         }
-        return ["app": .object(["id": .string(appID), "bundleID": .string(bundle)]), "approvedApp": approvedApp.publicJSON(extraKeys: ["appVersionState"]),
-                "approvedTypes": .object(approvals), "targets": .object(facts)]
+        result["app"] = .object(["id": .string(appID), "bundleID": .string(bundle)])
+        result["targets"] = .object(facts)
+        return result
+    }
+    static func independentReviewFacts(client: ASCClient, appID: String, platform: String, targets: [ProductReviewTarget],
+                                       owned: [ProductReviewKind: [ASCAssetLibraryResource]]) async throws -> [String: JSONValue] {
+        let appVersions = try await client.productReviewAppVersions(appID: appID, platform: platform)
+        guard let approvedApp = appVersions.first(where: { version in
+            let modern = version.attribute("appVersionState"), legacy = version.attribute("appStoreState")
+            return version.type == "appStoreVersions" && AssetLibraryPlan.validID(version.id) && version.relationshipID("app") == appID && version.attribute("platform") == platform
+                && (modern == "READY_FOR_DISTRIBUTION" || (modern == nil && legacy == "READY_FOR_SALE"))
+                && (legacy == nil || ["READY_FOR_SALE", "READY_FOR_DISTRIBUTION"].contains(legacy!))
+        }) else { throw blocked("No approved app version was found. Use product-review inspect --platform to select the app version and build for joint review.") }
+        var approvals: [String: JSONValue] = [:]
+        let requiredTypes = Set(targets.filter { $0.kind != .subscriptionGroup }.map(\.productType))
+            .union(targets.contains(where: { $0.kind == .subscriptionGroup }) ? ["AUTO_RENEWABLE"] : [])
+        for kind in [ProductReviewKind.inAppPurchase, .subscription] {
+            for parent in owned[kind] ?? [] {
+                let type = kind == .subscription ? "AUTO_RENEWABLE" : parent.attribute("inAppPurchaseType") ?? ""
+                guard requiredTypes.contains(type), approvals[type] == nil else { continue }
+                let versions = try await client.productReviewVersions(kind: kind, parentID: parent.id)
+                for version in versions { try checkVersion(version, kind: kind, parent: parent.id) }
+                if let prior = versions.first(where: { $0.attribute("state") == "APPROVED" }) {
+                    approvals[type] = .object(["parentID": .string(parent.id), "version": prior.publicJSON(extraKeys: ["version", "state"])])
+                }
+            }
+        }
+        guard requiredTypes.allSatisfy({ approvals[$0] != nil }) else { throw blocked("This product type lacks prior approval. Use product-review inspect --platform to select --app-store-version-id and --build-id for joint review.") }
+        return ["approvedApp": approvedApp.publicJSON(extraKeys: ["appVersionState"]), "approvedTypes": .object(approvals)]
     }
     static func checkVersion(_ version: ASCAssetLibraryResource, kind: ProductReviewKind, parent: String) throws {
         guard AssetLibraryPlan.validID(version.id), version.type == kind.versionType, link(version, kind.rawValue, type: kind.parentType, id: parent),

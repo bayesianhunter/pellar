@@ -73,6 +73,53 @@ func argv(_ command: [JSONValue]) -> [String] { command.dropFirst().map { if cas
 
 @Suite("store-page CLI: offline sealing, per-action templates and read surfaces")
 struct ProductPageCommandTests {
+    @Test("joint review discloses customer impact for every release policy and preserves product-only scope",
+          arguments: ["AFTER_APPROVAL", "SCHEDULED", "MANUAL", "PRODUCT_ONLY"])
+    func reviewVisibility(_ release: String) async throws {
+        let root = try directory(); defer { try? FileManager.default.removeItem(at: root) }
+        let target = ProductReviewTarget(kind: .inAppPurchase, parentID: "parent", versionID: "draft", productType: "CONSUMABLE")
+        let joint = release != "PRODUCT_ONLY"
+        var facts: [String: JSONValue] = ["app": ["id": "101"], "approvedTypes": ["CONSUMABLE": ["id": "approved"]],
+            "targets": .object([target.key: ["sealed": true]])]
+        if joint {
+            var version: [String: JSONValue] = ["id": "version", "appID": "101", "platform": "IOS",
+                "versionString": "1.1", "buildID": "build", "buildNumber": "11", "releaseType": .string(release),
+                "listingSHA256": .string(String(repeating: "a", count: 64)),
+                "phasedRelease": release == "AFTER_APPROVAL" ? ["id": "phase-1", "state": "INACTIVE"] : .null]
+            if release == "SCHEDULED" { version["earliestReleaseDate"] = "2030-01-01T00:00:00Z" }
+            facts["appStoreVersion"] = .object(version)
+        } else {
+            facts["approvedApp"] = ["id": "live"]
+        }
+        let snapshot = ProductReviewSnapshot(appID: "101", bundleID: "com.example.app", platform: "IOS",
+            identity: .individual(keyID: "synthetic"), targets: [target], facts: facts,
+            appVersion: joint ? .init(versionID: "version", buildID: "build") : nil)
+        let plan = try ProductPagePlan.create(.init(createdAt: "2026-10-10T00:00:00Z", appID: "101",
+            operations: ProductReviewOperation.operations(snapshot)))
+        let url = root.appendingPathComponent("plan.json"), journal = root.appendingPathComponent("journal.jsonl")
+        try ProductPageFiles.write(plan, to: url)
+        _ = try ProductPageJournalStore(url: journal).start(plan: plan, at: Date())
+        let wire = PageWire(), base = ["--plan", url.path, "--journal", journal.path]
+        let show = await runPage(["product-pages", "plan", "show"] + base, wire: wire)
+        #expect(try show.data()["customerVisible"] == .bool(joint))
+        let result = await runPage(["product-pages", "plan", "authorization-template",
+            "--action", ProductPageAction.submitProductVersions.rawValue] + base, wire: wire)
+        let data = try result.data()
+        #expect(data["customerVisible"] == .bool(joint))
+        #expect(data["requiresDirectConfirmation"] == true && data["liveVerified"] == nil)
+        let preview = try #require(data["preview"]?.adsArray?.first?.adsString)
+        if joint {
+            #expect(preview.contains(release == "AFTER_APPROVAL" ? "Phased release phase-1 is INACTIVE" : "No phased release"))
+        }
+        switch release {
+        case "MANUAL": #expect(preview.contains("separate manual release"))
+        case "AFTER_APPROVAL": #expect(preview.contains("automatically after approval"))
+        case "SCHEDULED": #expect(preview.contains("automatically after approval from 2030-01-01T00:00:00Z"))
+        default: #expect(preview.contains("Product versions only"))
+        }
+        #expect(wire.requests.isEmpty)
+    }
+
     @Test("retention CLI discovers exact versions, seals copy and resumes an unsubmitted run without Apple writes")
     func retentionReviewPlanFlow() async throws {
         let root = try directory(); defer { try? FileManager.default.removeItem(at: root) }

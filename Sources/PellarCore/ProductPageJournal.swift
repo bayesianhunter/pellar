@@ -227,6 +227,15 @@ public struct ProductPageJournalStore: Sendable {
                               try change.completions(op.action).contains(where: { try CanonicalJSON.data(for: $0) == record })
                         else { throw invalidTransition() }
                     }
+                    if let stop = op.stop {
+                        // Journal timestamps drop subseconds while ASC may return a fractional end date.
+                        guard id == op.experiment?.id, event.evidence["start_date"] == .string(stop.startDate),
+                              event.evidence["signer_identity"] == stop.identity.json,
+                              case .string(let state)? = event.evidence["experiment_state"],
+                              let at = GrantWindow.timestamp(event.occurredAt),
+                              stop.ended(state: state, endDate: event.evidence["end_date"], at: at.addingTimeInterval(1))
+                        else { throw invalidTransition() }
+                    }
                     if let icon = op.icon {
                         guard event.evidence["app_icon_name"] == .string(icon.name),
                               event.evidence["signer_identity"] == icon.identity.json,
@@ -294,11 +303,12 @@ public enum ProductPageFiles {
         guard let operations = value["operations"] as? [[String: Any]] else { throw shape("operations must be an array of objects.") }
         let allowed: Set<String> = ["id", "action", "name", "deepLink", "localizations", "page", "version", "localizationID",
             "experiment", "treatment", "locale", "promotionalText", "baselinePromotionalText", "platform", "trafficProportion",
-            "libraryID", "reviewVersionID", "reviewAssets", "retentionReview", "productReview", "reviewScreenshot", "icon", "submissionID", "distribution"]
+            "libraryID", "reviewVersionID", "reviewAssets", "retentionReview", "productReview", "reviewScreenshot", "icon", "submissionID", "distribution", "stop"]
         for op in operations {
             try keys(op, allowed)
             if let distribution = op["distribution"] { try exactTypedShape(distribution, CPPChange.self) }
             if let icon = op["icon"] { try exactTypedShape(icon, PPOIconSelection.self) }
+            if let stop = op["stop"] { try exactTypedShape(stop, PPOStopSelection.self) }
             if let review = op["productReview"] { try exactTypedShape(review, ProductReviewOperation.self) }
             if let screenshot = op["reviewScreenshot"] { try exactTypedShape(screenshot, ProductReviewScreenshot.self) }
             if let retention = op["retentionReview"] as? [String: Any] {

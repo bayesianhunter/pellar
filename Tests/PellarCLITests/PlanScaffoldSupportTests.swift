@@ -59,6 +59,7 @@ struct PlanScaffoldSupportTests {
             ),
             .init(id: "amb2", isInternal: nil, hasAccessToAllBuilds: true),
             .init(id: "extauto", isInternal: false, hasAccessToAllBuilds: true),
+            .init(id: "intunknown", isInternal: true, hasAccessToAllBuilds: nil),
             .init(id: "intman", isInternal: true, hasAccessToAllBuilds: false),
         ] {
             let resolved = try PlanScaffoldSupport.resolveGroups(
@@ -145,17 +146,30 @@ struct PlanScaffoldSupportTests {
         }
     }
 
+    @Test("an explicit manual internal target blocks the whole release selection", arguments: [false, true])
+    func requestedManualGroup(review: Bool) {
+        #expect {
+            _ = try PlanScaffoldSupport.resolveGroups(candidates: [
+                .init(id: "automatic", isInternal: true, hasAccessToAllBuilds: true),
+                .init(id: "manual", isInternal: true, hasAccessToAllBuilds: false),
+            ], requested: ["automatic", "manual"], betaReviewSubmitted: review)
+        } throws: { error in
+            guard let ops = error as? OpsError, ops.code == .usageError else { return false }
+            return ops.message.contains("manual (unsupported_internal_manual_assignment)")
+        }
+    }
+
     @Test("an explicitly requested ineligible group names its blocker")
     func requestedIneligibleGroupFails() {
         #expect {
             _ = try PlanScaffoldSupport.resolveGroups(
-                candidates: [.init(id: "ffff", isInternal: true, hasAccessToAllBuilds: false)],
+                candidates: [.init(id: "ffff", isInternal: true, hasAccessToAllBuilds: nil)],
                 requested: ["ffff"],
                 betaReviewSubmitted: true
             )
         } throws: { error in
             guard let ops = error as? OpsError, ops.code == .usageError else { return false }
-            return ops.message.contains("unsupported_internal_manual_assignment")
+            return ops.message.contains("ambiguous_official_group_attributes")
         }
     }
 

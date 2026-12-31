@@ -46,6 +46,40 @@ struct APIMutationPlanTests {
         #expect(throws: OpsError.self) { try grant.validate(plan: clear, runID: UUID().uuidString, at: now) }
         #expect(throws: OpsError.self) { try grant.validate(plan: clear, runID: grant.runID, at: now.addingTimeInterval(601)) }
     }
+    @Test("Readback copy stays in discovery while the seal and exact route remain independently verifiable")
+    func readbackBinding() throws {
+        let catalog = try OfficialAPICatalog.bundled(), builder = try catalog.requestBuilder()
+        let input = APIOperationInput(operationID: "subscriptionPrices_deleteInstance", path: ["id": "price"])
+        let route = try #require(try APIMutationReadback.resolve(input, catalog: catalog, parentID: "subscription"))
+        let plan = try APIMutationPlan.create(input: input, account: account, at: now, builder: builder, readback: route)
+        let description = try catalog.operationDescription(input.operationID)
+        #expect(description[ads: "readback"][ads: "guidance"] == .string(route.guidance))
+        let descriptor = try CanonicalJSON.object(from: route)
+        #expect(descriptor["guidance"] == nil)
+        func fixture(_ key: String, _ value: JSONValue, originalHash: Bool = false) throws -> APIMutationPlan {
+            var draft = try CanonicalJSON.object(from: plan.draft), fields = descriptor
+            fields[key] = value
+            draft["readback"] = .object(fields)
+            let hash = originalHash ? plan.planHash : try CanonicalJSON.sha256(of: draft)
+            let artifact: JSONValue = ["draft": .object(draft), "planHash": .string(hash)]
+            return try JSONDecoder().decode(APIMutationPlan.self, from: CanonicalJSON.data(for: artifact))
+        }
+        let previous = try fixture("guidance", "Prior synthetic wording")
+        try previous.validate(builder: builder)
+        #expect(previous.planHash != plan.planHash)
+        #expect(try previous.resolvingRuntimeValues(builder: builder) { _ in "" }.requestSHA256 == plan.draft.templateRequestSHA256)
+        let recreated = try APIMutationPlan.create(input: input, account: account, at: now, builder: builder, readback: previous.draft.readback)
+        #expect(recreated == plan)
+        let invalid = try [fixture("guidance", "Changed after sealing", originalHash: true),
+                           fixture("parentID", "different", originalHash: true),
+                           fixture("kind", "instance"), fixture("method", "POST"),
+                           fixture("resourceType", "apps"), fixture("path", "/v1/apps/{id}"), fixture("leaderboardID", "unrelated")]
+        for corrupted in invalid {
+            for local in [true, false] {
+                #expect(throws: OpsError.self) { try corrupted.validate(builder: builder, localRecordOnly: local) }
+            }
+        }
+    }
     @Test("strict pointers replace existing escaped keys and arrays without accepting append or aliases")
     func pointers() throws {
         let input: JSONValue = ["a/b": ["~key": ["old"]]]
@@ -56,6 +90,19 @@ struct APIMutationPlanTests {
             #expect(throws: OpsError.self) { _ = try APIJSONPointer.value(in: input, at: pointer) }
         }
     }
+    @Test("signing asset requests reject private key material before writing a plan",
+          arguments: ["RSA", "EC", "ENCRYPTED", "OPENSSH", "DSA"])
+    func rejectPrivateKey(_ kind: String) throws {
+        let builder = try OfficialAPICatalog.bundled().requestBuilder()
+        let input = APIOperationInput(operationID: "alternativeDistributionKeys_createInstance",
+            body: ["data": ["type": "alternativeDistributionKeys", "attributes": [
+                "publicKey": .string("-----BEGIN " + kind + " PRIVATE KEY-----")]]])
+        _ = try builder.prepare(input)
+        #expect(throws: OpsError.self) {
+            _ = try APIMutationPlan.create(input: input, account: account, at: now, builder: builder)
+        }
+    }
+
     @Test("release and deletion gates remain native while ordinary mutations can be planned")
     func protectedRoutes() throws {
         let catalog = try OfficialAPICatalog.bundled()

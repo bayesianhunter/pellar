@@ -95,6 +95,7 @@ public struct ProductPagePlan: Codable, Equatable, Sendable {
         public let retentionReview: RetentionReviewSnapshot?
         public let distribution: CPPChange?
         public let icon: PPOIconSelection?
+        public let stop: PPOStopSelection?
         /// An existing never-submitted review draft a store-page submit adopts
         /// instead of creating one; its contents are re-proven before any write.
         public let submissionID: String?
@@ -102,8 +103,10 @@ public struct ProductPagePlan: Codable, Equatable, Sendable {
             localizations: [LocalizationCopy]? = nil, page: Ref? = nil, version: Ref? = nil, localizationID: String? = nil,
             experiment: Ref? = nil, treatment: Ref? = nil, locale: String? = nil, promotionalText: String? = nil,
             baselinePromotionalText: String? = nil, platform: String? = nil, trafficProportion: Int? = nil,
-            libraryID: String? = nil, reviewVersionID: String? = nil, reviewAssets: [AssetLibraryPlan.LibraryAsset]? = nil, retentionReview: RetentionReviewSnapshot? = nil, productReview: ProductReviewOperation? = nil, reviewScreenshot: ProductReviewScreenshot? = nil, icon: PPOIconSelection? = nil, submissionID: String? = nil, distribution: CPPChange? = nil) {
+            libraryID: String? = nil, reviewVersionID: String? = nil, reviewAssets: [AssetLibraryPlan.LibraryAsset]? = nil, retentionReview: RetentionReviewSnapshot? = nil, productReview: ProductReviewOperation? = nil, reviewScreenshot: ProductReviewScreenshot? = nil, icon: PPOIconSelection? = nil, submissionID: String? = nil, distribution: CPPChange? = nil,
+            stop: PPOStopSelection? = nil) {
             self.distribution = distribution
+            self.stop = stop
             self.icon = icon; self.submissionID = submissionID
             self.productReview = productReview; self.reviewScreenshot = reviewScreenshot
             self.id = id; self.action = action; self.name = name; self.deepLink = deepLink
@@ -119,6 +122,7 @@ public struct ProductPagePlan: Codable, Equatable, Sendable {
             var keys: Set<String> = []
             if distribution != nil { keys.insert("distribution") }
             if icon != nil { keys.insert("icon") }
+            if stop != nil { keys.insert("stop") }
             if productReview != nil { keys.insert("productReview") }; if reviewScreenshot != nil { keys.insert("reviewScreenshot") }
             if name != nil { keys.insert("name") }; if deepLink != nil { keys.insert("deepLink") }
             if localizations != nil { keys.insert("localizations") }; if page != nil { keys.insert("page") }
@@ -146,18 +150,8 @@ public struct ProductPagePlan: Codable, Equatable, Sendable {
     public let planHash: String
     private init(draft: Draft, planHash: String) { self.draft = draft; self.planHash = planHash }
 
-    /// Actions kept in code but closed to new plans until their remote
-    /// semantics are verified on real ASC (Apple's Stop Test cannot be undone).
-    /// A plan holding one could run its earlier writes and then never finish.
-    public static let disabledActions: Set<ProductPageAction> = [.stopExperiment]
-
-    public static func create(_ draft: Draft) throws -> Self { try create(draft, allowDisabledActions: false) }
-    /// Tests only (`@testable`): seal a plan that still exercises a disabled action.
-    static func create(_ draft: Draft, allowDisabledActions: Bool) throws -> Self {
+    public static func create(_ draft: Draft) throws -> Self {
         try validateDraft(draft)
-        if !allowDisabledActions, let op = draft.operations.first(where: { disabledActions.contains($0.action) }) {
-            throw invalid("Operation \(op.id): \(op.action.rawValue) is disabled until its remote semantics are verified on real ASC.")
-        }
         return .init(draft: draft, planHash: try CanonicalJSON.sha256(of: draft))
     }
     public func validate() throws {
@@ -186,7 +180,8 @@ public struct ProductPagePlan: Codable, Equatable, Sendable {
         case .setTreatmentIcon: return (["experiment", "treatment", "icon"], [])
         case .createTreatmentLocalization: return (["treatment", "locale"], [])
         case .submitExperiment: return (["experiment"], ["submissionID"])
-        case .startExperiment, .stopExperiment: return (["experiment"], [])
+        case .startExperiment: return (["experiment"], [])
+        case .stopExperiment: return (["experiment", "stop"], [])
         case .submitRetentionMessage: return (["platform", "retentionReview"], [])
         case .submitLibraryAssets: return (["libraryID", "reviewVersionID", "reviewAssets", "platform"], ["submissionID"])
         }
@@ -269,7 +264,13 @@ public struct ProductPagePlan: Codable, Equatable, Sendable {
                 try op.icon!.validate()
                 guard op.icon!.name != op.icon!.baselineName else { throw invalid("An icon update must change its exact sealed baseline.") }
             case .createTreatmentLocalization: try resolve(op.treatment, .treatment, op)
-            case .submitExperiment, .startExperiment, .stopExperiment: try resolve(op.experiment, .experiment, op)
+            case .submitExperiment, .startExperiment: try resolve(op.experiment, .experiment, op)
+            case .stopExperiment:
+                guard draft.operations.count == 1, op.experiment?.operation == nil, let id = op.experiment?.id,
+                      [draft.appID, id].allSatisfy(PhasedReleasePolicyContext.validResourceID), let stop = op.stop else {
+                    throw invalid("Prepare an isolated irreversible stop for one exact running experiment.")
+                }
+                try stop.validate()
             case .submitRetentionMessage:
                 guard ["IOS", "MAC_OS", "TV_OS", "VISION_OS"].contains(op.platform ?? ""), let snapshot = op.retentionReview else { throw invalid("Retention review requires an exact platform and content snapshot.") }
                 try snapshot.validate()

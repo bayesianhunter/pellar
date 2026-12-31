@@ -2,12 +2,15 @@ import Foundation
 import PellarCore
 
 extension ASCClient {
-    public func productReviewCollection(path: String, include: String? = nil) async throws -> [ASCAssetLibraryResource] {
+    public func productReviewCollection(
+        path: String, include: String? = nil, preserveOrder: Bool = false, requirePageEvidence: Bool = false
+    ) async throws -> [ASCAssetLibraryResource] {
         let incomplete = OpsError(code: .remoteStateError, message: "Product review collection is incomplete or ambiguous.", details: ["evidenceIncomplete": true])
         let items: [ASCAssetLibraryResource] = try await fetchAll(
-            path: path, query: include.map { ["include": $0] } ?? [:], bound: 1000, incomplete: incomplete)
+            path: path, query: include.map { ["include": $0] } ?? [:], bound: 1000,
+            requirePageEvidence: requirePageEvidence, incomplete: incomplete)
         guard Set(items.map(\.id)).count == items.count else { throw incomplete }
-        return items.sorted { $0.id < $1.id }
+        return preserveOrder ? items : items.sorted { $0.id < $1.id }
     }
     public func productReviewParent(kind: ProductReviewKind, id: String) async throws -> ASCAssetLibraryResource {
         try await fetchSingle(path: kind.parentPath + "/" + (try Self.assetIdentifier(id)),
@@ -51,10 +54,16 @@ extension ASCClient {
             "data": ["type": input.kind.screenshotType, "id": id, "attributes": ["uploaded": true, "sourceFileChecksum": input.md5]],
         ])))
     }
-    public func productReviewAppVersions(appID: String, platform: String) async throws -> [ASCAssetLibraryResource] {
+    public func productReviewAppVersion(id: String) async throws -> ASCAssetLibraryResource {
+        try await fetchSingle(path: "/v1/appStoreVersions/\(try Self.assetIdentifier(id))", query: ["include": "app,build"])
+    }
+    public func productReviewBuild(id: String) async throws -> ASCAssetLibraryResource {
+        try await fetchSingle(path: "/v1/builds/\(try Self.assetIdentifier(id))", query: ["include": "app"])
+    }
+    public func productReviewAppVersions(appID: String, platform: String, includeBuild: Bool = false) async throws -> [ASCAssetLibraryResource] {
         let items: [ASCAssetLibraryResource] = try await fetchAll(
             path: "/v1/apps/" + (try Self.assetIdentifier(appID)) + "/appStoreVersions",
-            query: ["include": "app", "filter[platform]": platform], bound: 1000,
+            query: ["include": includeBuild ? "app,build" : "app", "filter[platform]": platform], bound: 1000,
             incomplete: OpsError(code: .remoteStateError, message: "Approved app version evidence is incomplete.", details: ["evidenceIncomplete": true]))
         return items.sorted { $0.id < $1.id }
     }
@@ -78,7 +87,7 @@ extension ASCClient {
     }
     public func productReviewItems(submissionID: String) async throws -> [ASCAssetLibraryResource] {
         try await productReviewCollection(path: "/v1/reviewSubmissions/" + (try Self.assetIdentifier(submissionID)) + "/items",
-            include: "appStoreVersion,appCustomProductPageVersion,appStoreVersionExperimentV2,appAssetLibraryImage,appAssetLibraryVideo,retentionMessageVersion,inAppPurchaseVersion,subscriptionVersion,subscriptionGroupVersion")
+            include: "appStoreVersion,appCustomProductPageVersion,appStoreVersionExperimentV2,appAssetLibraryImage,appAssetLibraryVideo,retentionMessageVersion,inAppPurchaseVersion,subscriptionVersion,subscriptionGroupVersion", requirePageEvidence: true)
     }
     public func createProductReviewItem(submissionID: String, target: ProductReviewTarget) async throws -> ASCAssetLibraryResource {
         try await sendAndDecodeSingle(.init(method: "POST", path: "/v1/reviewSubmissionItems", body: Self.jsonBody([

@@ -15,7 +15,11 @@ private actor ProtectedWire: ASCTransporting {
     var scenario: String
     var requests: [ASCRequest] = []
     private var collection: (path: String, response: ASCResponse)?
-    init(_ scenario: String = "valid") { self.scenario = scenario }
+    private let otherBuilds: Set<String>
+    init(_ scenario: String = "valid", otherBuildCount: Int = 0) {
+        self.scenario = scenario
+        otherBuilds = Set((0..<otherBuildCount).map { "unrelated-\($0)" })
+    }
     func change(_ scenario: String) { self.scenario = scenario }
     func serve(_ response: ASCResponse, at path: String) { collection = (path, response) }
     func serveData(_ data: JSONValue, at path: String) throws {
@@ -54,7 +58,17 @@ private actor ProtectedWire: ASCTransporting {
             document = ["data": .array(scenario == "draft_ambiguous" ? [version, version] : [version])]
             if scenario == "draft_incomplete" { document = ["data": [], "meta": ["paging": ["total": 1]]] }
         case "/v1/betaGroups/group-1":
-            document = ["data": resource("betaGroups", "group-1", attrs: ["name": "Synthetic", "isInternalGroup": .bool(internalGroup), "hasAccessToAllBuilds": .bool(internalGroup)], rels: ["app": appRelation])]
+            document = ["data": resource("betaGroups", "group-1", attrs: ["name": "Synthetic", "isInternalGroup": .bool(internalGroup), "hasAccessToAllBuilds": .bool(internalGroup && !scenario.hasPrefix("internal_manual"))], rels: ["app": appRelation])]
+        case "/v1/builds":
+            let query = request.preparedTarget?.query?.removingPercentEncoding?.split(separator: "&") ?? []
+            guard query.contains("filter[betaGroups]=group-1") else {
+                throw OpsError(code: .internalError, message: "Expected a scoped build membership request.")
+            }
+            var ids = otherBuilds
+            if scenario == "internal_manual_assigned" || scenario == "external_assigned" { ids.insert("build-1") }
+            if query.contains("filter[id]=build-1") { ids.formIntersection(["build-1"]) }
+            let builds: [JSONValue] = ids.map { resource("builds", $0) }
+            document = ["data": .array(builds), "meta": ["paging": ["total": .int(builds.count)]]]
         case "/v1/betaGroups/group-1/builds":
             func listed(_ id: String, expired: Bool = false, audience: JSONValue = "APP_STORE_ELIGIBLE") -> JSONValue {
                 resource("builds", id, attrs: ["processingState": "VALID", "expired": .bool(expired), "buildAudienceType": audience])
@@ -88,7 +102,7 @@ private actor ProtectedWire: ASCTransporting {
             document = ["data": scenario == "internal_missing" ? [] : .array([user])]
         case "/v1/users/user-1/visibleApps": document = ["data": []]
         case "/v1/builds/build-1":
-            document = ["data": resource("builds", "build-1", attrs: ["version": "1", "processingState": scenario == "processing" ? "PROCESSING" : "VALID", "expired": .bool(scenario == "expired"), "buildAudienceType": scenario == "internal_build" || scenario == "external_internal_only" ? "INTERNAL_ONLY" : "APP_STORE_ELIGIBLE"], rels: ["app": appRelation])]
+            document = ["data": resource("builds", "build-1", attrs: ["version": "1", "processingState": scenario == "processing" ? "PROCESSING" : "VALID", "expired": .bool(scenario == "expired"), "buildAudienceType": scenario.hasPrefix("internal_manual") || scenario == "internal_build" || scenario == "external_internal_only" ? "INTERNAL_ONLY" : "APP_STORE_ELIGIBLE"], rels: ["app": appRelation])]
         case "/v1/builds/build-4":
             document = ["data": resource("builds", "build-4", rels: ["app": appRelation])]
         case "/v1/builds/build-1/buildBetaDetail":
@@ -277,6 +291,7 @@ struct ProtectedAPIExecutionTests {
         #expect(!context.witnesses.keys.contains(where: { $0.contains("@") }))
     }
     @Test("unsafe or incomplete observations never prepare a mutation", arguments: [
+        (ProtectedAPIAction.addBuildGroups, "internal_manual_assigned"), (.addBuildGroups, "external_assigned"),
         (ProtectedAPIAction.createDraftVersion, "draft_exists"), (.createDraftVersion, "draft_conflict"), (.createDraftVersion, "draft_newer"),
         (.createDraftVersion, "draft_platform"), (.createDraftVersion, "draft_incomplete"), (.createDraftVersion, "draft_ambiguous"),
         (.addBuildGroups, "wrong_app"), (.addBuildGroups, "processing"), (.addBuildGroups, "expired"), (.addBuildGroups, "not_reviewed"), (.addBuildGroups, "external_internal_only"), (.addBuildGroups, "internal_build"),
@@ -297,6 +312,101 @@ struct ProtectedAPIExecutionTests {
         .init(operationID: "betaTesters_createInstance", body: ["data": ["type": "betaTesters",
             "attributes": ["email": "synthetic@example.invalid"],
             "relationships": ["betaGroups": ["data": [["type": "betaGroups", "id": "group-1"]]]]]])
+    }
+    @Test("build assignment checks exact membership before and after crossing 1,000 group builds", arguments: [1_000, 1_001])
+    func largeBuildGroup(_ count: Int) async throws {
+        let wire = ProtectedWire(otherBuildCount: count), catalog = try OfficialAPICatalog.bundled()
+        let engine = try executor(wire, ProtectedPolicy())
+        let context = try await engine.prepare(projectID: "synthetic", input: input(.addBuildGroups))
+        let plan = try APIMutationPlan.create(input: context.input, account: account, policyContext: .protectedOperation(context),
+            at: date, builder: catalog.requestBuilder())
+        try await engine.validate(plan: plan)
+        await wire.change("external_assigned")
+        let facts = try await OfficialMutationObservation.read(plan: plan, identity: account, transport: wire, catalog: catalog)
+        #expect(facts["state"] == "matched")
+        await #expect(throws: OpsError.self) { try await engine.validate(plan: plan) }
+        let requests = await wire.requests
+        let queries = requests.filter { $0.path == "/v1/builds" }
+        #expect(queries.count == 4)
+        for request in queries {
+            let query = try #require(request.preparedTarget?.query?.removingPercentEncoding).split(separator: "&")
+            #expect(query.contains("filter[id]=build-1") && query.contains("filter[betaGroups]=group-1"))
+        }
+        #expect(requests.allSatisfy { $0.method == "GET" && !$0.path.hasSuffix("/relationships/builds") })
+    }
+
+    @Test("unrelated builds or incomplete filtered results cannot prove membership or absence")
+    func invalidBuildMembership() async throws {
+        let wire = ProtectedWire(), catalog = try OfficialAPICatalog.bundled()
+        let engine = try executor(wire, ProtectedPolicy())
+        let context = try await engine.prepare(projectID: "synthetic", input: input(.addBuildGroups))
+        let plan = try APIMutationPlan.create(input: context.input, account: account, policyContext: .protectedOperation(context),
+            at: date, builder: catalog.requestBuilder())
+        let target: JSONValue = ["type": "builds", "id": "build-1"]
+        let other: JSONValue = ["type": "builds", "id": "build-2"]
+        let pages: [JSONValue] = [
+            ["data": [other], "meta": ["paging": ["total": 1]]],
+            ["data": [target, other], "meta": ["paging": ["total": 2]]],
+            ["data": [], "meta": ["paging": ["total": 1]]],
+            ["data": [target], "meta": ["paging": ["total": 2]]],
+            ["data": [], "meta": ["paging": ["nextCursor": "more"]]],
+            ["data": []]
+        ]
+        for page in pages {
+            await wire.serve(.init(statusCode: 200, body: try CanonicalJSON.data(for: page)), at: "/v1/builds")
+            await #expect(throws: OpsError.self) { _ = try await engine.prepare(projectID: "synthetic", input: input(.addBuildGroups)) }
+            await #expect(throws: OpsError.self) {
+                _ = try await OfficialMutationObservation.read(plan: plan, identity: account, transport: wire, catalog: catalog)
+            }
+        }
+        #expect(await wire.requests.allSatisfy { $0.method == "GET" })
+    }
+
+    @Test("internal-only build can reach an exact manual group, and only its confirmed relationship completes observation")
+    func internalManualBuild() async throws {
+        let wire = ProtectedWire("internal_manual"), policy = ProtectedPolicy(), catalog = try OfficialAPICatalog.bundled()
+        let context = try await executor(wire, policy).prepare(projectID: "synthetic", input: input(.addBuildGroups))
+        #expect(!context.isInternalEnrollment)
+        #expect(context.witnesses["scope:internal-group/group-1"] != nil)
+        #expect(context.witnesses["/v1/builds/build-1/buildBetaDetail"] != nil)
+        let builder = try catalog.requestBuilder()
+        let plan = try APIMutationPlan.create(input: context.input, account: account, policyContext: .protectedOperation(context), at: date, builder: builder)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try AssetLibraryFiles.prepareDirectory(directory)
+        let store = APIMutationJournalStore(url: directory.appendingPathComponent("journal.jsonl"), builder: builder)
+        let journal = try store.start(plan: plan, at: date), formatter = ISO8601DateFormatter()
+        let grant = APIMutationAuthorization(planHash: plan.planHash, runID: journal.runID, authorizationID: "consent", confirmationText: "Only the selected build and internal manual group",
+            authorizedAt: formatter.string(from: date), expiresAt: formatter.string(from: date.addingTimeInterval(600)))
+        let engine = OfficialAPIMutationExecution(transport: wire, identity: account, catalog: catalog, projectPolicy: policy, now: { date })
+        _ = try await engine.apply(plan: plan, authorization: grant, store: store)
+        for scenario in ["internal_manual", "external_assigned", "internal_manual_assigned"] {
+            await wire.change(scenario)
+            let facts = try await OfficialMutationObservation.read(plan: plan, identity: account, transport: wire, catalog: catalog)
+            #expect(facts["state"] == (scenario == "internal_manual_assigned" ? "matched" : "unknown"))
+        }
+        let invalidBuilds: [JSONValue] = [
+            ["processingState": "VALID", "buildAudienceType": "INTERNAL_ONLY"],
+            ["processingState": "VALID", "expired": false],
+            ["processingState": "VALID", "expired": true, "buildAudienceType": "INTERNAL_ONLY"],
+            ["processingState": "PROCESSING", "expired": false, "buildAudienceType": "INTERNAL_ONLY"]
+        ]
+        for attributes in invalidBuilds {
+            try await wire.serveData(["type": "builds", "id": "build-1", "attributes": attributes,
+                "relationships": ["app": ["data": ["type": "apps", "id": "app-1"]]]], at: "/v1/builds/build-1")
+            let facts = try await OfficialMutationObservation.read(plan: plan, identity: account, transport: wire, catalog: catalog)
+            #expect(facts["state"] == "unknown")
+        }
+        let invalidDetails: [JSONValue] = [
+            ["externalBuildState": "IN_BETA_TESTING"], ["internalBuildState": "MISSING_EXPORT_COMPLIANCE"]
+        ]
+        for attributes in invalidDetails {
+            try await wire.serveData(["type": "buildBetaDetails", "id": "detail-1", "attributes": attributes],
+                                     at: "/v1/builds/build-1/buildBetaDetail")
+            let facts = try await OfficialMutationObservation.read(plan: plan, identity: account, transport: wire, catalog: catalog)
+            #expect(facts["state"] == "unknown")
+        }
+        #expect(await wire.requests.filter { $0.method != "GET" }.map(\.path) == ["/v1/builds/build-1/relationships/betaGroups"])
     }
     @Test("existing tester discovery distinguishes membership from an available tester without creating another",
         arguments: ["internal", "internal_member"])

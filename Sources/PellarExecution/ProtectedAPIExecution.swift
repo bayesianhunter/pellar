@@ -26,7 +26,7 @@ public struct ProtectedAPIExecution: Sendable {
         let current = try await policy.currentPolicy(projectID: projectID)
         guard current.projectID == projectID, current.releaseEnabled, let appID = current.ascAppID,
               PhasedReleasePolicyContext.validResourceID(appID) else { throw rejected("Current project policy must enable and identify this exact ASC app.") }
-        let reader = try ProtectedAPIReader(transport: transport, catalog: catalog)
+        let reader = try ProtectedAPIReader(transport: transport, catalog: catalog, requirePageEvidence: action == .addBuildGroups)
         let app = try await reader.one("/v1/apps/{id}", id: appID, type: "apps")
         try require(app["attributes"]?["bundleId"] == .string(current.expectedBundleIdentifier), "ASC app bundle does not match current project policy.")
         switch action {
@@ -54,9 +54,10 @@ public struct ProtectedAPIExecution: Sendable {
             var audiences = Set<Bool>()
             for groupID in members {
                 let internalGroup = try await group(groupID, appID: appID, reader: reader, includeBuilds: false)
-                try require(!internalGroup, "The App Store Connect API does not support manual build assignment to internal TestFlight groups.")
                 audiences.insert(internalGroup)
                 try await eligibleBuild(id, appID: appID, reader: reader, internalAudience: internalGroup)
+                try require(try await reader.containsBuild(id, groupID: groupID) == false,
+                            "The group already includes this build. Select only missing assignments.")
             }
             try require(audiences.count == 1, "Do not mix internal and external build delivery in one operation.")
         case .addBuildTesters:
@@ -205,8 +206,8 @@ public struct ProtectedAPIExecution: Sendable {
             try require(value["attributes"]?["hasAccessToAllBuilds"] == true || value["attributes"]?["hasAccessToAllBuilds"] == false,
                 "Internal group automatic/manual access must be explicit.")
         }
-        try await reader.noteGroup(id, internalGroup: internalGroup, attributes: value["attributes"])
         if includeBuilds {
+            try await reader.noteGroup(id, internalGroup: internalGroup, attributes: value["attributes"])
             // Enrollment reaches the group's eligible builds only, so expired or
             // otherwise ineligible builds are skipped; unproven ones still refuse.
             let builds = try await reader.list("/v1/betaGroups/{id}/builds", id: id, type: "builds")
@@ -217,6 +218,10 @@ public struct ProtectedAPIExecution: Sendable {
                 if try await buildIneligibility(buildID, appID: appID, reader: reader, internalAudience: internalGroup) == nil { eligible += 1 }
             }
             try require(builds.isEmpty || eligible > 0, "No build in this group is currently eligible for its audience; distribute an eligible build to the group before enrolling testers.")
+        } else {
+            try require(value["attributes"]?["hasAccessToAllBuilds"] != true,
+                        "Automatic internal access is observed without a manual assignment.")
+            await reader.noteAssignmentGroup(id, internalGroup: internalGroup)
         }
         return internalGroup
     }
@@ -284,7 +289,9 @@ actor ProtectedAPIReader {
     // Internal invitations cover future eligible builds. Only the selected identities and access are sealed.
     private var internalEnrollment: [String: String] = [:]
     var witnesses: [String: String] { internalEnrollment.isEmpty ? resourceWitnesses : internalEnrollment }
-    init(transport: any ASCTransporting, catalog: OfficialAPICatalog) throws {
+    private let requirePageEvidence: Bool
+    init(transport: any ASCTransporting, catalog: OfficialAPICatalog, requirePageEvidence: Bool = false) throws {
+        self.requirePageEvidence = requirePageEvidence
         client = .init(transport: transport, builder: try catalog.requestBuilder())
         self.catalog = catalog
     }
@@ -319,10 +326,15 @@ actor ProtectedAPIReader {
         }
         return true
     }
+    func confirmedMissing(_ path: String, id: String) async throws -> Bool {
+        guard path.hasSuffix("/{id}"), PhasedReleasePolicyContext.validResourceID(id),
+              let op = catalog.operations.first(where: { $0.method == "GET" && $0.path == path }) else { return false }
+        return try await client.confirmedMissing(.init(operationID: op.operationID, path: ["id": .string(id)]))
+    }
     func one(_ path: String, id: String, type: String, include: [String] = [], expectedID: String? = "same") async throws -> [String: JSONValue] {
         let cacheKey = path.replacingOccurrences(of: "{id}", with: id) + "?include=" + include.joined(separator: ",")
         if let cached = resources[cacheKey] { return cached }
-        guard resources.count < 1000 else { throw ProtectedAPIAction.rejected("Related resource proof budget exceeded; no mutation was prepared.") }
+        guard resources.count < 1000 else { throw ProtectedAPIAction.rejected("Related resource proof budget exceeded.") }
         let document = try await read(path, id: id, query: include.isEmpty ? [:] : ["include": .array(include.map(JSONValue.string))])
         guard case .object(let data)? = document["data"], data["type"] == .string(type),
               case .string(let resourceID)? = data["id"], PhasedReleasePolicyContext.validResourceID(resourceID),
@@ -333,10 +345,45 @@ actor ProtectedAPIReader {
         resources[cacheKey] = data
         return data
     }
-    func list(_ path: String, id: String, type: String, filters: [String: JSONValue] = [:]) async throws -> [[String: JSONValue]] {
+    private func pageCursor(_ link: JSONValue, path: String, filters: [String: JSONValue]) throws -> String? {
+        guard case .string(let text) = link, let url = URLComponents(string: text), url.scheme == "https",
+              url.host == "api.appstoreconnect.apple.com", url.port == nil, url.user == nil, url.password == nil,
+              url.fragment == nil, url.path == path else {
+            throw ProtectedAPIAction.rejected("Collection link does not identify the expected official resource.")
+        }
+        let items = url.queryItems ?? []
+        if requirePageEvidence {
+            var names = Set<String>()
+            for item in items where item.name.hasPrefix("filter[") || item.name.hasPrefix("exists[") {
+                let value: String
+                switch filters[item.name] {
+                case .array(let entries)?:
+                    value = try entries.map { entry in
+                        guard case .string(let text) = entry else { throw ProtectedAPIAction.rejected("Invalid collection filter.") }
+                        return text
+                    }.joined(separator: ",")
+                case .string(let text)?: value = text
+                case .bool(let flag)?: value = String(flag)
+                default: throw ProtectedAPIAction.rejected("Collection link introduces an unexpected filter.")
+                }
+                guard names.insert(item.name).inserted, item.value == value else {
+                    throw ProtectedAPIAction.rejected("Collection link changes the requested filter.")
+                }
+            }
+        }
+        let cursors = items.filter { $0.name == "cursor" }
+        if cursors.isEmpty { return nil }
+        guard cursors.count == 1, let value = cursors.first?.value, !value.isEmpty,
+              value.utf8.count <= OpenAPIRequestBuilder.maximumCursorBytes else {
+            throw ProtectedAPIAction.rejected("Collection cursor is missing or ambiguous.")
+        }
+        return value
+    }
+    func list(_ path: String, id: String, type: String, filters: [String: JSONValue] = [:], preserveOrder: Bool = false) async throws -> [[String: JSONValue]] {
         let filterHash = try CanonicalJSON.sha256(of: filters)
-        let cacheKey = path.replacingOccurrences(of: "{id}", with: id) + "?filters=" + filterHash
+        let cacheKey = path.replacingOccurrences(of: "{id}", with: id) + "?filters=" + filterHash + (preserveOrder ? "&ordered" : "")
         if let cached = collections[cacheKey] { return cached }
+        let resourcePath = path.replacingOccurrences(of: "{id}", with: id)
         var cursor: String?, visited = Set<String>(), seenIDs = Set<String>(), values: [[String: JSONValue]] = [], total: Int?
         for page in 1...Self.collectionPageLimit {
             var query = filters; query["limit"] = 200
@@ -346,6 +393,12 @@ actor ProtectedAPIReader {
             if case .int(let count)? = document["meta"]?["paging"]?["total"] {
                 guard count >= 0, total == nil || total == count else { throw ProtectedAPIAction.rejected("Collection total changed during observation.") }
                 total = count
+            } else if requirePageEvidence && document["links"]?["self"] == nil {
+                throw ProtectedAPIAction.rejected("Missing pagination evidence for " + path)
+            }
+            if requirePageEvidence, let link = document["links"]?["self"],
+               try pageCursor(link, path: resourcePath, filters: filters) != cursor {
+                throw ProtectedAPIAction.rejected("Collection page does not match the requested cursor.")
             }
             for item in items {
                 guard case .object(let data) = item, data["type"] == .string(type),
@@ -355,24 +408,21 @@ actor ProtectedAPIReader {
                 }
                 values.append(data)
             }
-            guard values.count <= 1000 else { throw ProtectedAPIAction.rejected("Related collection exceeds the 1,000-resource proof budget; no mutation was prepared.") }
+            guard values.count <= 1000 else { throw ProtectedAPIAction.rejected("Related collection exceeds the 1,000-resource proof budget.") }
             let next = document["links"]?["next"]
             if next == nil || next == .null { break }
             guard page < Self.collectionPageLimit else {
-                throw ProtectedAPIAction.rejected("Collection exceeds the \(Self.collectionPageLimit)-page proof budget; no mutation was prepared.")
+                throw ProtectedAPIAction.rejected("Collection exceeds the \(Self.collectionPageLimit)-page proof budget.")
             }
-            guard case .string(let text)? = next, let url = URLComponents(string: text), url.scheme == "https",
-                  url.host == "api.appstoreconnect.apple.com", url.port == nil, url.user == nil, url.password == nil,
-                  url.path == path.replacingOccurrences(of: "{id}", with: id),
-                  let nextCursor = url.queryItems?.first(where: { $0.name == "cursor" })?.value,
-                  !nextCursor.isEmpty, nextCursor.utf8.count <= OpenAPIRequestBuilder.maximumCursorBytes,
-                  url.queryItems?.filter({ $0.name == "cursor" }).count == 1, visited.insert(nextCursor).inserted else {
-                throw ProtectedAPIAction.rejected("Collection pagination cannot be proven on the same official resource.")
+            let declared = document["meta"]?["paging"]?["nextCursor"] ?? .null
+            guard let next, let nextCursor = try pageCursor(next, path: resourcePath, filters: filters),
+                  declared == .null || declared == .string(nextCursor), visited.insert(nextCursor).inserted else {
+                throw ProtectedAPIAction.rejected("Collection pagination is inconsistent or repeated.")
             }
             cursor = nextCursor
         }
         guard total == nil || total == values.count else { throw ProtectedAPIAction.rejected("Collection is incomplete; its empty/cascade proof is unavailable.") }
-        let sorted = values.sorted { String(describing: $0["id"]) < String(describing: $1["id"]) }
+        let sorted = preserveOrder ? values : values.sorted { String(describing: $0["id"]) < String(describing: $1["id"]) }
         resourceWitnesses[cacheKey] = try CanonicalJSON.sha256(of: sorted.map(projection))
         collections[cacheKey] = sorted
         return sorted
@@ -385,6 +435,44 @@ actor ProtectedAPIReader {
         } else {
             resourceWitnesses[key] = String(repeating: "0", count: 64)
         }
+    }
+    func noteAssignmentGroup(_ id: String, internalGroup: Bool) {
+        resourceWitnesses[ProtectedAPIPolicyContext.groupScopeKey(id, internalGroup: internalGroup)] = String(repeating: "0", count: 64)
+    }
+    func containsBuild(_ buildID: String, groupID: String) async throws -> Bool {
+        let matches = try await list("/v1/builds", id: buildID, type: "builds",
+            filters: ["filter[id]": [.string(buildID)], "filter[betaGroups]": [.string(groupID)]])
+        guard !matches.isEmpty else { return false }
+        guard matches.count == 1, matches[0]["id"] == .string(buildID) else {
+            throw ProtectedAPIAction.rejected("The build and group filters returned a different or ambiguous build.")
+        }
+        return true
+    }
+    func hasAssignedBuild(_ context: ProtectedAPIPolicyContext) async throws -> Bool {
+        guard context.action == .addBuildGroups, case .string(let buildID)? = context.input.path["id"] else { return false }
+        let app = try await one("/v1/apps/{id}", id: context.appID, type: "apps")
+        let build = try await one("/v1/builds/{id}", id: buildID, type: "builds", include: ["app"])
+        guard app["attributes"]?["bundleId"] == .string(context.bundleID),
+              build["relationships"]?["app"]?["data"]?.resourceID(ofType: "apps") == context.appID,
+              build["attributes"]?["processingState"] == "VALID", build["attributes"]?["expired"] == false,
+              case .string(let audience)? = build["attributes"]?["buildAudienceType"] else { return false }
+        var audiences = Set<Bool>()
+        for id in try context.action.resourceIDs(input: context.input) {
+            let group = try await one("/v1/betaGroups/{id}", id: id, type: "betaGroups", include: ["app"])
+            guard group["relationships"]?["app"]?["data"]?.resourceID(ofType: "apps") == context.appID,
+                  case .bool(let internalGroup)? = group["attributes"]?["isInternalGroup"],
+                  context.witnesses[ProtectedAPIPolicyContext.groupScopeKey(id, internalGroup: internalGroup)] != nil,
+                  group["attributes"]?["hasAccessToAllBuilds"] == false ||
+                    (!internalGroup && (group["attributes"]?["hasAccessToAllBuilds"] ?? .null) == .null),
+                  try await containsBuild(buildID, groupID: id) else { return false }
+            audiences.insert(internalGroup)
+        }
+        guard audiences.count == 1, let internalGroup = audiences.first,
+              audience == "APP_STORE_ELIGIBLE" || (internalGroup && audience == "INTERNAL_ONLY") else { return false }
+        let detail = try await one("/v1/builds/{id}/buildBetaDetail", id: buildID, type: "buildBetaDetails", expectedID: nil)
+        if let link = detail["relationships"]?["build"]?["data"], link.resourceID(ofType: "builds") != buildID { return false }
+        let state = detail["attributes"]?[internalGroup ? "internalBuildState" : "externalBuildState"]
+        return state == "READY_FOR_BETA_TESTING" || state == "IN_BETA_TESTING"
     }
     func noteInternalTester(_ id: String?, email: String, userID: String) throws {
         let emailHash = try CanonicalJSON.sha256(of: email)
@@ -429,7 +517,28 @@ actor ProtectedAPIReader {
         }
         return testers.keys.sorted()
     }
-    private func read(_ path: String, id: String, query: [String: JSONValue]) async throws -> [String: JSONValue] {
+    func supportedIncludes(_ path: String, id: String, relationships: JSONValue?) throws -> [String] {
+        guard case .object(let links)? = relationships,
+              let op = catalog.operations.first(where: { $0.path == path && $0.method == "GET" }) else { return [] }
+        let builder = try catalog.requestBuilder()
+        return links.keys.sorted().filter { name in
+            guard case .object? = links[name]?["data"], !hasRead(path + "/relationships/" + name) else { return false }
+            return (try? builder.prepare(.init(operationID: op.operationID, path: ["id": .string(id)],
+                query: ["include": [.string(name)]]))) != nil
+        }
+    }
+    func reverseCollection(parentType: String, childType: String) -> String? {
+        let candidates = catalog.operations.filter {
+            $0.method == "GET" && !$0.deprecated && $0.resource == parentType &&
+                ($0.path.hasSuffix("/" + parentType + "/{id}/" + childType) ||
+                 $0.path.hasSuffix("/" + parentType + "/{id}/" + childType + "V2"))
+        }
+        return candidates.count == 1 ? candidates.first?.path : nil
+    }
+    func hasRead(_ path: String) -> Bool {
+        catalog.operations.contains { $0.method == "GET" && !$0.deprecated && $0.path == path }
+    }
+    func read(_ path: String, id: String, query: [String: JSONValue]) async throws -> [String: JSONValue] {
         guard let op = catalog.operations.first(where: { $0.method == "GET" && $0.path == path }) else {
             throw ProtectedAPIAction.rejected("The pinned official specification has no required read proof: " + path)
         }
@@ -448,13 +557,14 @@ actor ProtectedAPIReader {
         guard case .object(let value)? = try? JSONDecoder().decode(JSONValue.self, from: response.body) else {
             throw ProtectedAPIAction.rejected("ASC returned no structured proof.")
         }
-        if path.hasSuffix("/betaTesters") {
-            // A partial tester list cannot prove that a first invitation is safe.
+        if requirePageEvidence || path.hasSuffix("/betaTesters") || path.hasPrefix("/v1/subscription") ||
+            path.hasPrefix("/v1/appPriceSchedules/") || path.hasSuffix("/appPriceSchedule") ||
+            path.hasPrefix("/v1/inAppPurchase") || path.hasPrefix("/v2/inAppPurchases/") {
             let paging = value["meta"]?["paging"]
             guard response.statusCode != 206, value["errors"] == nil,
                   case .int = paging?["total"] ?? .int(0),
                   (paging?["nextCursor"] ?? .null) == .null || (value["links"]?["next"] ?? .null) != .null else {
-                throw ProtectedAPIAction.rejected("ASC returned an incomplete tester list.")
+                throw ProtectedAPIAction.rejected("ASC returned incomplete evidence for " + path)
             }
         }
         return value
@@ -478,9 +588,20 @@ actor ProtectedAPIReader {
     }
 }
 
-private extension JSONValue {
+extension JSONValue {
     subscript(_ key: String) -> JSONValue? {
         guard case .object(let object) = self else { return nil }
         return object[key]
+    }
+
+    func resourceID(ofType type: String) -> String? {
+        guard self["type"] == .string(type), case .string(let id)? = self["id"], !id.isEmpty else { return nil }
+        return id
+    }
+
+    func resourceIDs(ofType type: String) -> Set<String>? {
+        guard case .array(let rows) = self else { return nil }
+        let ids = Set(rows.compactMap { $0.resourceID(ofType: type) })
+        return ids.count == rows.count ? ids : nil
     }
 }

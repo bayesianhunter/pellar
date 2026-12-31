@@ -20,6 +20,13 @@ public enum OfficialAPIMutationPolicy {
     }
     public static func route(for operation: OfficialAPICatalog.Operation) -> Route {
         guard operation.method != "GET" else { return .init(kind: "read", commands: ["pellar api read"], reason: "Official read operation.") }
+        if let configuration = ProductConfiguration(rawValue: operation.operationID) {
+            return .init(kind: "exact_plan", commands: ["pellar api plan", "pellar api run"],
+                reason: configuration.preview)
+        }
+        if let change = KeyAuthorizedChange.operations[operation.operationID] {
+            return .init(kind: "exact_plan", commands: ["pellar api plan", "pellar api run"], reason: change.preview)
+        }
         let parts = operation.path.split(separator: "/")
         let root = parts.count > 1 ? String(parts[1]) : ""
         if let change = OwnerOnlyChange(root: root, path: operation.path) {
@@ -29,11 +36,10 @@ public enum OfficialAPIMutationPolicy {
             return .init(kind: "native_workflow_required", commands: ["pellar ppo-promotions prepare", "pellar ppo-promotions status", "pellar api run"],
                 reason: "PPO promotion requires exact non-running experiment, treatment, version and complete media-effect proofs with independent irreversible-effect authorization.")
         }
-        if ["inAppPurchaseSubmissions", "subscriptionSubmissions", "subscriptionGroupSubmissions",
-            "gameCenterAchievementReleases", "gameCenterLeaderboardReleases", "gameCenterLeaderboardSetReleases",
+        if ["gameCenterAchievementReleases", "gameCenterLeaderboardReleases", "gameCenterLeaderboardSetReleases",
             "gameCenterActivityVersionReleases", "gameCenterChallengeVersionReleases"].contains(root) {
             return .init(kind: "native_workflow_required", commands: ["pellar api show", "pellar api list --access native_workflow_required --integration not_integrated"],
-                reason: "The older in-app purchase and subscription submission routes and Game Center release effects have no native lifecycle or authorization gate, so they are not integrated and an exact raw grant cannot enable them. pellar product-review submits later in-app purchase, subscription and subscription-group versions through review submissions.")
+                reason: "Deprecated Game Center release operations have no integrated lifecycle or authorization gate.")
         }
         if operation.operationID == "appStoreVersions_createInstance" {
             return .init(kind: "native_workflow_required", commands: ["pellar app-store-versions prepare-draft", "pellar release", "pellar api run"],
@@ -69,16 +75,11 @@ public enum OfficialAPIMutationPolicy {
         }
         if root == "appStoreVersionExperiments" {
             return .init(kind: "native_workflow_required", commands: ["pellar product-pages", "pellar experiments"],
-                reason: "Experiment lifecycle retains the native state gates, including the disabled stop operation.")
+                reason: "Use experiments stop-prepare for an irreversible stop and the native workflow for starting. Name and traffic-only edits accept exact plans.")
         }
         if operation.method == "DELETE" && ["appAssetLibraryImages", "appAssetLibraryVideos", "appAssetLibraryPlacements"].contains(root) {
             return .init(kind: "native_workflow_required", commands: ["pellar asset-library"],
                 reason: "Material deletion retains placement proofs and independent irreversible confirmation.")
-        }
-        if operation.operationID == "subscriptions_updateInstance" {
-            return .init(kind: "exact_plan", commands: ["pellar api plan", "pellar api run"],
-                reason: "Subscription metadata authoring is available; its prices and offers are left to the account owner.",
-                guardedBodyPointers: OwnerOnlyChange.inlineSubscriptionPricing)
         }
         if root == "appClipDefaultExperiences", ["POST", "PATCH"].contains(operation.method) {
             return .init(kind: "exact_plan", commands: ["pellar api plan", "pellar api run"],
@@ -91,10 +92,16 @@ public enum OfficialAPIMutationPolicy {
     public static func route(input: APIOperationInput, catalog: OfficialAPICatalog) throws -> Route {
         let candidate = try route(operationID: input.operationID, catalog: catalog)
         if let body = input.body {
+            if input.operationID == "appStoreVersionExperimentsV2_updateInstance",
+               case .object(let root) = body, Set(root.keys) == ["data"],
+               case .object(let data)? = root["data"], Set(data.keys) == ["type", "id", "attributes"],
+               case .object(let attributes)? = data["attributes"], !attributes.isEmpty,
+               Set(attributes.keys).isSubset(of: ["name", "trafficProportion"]) {
+                return .init(kind: "exact_plan", commands: ["pellar api plan", "pellar api run"],
+                    reason: "Verify the exact experiment name or traffic split. Starting and stopping require separate authorization.")
+            }
             for pointer in candidate.guardedBodyPointers {
                 guard let value = try? APIJSONPointer.value(in: body, at: pointer) else { continue }
-                // Even an empty or null list could clear prices or offers.
-                if OwnerOnlyChange.inlineSubscriptionPricing.contains(pointer) { return OwnerOnlyChange.pricingAndAvailability.route }
                 if input.operationID.hasPrefix("appClipDefaultExperiences_") || (value != .null && value != .array([])) {
                     return .init(kind: "native_workflow_required", commands: ["pellar api plan prepare", "pellar release"],
                         reason: "Inline protected relationship changes require their separate native preparation workflow.")
@@ -129,15 +136,79 @@ public enum OfficialAPIMutationPolicy {
     }
 }
 
-/// Changes Pellar leaves to the account owner in App Store Connect whatever
-/// grant an agent holds: who can act for the team, what is signed, and what
-/// customers pay and where. Reads of these resources stay available.
+package enum ProductConfiguration: String, CaseIterable, Sendable {
+    case appPriceSchedule = "appPriceSchedules_createInstance"
+    case iapOffer = "inAppPurchaseOfferCodes_createInstance"
+    case subscriptionOffer = "subscriptionOfferCodes_createInstance"
+    case iapCustomCode = "inAppPurchaseOfferCodeCustomCodes_createInstance"
+    case subscriptionCustomCode = "subscriptionOfferCodeCustomCodes_createInstance"
+    case iapBatch = "inAppPurchaseOfferCodeOneTimeUseCodes_createInstance"
+    case subscriptionBatch = "subscriptionOfferCodeOneTimeUseCodes_createInstance"
+    case updateIAPOffer = "inAppPurchaseOfferCodes_updateInstance"
+    case updateSubscriptionOffer = "subscriptionOfferCodes_updateInstance"
+    case updateIAPCustomCode = "inAppPurchaseOfferCodeCustomCodes_updateInstance"
+    case updateSubscriptionCustomCode = "subscriptionOfferCodeCustomCodes_updateInstance"
+    case updateIAPBatch = "inAppPurchaseOfferCodeOneTimeUseCodes_updateInstance"
+    case updateSubscriptionBatch = "subscriptionOfferCodeOneTimeUseCodes_updateInstance"
+    case iapPriceSchedule = "inAppPurchasePriceSchedules_createInstance"
+    case iapAvailability = "inAppPurchaseAvailabilities_createInstance"
+    case subscriptionPrice = "subscriptionPrices_createInstance"
+    case introductoryOffer = "subscriptionIntroductoryOffers_createInstance"
+    case subscriptionUpdate = "subscriptions_updateInstance"
+    case legacyAvailability = "subscriptionAvailabilities_createInstance"
+    case planAvailability = "subscriptionPlanAvailabilities_createInstance"
+    case updatePlanAvailability = "subscriptionPlanAvailabilities_updateInstance"
+    case replaceTerritories = "subscriptionPlanAvailabilities_availableTerritories_replaceToManyRelationship"
+
+    static let promotionalOffers = "/data/relationships/promotionalOffers/data"
+    static let inlineRelationships = ["/data/relationships/prices/data",
+        "/data/relationships/introductoryOffers/data", promotionalOffers]
+
+    package var createdOfferType: String? {
+        switch self {
+        case .iapOffer, .subscriptionOffer, .iapCustomCode, .subscriptionCustomCode, .iapBatch, .subscriptionBatch:
+            String(rawValue.prefix(while: { $0 != "_" }))
+        default: nil
+        }
+    }
+
+    var requiresIssuanceReceipt: Bool {
+        switch self {
+        case .iapBatch, .subscriptionBatch, .iapCustomCode, .subscriptionCustomCode: true
+        default: false
+        }
+    }
+
+    var preview: String {
+        switch self {
+        case .subscriptionUpdate:
+            "Review every subscription term, promotion and cleared relationship. An empty list may remove existing terms. Apple checks eligibility."
+        case .iapOffer, .subscriptionOffer, .iapCustomCode, .subscriptionCustomCode, .iapBatch, .subscriptionBatch:
+            "Check the product, offer, eligibility, prices, environment, expiration and quantity. Authorize creation once. Read one-time values separately into a private file."
+        case .updateIAPOffer, .updateSubscriptionOffer, .updateIAPCustomCode, .updateSubscriptionCustomCode, .updateIAPBatch, .updateSubscriptionBatch:
+            "Check the exact offer or code ID and active status. Deactivation can permanently prevent redemption."
+        default:
+            "Preview the exact product, prices, territories and terms. Empty price lists may remove existing prices. App Store Connect checks the signing key. Verify the result with api run observe."
+        }
+    }
+
+    package init?(input: APIOperationInput) {
+        guard let operation = Self(rawValue: input.operationID) else { return nil }
+        if operation == .subscriptionUpdate {
+            guard let body = input.body, Self.inlineRelationships.contains(where: {
+                (try? APIJSONPointer.value(in: body, at: $0)) != nil
+            }) else { return nil }
+        }
+        self = operation
+    }
+}
+
 public enum OwnerOnlyChange: String, CaseIterable, Sendable {
     case teamAccess = "team access"
     case signingAssets = "signing assets"
     case pricingAndAvailability = "pricing and availability"
 
-    /// Every mutation under these path roots, including their relationship endpoints.
+    /// Default for mutations under these path roots, including relationship endpoints.
     public static let resources: [String: OwnerOnlyChange] = [
         "users": .teamAccess, "userInvitations": .teamAccess,
         "certificates": .signingAssets, "profiles": .signingAssets,
@@ -161,10 +232,6 @@ public enum OwnerOnlyChange: String, CaseIterable, Sendable {
         "/v1/subscriptions/{id}/relationships/introductoryOffers": .pricingAndAvailability,
     ]
 
-    /// `PATCH /v1/subscriptions/{id}` can create prices and offers inline.
-    static let inlineSubscriptionPricing = ["/data/relationships/prices/data",
-        "/data/relationships/introductoryOffers/data", "/data/relationships/promotionalOffers/data"]
-
     init?(root: String, path: String) {
         guard let change = Self.resources[root] ?? Self.relationshipPaths[path] else { return nil }
         self = change
@@ -172,6 +239,6 @@ public enum OwnerOnlyChange: String, CaseIterable, Sendable {
 
     var route: OfficialAPIMutationPolicy.Route {
         .init(kind: "owner_action_required", commands: ["pellar api read", "pellar api show"],
-              reason: "Pellar does not change \(rawValue); the account owner makes this change in App Store Connect. Reads stay available.")
+              reason: "Pellar reserves this \(rawValue) change for the account owner in App Store Connect. Reads stay available.")
     }
 }

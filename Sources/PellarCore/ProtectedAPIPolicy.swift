@@ -37,7 +37,7 @@ public enum ProtectedAPIAction: String, Codable, CaseIterable, Sendable {
         case .addTesterBuilds, .addBuildTesters:
             "Grant the exact individual testers access to these already eligible external TestFlight builds. Apple may send tester invitations. No group creation, build upload or Beta Review submission."
         case .addBuildGroups:
-            "Grant the exact external groups access to these already eligible TestFlight builds. Internal manual assignment remains closed under the observed API restriction. No upload, Beta Review submission or public App Store release."
+            "Grant everyone in the exact selected manual groups access to this eligible TestFlight build. Apple may notify testers or reject the assignment. No upload, Beta Review submission or public App Store release."
         case .createDraftVersion:
             "Create only the explicitly numbered App Store version draft. No source version change, build requirement or binding, metadata replacement, release schedule, review submission or public release."
         case .deleteDraftVersion:

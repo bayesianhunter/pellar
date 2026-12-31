@@ -54,7 +54,7 @@ struct BetaGroupSetup: Sendable {
         if !eligibleIDs.isEmpty { choices.insert("reuse_existing_exact_ids", at: 0) }
         return [
             ["id": "group_choice", "prompt": "Which existing group IDs should be used, or should we create internal, external, or both groups?", "options": .array(choices), "answer": nil],
-            ["id": "internal_settings", "whenGroupChoice": ["create_internal", "create_both"], "prompt": "Choose the internal group name and explicitly confirm automatic access to all existing and future builds; decline to leave it uncreated.", "name": nil, "automaticAllBuildsConfirmed": nil],
+            ["id": "internal_settings", "whenGroupChoice": ["create_internal", "create_both"], "prompt": "Choose the internal group name and explicitly confirm automatic access to all existing and future builds for release delivery. Manual internal assignment requires a separate operation.", "name": nil, "automaticAllBuildsConfirmed": nil],
             ["id": "external_settings", "whenGroupChoice": ["create_external", "create_both"], "prompt": "Choose the external group name, closed/invitation-only or public-link access, and the exact public-link cap (1-10000) or explicitly unbounded access.", "name": nil, "accessOptions": ["closed_group", "public_link"], "access": nil, "limitEnabled": nil, "limit": nil],
         ]
     }

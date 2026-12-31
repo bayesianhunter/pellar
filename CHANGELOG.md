@@ -4,6 +4,32 @@ Pellar has one version number, reported as `version` and as `contractVersion`
 in every JSON envelope. See [docs/contract.md](docs/contract.md) §22 for the
 versioning rules.
 
+## 0.71.1 (unreleased)
+
+- Set app prices and configure In-App Purchase and subscription prices, sales
+  territories, introductory, promotional and win-back offers and offer codes
+  with an authorized App Store Connect key. Download one-time codes separately
+  into a private file.
+- Manage team roles, invitations, app visibility, signing resources and device
+  registrations. Configure app availability and end preorders.
+- Submit products and subscription groups for review on their own, or product
+  versions together with an app version. The preview states when approval can
+  release the app to customers.
+- Configure, cancel or complete a phased update. Stop a running product page
+  experiment. The preview says that a stop is permanent and has not been
+  verified on live App Store Connect.
+- Assign a build to a manual internal TestFlight group outside release plans.
+- Verify the exact result of each change with the original key, and recheck a
+  delayed result without repeating the write. Save response-only evidence
+  separately.
+- Treat null optional fields and an absent to-one resource in an official
+  response as no value, and list them, instead of reporting a schema failure.
+- Explain how to recommend a custom product page before App Store Connect
+  access is set up, what a linked keyword changes, and that Apple's product
+  names count as trademarks.
+- Explain that macOS may ask for access to Downloads during `init`, that the
+  command waits for the answer, and how to avoid it.
+
 ## 0.71.0 (2026-12-29)
 
 - Preview approved localized keyword IDs and exact changes for custom product

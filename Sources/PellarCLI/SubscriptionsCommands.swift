@@ -72,6 +72,33 @@ public struct SubscriptionsInspectCommand: AsyncParsableCommand {
                 let availabilities = try await client.listPlanAvailabilities(
                     subscriptionID: subscription.id
                 )
+                func priceFields(_ price: ASCSubscriptionPriceResource) -> [String: JSONValue] {
+                    let point = price.relationships?.subscriptionPricePoint?.data?.id
+                    return [
+                        "id": .string(price.id),
+                        "startDate": price.attributes?.startDate.map(JSONValue.string) ?? .null,
+                        "preserved": price.attributes?.preserved.map(JSONValue.bool) ?? .null,
+                        "pricePointId": point.map(JSONValue.string) ?? .null,
+                        "customerPrice": point.flatMap { pricePointValues[$0] ?? nil }.map(JSONValue.string) ?? .null,
+                    ]
+                }
+                let product = subscription.attributes?.productId ?? subscription.id
+                let plans = Set(availabilities.compactMap { $0.attributes?.planType })
+                let unmatchedPrices = prices.filter { price in
+                    guard let plan = price.attributes?.planType else { return true }
+                    return !plans.contains(plan)
+                }.map { price in
+                    var fields = priceFields(price)
+                    let plan = price.attributes?.planType
+                    fields["planType"] = plan.map(JSONValue.string) ?? .null
+                    let point = price.relationships?.subscriptionPricePoint?.data?.id
+                    let amount = point.flatMap { pricePointValues[$0] ?? nil } ?? "price-unavailable"
+                    human.append("\(product)  \(plan ?? "-")  no matching availability  \(territory)  \(amount)")
+                    return JSONValue.object(fields)
+                }
+                if availabilities.isEmpty && prices.isEmpty {
+                    human.append("\(product)  \(territory)  no plan availability or prices returned")
+                }
                 var planJSON: [JSONValue] = []
 
                 for availability in availabilities {
@@ -80,17 +107,11 @@ public struct SubscriptionsInspectCommand: AsyncParsableCommand {
                     )
                     let matched = territories.first { $0.id == territory }
                     let planType = availability.attributes?.planType
-                    let planPrices = prices.filter { $0.attributes?.planType == planType }
-                    let priceJSON: [JSONValue] = planPrices.map { price in
-                        let pricePointID = price.relationships?.subscriptionPricePoint?.data?.id
-                        return .object([
-                            "id": .string(price.id),
-                            "startDate": price.attributes?.startDate.map(JSONValue.string) ?? .null,
-                            "preserved": price.attributes?.preserved.map(JSONValue.bool) ?? .null,
-                            "pricePointId": pricePointID.map(JSONValue.string) ?? .null,
-                            "customerPrice": pricePointID.flatMap { pricePointValues[$0] ?? nil }.map(JSONValue.string) ?? .null,
-                            "isEffectiveNow": .bool(currentPriceIDs.contains(price.id)),
-                        ])
+                    let planPrices = prices.filter { planType != nil && $0.attributes?.planType == planType }
+                    let priceJSON = planPrices.map { price in
+                        var fields = priceFields(price)
+                        fields["isEffectiveNow"] = .bool(currentPriceIDs.contains(price.id))
+                        return JSONValue.object(fields)
                     }
                     planJSON.append(.object([
                         "id": .string(availability.id),
@@ -104,7 +125,7 @@ public struct SubscriptionsInspectCommand: AsyncParsableCommand {
                         .flatMap { $0.relationships?.subscriptionPricePoint?.data?.id }
                         .flatMap { pricePointValues[$0] ?? nil }
                     human.append([
-                        subscription.attributes?.productId ?? subscription.id,
+                        product,
                         planType ?? "-",
                         matched == nil ? "unavailable" : "available",
                         territory,
@@ -133,6 +154,7 @@ public struct SubscriptionsInspectCommand: AsyncParsableCommand {
                         ])
                     }),
                     "plans": .array(planJSON),
+                    "unmatchedPrices": .array(unmatchedPrices),
                 ]))
             }
         }

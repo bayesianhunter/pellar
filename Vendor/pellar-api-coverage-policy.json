@@ -405,7 +405,7 @@
         }
       ],
       "limitations": [
-        "Internal automatic groups and external manual groups only; no tester lifecycle or group deletion. Group completion is not build availability."
+        "Group management supports automatic and manual internal groups and manual external groups. Release plans require automatic distribution for internal groups."
       ]
     },
     {
@@ -530,7 +530,7 @@
         }
       ],
       "limitations": [
-        "Only exact approved builds and selected external groups; internal automatic availability is observed."
+        "Release plans assign builds only to external manual groups. Internal groups require automatic access and observed build visibility."
       ]
     },
     {
@@ -823,7 +823,8 @@
         "pellar custom-product-pages",
         "pellar experiments",
         "pellar asset-library review-prepare",
-        "pellar asset-library review-status"
+        "pellar asset-library review-status",
+        "pellar experiments stop-prepare"
       ],
       "selectors": [
         {
@@ -862,7 +863,7 @@
         }
       ],
       "limitations": [
-        "Experiment start is supported; stop is blocked pending verified semantics. A shared PATCH endpoint does not mean every attribute/state is supported.",
+        "A running experiment stop is irreversible and has no live verification. Obtain separate confirmation and verify its terminal state. Traffic and name edits can use exact plans.",
         "Standalone asset review supports only processed, unplaced assets on an app with a live version; approval is not storefront publication. Direct live-version creative replacement is not integrated.",
         "Exact draft treatment icon selection is integrated. Missing or incomplete published-build icon evidence remains notValidated; neither configuration readback nor promotion proves customer visibility."
       ]
@@ -963,7 +964,7 @@
         }
       ],
       "limitations": [
-        "Supports explicit inactive configuration/cancellation only in PREPARE_FOR_SUBMISSION; pause/resume/complete only on the same already-public VALID, unexpired APP_STORE_ELIGIBLE binary.",
+        "Configure or cancel an inactive phase for an eligible update. Pause, resume or complete on the same published binary, including immediate completion of a published inactive phase.",
         "Requires current enabled registry policy and another same-platform prior public-release witness; never permits initial public release or ambiguous/null/reset/restart transitions.",
         "Uses independent exact API context/grant and single-dispatch journal. Apple pause budget units are not inferred. No real-account verification."
       ]
@@ -1098,15 +1099,18 @@
     },
     {
       "id": "product_review",
-      "title": "Subsequent product version review and review screenshots",
+      "title": "Product version review, bound binary submission and review screenshots",
       "commands": [
         "pellar product-review"
       ],
       "operationIDs": [
+        "appStoreVersions_appStoreVersionLocalizations_getToManyRelated",
+        "appStoreVersions_getInstance",
         "apps_appStoreVersions_getToManyRelated",
         "apps_getInstance",
         "apps_inAppPurchasesV2_getToManyRelated",
         "apps_subscriptionGroups_getToManyRelated",
+        "builds_getInstance",
         "inAppPurchaseAppStoreReviewScreenshots_createInstance",
         "inAppPurchaseAppStoreReviewScreenshots_getInstance",
         "inAppPurchaseAppStoreReviewScreenshots_updateInstance",
@@ -1172,7 +1176,7 @@
         }
       ],
       "limitations": [
-        "Subsequent versions only with readable prior approval evidence; first-type joint binary API workflow is unconfirmed. Exact product/group targets and independent screenshot/review grants.",
+        "First products require a joint plan with a bound app version and build. Confirm all review items and the exact release policy. Screenshot upload is independent.",
         "Unknown writes are observed, never replayed through a new plan. Fully known draft adoption requires a new exact plan and grant.",
         "Screenshot upload supports new required material; existing-image replacement/deletion and unsafe partial-transfer replay are not integrated. Approval and sale visibility remain separate."
       ]
@@ -1208,6 +1212,626 @@
       "limitations": [
         "Only exact non-running experiments and complete before/after media coverage; automatic stop and winner selection are outside scope.",
         "Irreversible media promotion does not replace the default binary icon; HTTP success, business readback, original-run attribution and customer visibility are separate."
+      ]
+    },
+    {
+      "id": "product_configuration",
+      "title": "App, IAP and subscription prices, product territories, introductory offers and offer codes",
+      "commands": [
+        "pellar api read",
+        "pellar api plan",
+        "pellar api run"
+      ],
+      "operationIDs": [
+        "inAppPurchasePriceSchedules_createInstance",
+        "inAppPurchaseAvailabilities_createInstance",
+        "subscriptionPrices_createInstance",
+        "subscriptionIntroductoryOffers_createInstance",
+        "subscriptions_updateInstance",
+        "subscriptionAvailabilities_createInstance",
+        "subscriptionPlanAvailabilities_createInstance",
+        "subscriptionPlanAvailabilities_updateInstance",
+        "subscriptionPlanAvailabilities_availableTerritories_replaceToManyRelationship",
+        "appPriceSchedules_createInstance",
+        "subscriptionOfferCodes_createInstance",
+        "subscriptionOfferCodes_updateInstance",
+        "subscriptionOfferCodeCustomCodes_createInstance",
+        "subscriptionOfferCodeCustomCodes_updateInstance",
+        "subscriptionOfferCodeOneTimeUseCodes_createInstance",
+        "subscriptionOfferCodeOneTimeUseCodes_updateInstance",
+        "inAppPurchaseOfferCodes_createInstance",
+        "inAppPurchaseOfferCodes_updateInstance",
+        "inAppPurchaseOfferCodeCustomCodes_createInstance",
+        "inAppPurchaseOfferCodeCustomCodes_updateInstance",
+        "inAppPurchaseOfferCodeOneTimeUseCodes_createInstance",
+        "inAppPurchaseOfferCodeOneTimeUseCodes_updateInstance"
+      ],
+      "selectors": [],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/IAPConfigurationObservationTests.swift",
+          "operationIDs": [
+            "appPriceSchedules_createInstance",
+            "inAppPurchasePriceSchedules_createInstance",
+            "inAppPurchaseAvailabilities_createInstance"
+          ],
+          "scope": "Synthetic app and IAP price schedules and IAP market changes with parent-scoped readback of base territory, exact manual prices and markets.",
+          "observedAt": "2026-12-29"
+        },
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/SubscriptionTermsObservationTests.swift",
+          "operationIDs": [
+            "subscriptionPrices_createInstance",
+            "subscriptionIntroductoryOffers_createInstance",
+            "subscriptions_updateInstance"
+          ],
+          "scope": "Synthetic subscription pricing, two-week trial and inline terms with exact plan dispatch and matching or conflicting readback.",
+          "observedAt": "2026-12-29"
+        },
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/SubscriptionAvailabilityObservationTests.swift",
+          "operationIDs": [
+            "subscriptionAvailabilities_createInstance",
+            "subscriptionPlanAvailabilities_createInstance",
+            "subscriptionPlanAvailabilities_updateInstance",
+            "subscriptionPlanAvailabilities_availableTerritories_replaceToManyRelationship"
+          ],
+          "scope": "Synthetic legacy and plan-specific availability, including market replacement and mismatched results.",
+          "observedAt": "2026-12-29"
+        },
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/ProductConfigurationTestSupport.swift",
+          "scope": "Shared exact grant, single dispatch and observation journal fixture."
+        },
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarCLITests/ProductPricingCommandTests.swift",
+          "scope": "CLI price preview, signer checks, delayed observation and 403 refusal."
+        },
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/OfferCodeCampaignObservationTests.swift",
+          "operationIDs": [
+            "subscriptionOfferCodes_createInstance",
+            "inAppPurchaseOfferCodes_createInstance"
+          ],
+          "scope": "Synthetic subscription and IAP offer creation, eligibility and full price comparison under the original product.",
+          "observedAt": "2026-12-29"
+        },
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/OfferCodeObservationTests.swift",
+          "operationIDs": [
+            "subscriptionOfferCodes_updateInstance",
+            "subscriptionOfferCodeCustomCodes_createInstance",
+            "subscriptionOfferCodeCustomCodes_updateInstance",
+            "subscriptionOfferCodeOneTimeUseCodes_createInstance",
+            "subscriptionOfferCodeOneTimeUseCodes_updateInstance",
+            "inAppPurchaseOfferCodes_updateInstance",
+            "inAppPurchaseOfferCodeCustomCodes_createInstance",
+            "inAppPurchaseOfferCodeCustomCodes_updateInstance",
+            "inAppPurchaseOfferCodeOneTimeUseCodes_createInstance",
+            "inAppPurchaseOfferCodeOneTimeUseCodes_updateInstance"
+          ],
+          "scope": "Synthetic custom codes, one-time batches and active state updates verified by exact resource ID.",
+          "observedAt": "2026-12-29"
+        }
+      ],
+      "limitations": [
+        "App Store Connect checks the signing key. Each plan covers one exact operation. A matching readback verifies configured terms only.",
+        "Preview every removal, promotion and tier. Standalone app promo codes have no operation in this snapshot. Redeemable CSV files require an explicit private read."
+      ]
+    },
+    {
+      "id": "signing_assets",
+      "title": "Signing assets, identifiers and device registrations",
+      "commands": [
+        "pellar api read",
+        "pellar api plan",
+        "pellar api run"
+      ],
+      "operationIDs": [
+        "alternativeDistributionKeys_createInstance",
+        "alternativeDistributionKeys_deleteInstance",
+        "bundleIdCapabilities_createInstance",
+        "bundleIdCapabilities_deleteInstance",
+        "bundleIdCapabilities_updateInstance",
+        "bundleIds_createInstance",
+        "bundleIds_deleteInstance",
+        "bundleIds_updateInstance",
+        "certificates_createInstance",
+        "certificates_deleteInstance",
+        "certificates_updateInstance",
+        "devices_createInstance",
+        "devices_updateInstance",
+        "merchantIds_createInstance",
+        "merchantIds_deleteInstance",
+        "merchantIds_updateInstance",
+        "passTypeIds_createInstance",
+        "passTypeIds_deleteInstance",
+        "passTypeIds_updateInstance",
+        "profiles_createInstance",
+        "profiles_deleteInstance"
+      ],
+      "selectors": [],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/SigningAssetObservationTests.swift",
+          "operationIDs": [
+            "alternativeDistributionKeys_createInstance",
+            "alternativeDistributionKeys_deleteInstance",
+            "bundleIdCapabilities_createInstance",
+            "bundleIdCapabilities_deleteInstance",
+            "bundleIdCapabilities_updateInstance",
+            "bundleIds_createInstance",
+            "bundleIds_deleteInstance",
+            "bundleIds_updateInstance",
+            "certificates_createInstance",
+            "certificates_deleteInstance",
+            "certificates_updateInstance",
+            "devices_createInstance",
+            "devices_updateInstance",
+            "merchantIds_createInstance",
+            "merchantIds_deleteInstance",
+            "merchantIds_updateInstance",
+            "passTypeIds_createInstance",
+            "passTypeIds_deleteInstance",
+            "passTypeIds_updateInstance",
+            "profiles_createInstance",
+            "profiles_deleteInstance"
+          ],
+          "scope": "Synthetic signing, identifiers, capabilities and devices through the real plan, journal and injected transport. Capability changes without a bundle ID stay unverified.",
+          "observedAt": "2026-12-29"
+        }
+      ],
+      "limitations": [
+        "Inspect dependent apps and services before removal or revocation. Capability edits and removals require the original bundle to verify. Certificate issuance does not prove local signing."
+      ]
+    },
+    {
+      "id": "team_access",
+      "title": "Team invitations, users and app visibility",
+      "commands": [
+        "pellar api read",
+        "pellar api plan",
+        "pellar api run"
+      ],
+      "operationIDs": [
+        "userInvitations_createInstance",
+        "userInvitations_deleteInstance",
+        "users_deleteInstance",
+        "users_updateInstance",
+        "users_visibleApps_deleteToManyRelationship",
+        "users_visibleApps_replaceToManyRelationship",
+        "users_visibleApps_createToManyRelationship"
+      ],
+      "selectors": [],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/TeamAndSubmissionObservationTests.swift",
+          "operationIDs": [
+            "userInvitations_createInstance",
+            "userInvitations_deleteInstance",
+            "users_deleteInstance",
+            "users_updateInstance",
+            "users_visibleApps_deleteToManyRelationship",
+            "users_visibleApps_replaceToManyRelationship",
+            "users_visibleApps_createToManyRelationship"
+          ],
+          "scope": "Synthetic invitation, role, access and removal requests with scoped team readback.",
+          "observedAt": "2026-12-29"
+        }
+      ],
+      "limitations": [
+        "Preview the exact team and app scope. A matching invitation does not prove email delivery or acceptance. A lost creation receipt requires manual inspection."
+      ]
+    },
+    {
+      "id": "availability_and_offers",
+      "title": "App territories and preorders, subscription price removal and offer changes",
+      "commands": [
+        "pellar api read",
+        "pellar api plan",
+        "pellar api run"
+      ],
+      "operationIDs": [
+        "endAppAvailabilityPreOrders_createInstance",
+        "subscriptionIntroductoryOffers_deleteInstance",
+        "subscriptionIntroductoryOffers_updateInstance",
+        "subscriptionPrices_deleteInstance",
+        "subscriptionPromotionalOffers_createInstance",
+        "subscriptionPromotionalOffers_deleteInstance",
+        "subscriptionPromotionalOffers_updateInstance",
+        "subscriptions_introductoryOffers_deleteToManyRelationship",
+        "subscriptions_prices_deleteToManyRelationship",
+        "territoryAvailabilities_updateInstance",
+        "winBackOffers_createInstance",
+        "winBackOffers_deleteInstance",
+        "winBackOffers_updateInstance",
+        "appAvailabilitiesV2_createInstance"
+      ],
+      "selectors": [],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/CommerceChangeObservationTests.swift",
+          "operationIDs": [
+            "endAppAvailabilityPreOrders_createInstance",
+            "subscriptionIntroductoryOffers_deleteInstance",
+            "subscriptionIntroductoryOffers_updateInstance",
+            "subscriptionPrices_deleteInstance",
+            "subscriptionPromotionalOffers_createInstance",
+            "subscriptionPromotionalOffers_deleteInstance",
+            "subscriptionPromotionalOffers_updateInstance",
+            "subscriptions_introductoryOffers_deleteToManyRelationship",
+            "subscriptions_prices_deleteToManyRelationship",
+            "territoryAvailabilities_updateInstance",
+            "winBackOffers_createInstance",
+            "winBackOffers_deleteInstance",
+            "winBackOffers_updateInstance",
+            "appAvailabilitiesV2_createInstance"
+          ],
+          "scope": "Synthetic availability, preorder, price and offer writes. Tests distinguish exact state matches from parent-only or incomplete observations.",
+          "observedAt": "2026-12-29"
+        }
+      ],
+      "limitations": [
+        "Read all pages under the original parent for territory edits, ending preorders, direct price removal and introductory offer changes. Verify omitted plan types and inline win-back prices separately."
+      ]
+    },
+    {
+      "id": "standalone_product_submissions",
+      "title": "Standalone product and subscription group submissions",
+      "commands": [
+        "pellar api read",
+        "pellar api plan",
+        "pellar api run"
+      ],
+      "operationIDs": [
+        "inAppPurchaseSubmissions_createInstance",
+        "subscriptionGroupSubmissions_createInstance",
+        "subscriptionSubmissions_createInstance"
+      ],
+      "selectors": [],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/TeamAndSubmissionObservationTests.swift",
+          "operationIDs": [
+            "inAppPurchaseSubmissions_createInstance",
+            "subscriptionGroupSubmissions_createInstance",
+            "subscriptionSubmissions_createInstance"
+          ],
+          "scope": "Synthetic product and group submissions with target-specific review state checks.",
+          "observedAt": "2026-12-29"
+        }
+      ],
+      "limitations": [
+        "Review status cannot prove attribution, approval or first-product joint submission with a binary. Use product-review for version-based workflows."
+      ]
+    },
+    {
+      "id": "exact_resource_change",
+      "title": "Exact resource changes and readback",
+      "commands": [
+        "pellar api show",
+        "pellar api read",
+        "pellar api plan",
+        "pellar api run"
+      ],
+      "operationIDs": [
+        "accessibilityDeclarations_createInstance",
+        "accessibilityDeclarations_deleteInstance",
+        "accessibilityDeclarations_updateInstance",
+        "ageRatingDeclarations_updateInstance",
+        "alternativeDistributionDomains_createInstance",
+        "alternativeDistributionDomains_deleteInstance",
+        "alternativeDistributionPackages_createInstance",
+        "analyticsReportRequests_createInstance",
+        "analyticsReportRequests_deleteInstance",
+        "androidToIosAppMappingDetails_createInstance",
+        "androidToIosAppMappingDetails_deleteInstance",
+        "androidToIosAppMappingDetails_updateInstance",
+        "appClipAdvancedExperienceImages_createInstance",
+        "appClipAdvancedExperienceImages_updateInstance",
+        "appClipAdvancedExperiences_createInstance",
+        "appClipAdvancedExperiences_updateInstance",
+        "appClipAppStoreReviewDetails_createInstance",
+        "appClipAppStoreReviewDetails_updateInstance",
+        "appClipDefaultExperienceLocalizations_createInstance",
+        "appClipDefaultExperienceLocalizations_deleteInstance",
+        "appClipDefaultExperienceLocalizations_updateInstance",
+        "appClipDefaultExperiences_createInstance",
+        "appClipDefaultExperiences_deleteInstance",
+        "appClipDefaultExperiences_updateInstance",
+        "appClipHeaderImages_createInstance",
+        "appClipHeaderImages_deleteInstance",
+        "appClipHeaderImages_updateInstance",
+        "appCustomProductPageLocalizations_deleteInstance",
+        "appCustomProductPageVersions_updateInstance",
+        "appCustomProductPages_deleteInstance",
+        "appEncryptionDeclarationDocuments_createInstance",
+        "appEncryptionDeclarationDocuments_updateInstance",
+        "appEncryptionDeclarations_createInstance",
+        "appEventLocalizations_createInstance",
+        "appEventLocalizations_deleteInstance",
+        "appEventLocalizations_updateInstance",
+        "appEventScreenshots_createInstance",
+        "appEventScreenshots_deleteInstance",
+        "appEventScreenshots_updateInstance",
+        "appEventVideoClips_createInstance",
+        "appEventVideoClips_deleteInstance",
+        "appEventVideoClips_updateInstance",
+        "appEvents_createInstance",
+        "appEvents_deleteInstance",
+        "appEvents_updateInstance",
+        "appInfoLocalizations_deleteInstance",
+        "appInfos_updateInstance",
+        "appPreviewSets_appPreviews_replaceToManyRelationship",
+        "appPreviewSets_createInstance",
+        "appPreviewSets_deleteInstance",
+        "appPreviews_createInstance",
+        "appPreviews_deleteInstance",
+        "appPreviews_updateInstance",
+        "appScreenshotSets_appScreenshots_replaceToManyRelationship",
+        "appScreenshotSets_deleteInstance",
+        "appStoreReviewDetails_createInstance",
+        "appStoreVersionExperimentTreatmentLocalizations_deleteInstance",
+        "appStoreVersionExperimentTreatments_deleteInstance",
+        "appStoreVersionLocalizations_deleteInstance",
+        "appStoreVersionLocalizations_searchKeywords_createToManyRelationship",
+        "appStoreVersionLocalizations_searchKeywords_deleteToManyRelationship",
+        "appTags_updateInstance",
+        "apps_betaTesters_deleteToManyRelationship",
+        "apps_promotedPurchases_replaceToManyRelationship",
+        "apps_updateInstance",
+        "backgroundAssetUploadFiles_createInstance",
+        "backgroundAssetUploadFiles_updateInstance",
+        "backgroundAssetVersions_createInstance",
+        "backgroundAssets_createInstance",
+        "backgroundAssets_updateInstance",
+        "betaAppClipInvocationLocalizations_createInstance",
+        "betaAppClipInvocationLocalizations_deleteInstance",
+        "betaAppClipInvocationLocalizations_updateInstance",
+        "betaAppClipInvocations_createInstance",
+        "betaAppClipInvocations_deleteInstance",
+        "betaAppClipInvocations_updateInstance",
+        "betaAppLocalizations_deleteInstance",
+        "betaBuildLocalizations_deleteInstance",
+        "betaFeedbackCrashSubmissions_deleteInstance",
+        "betaFeedbackScreenshotSubmissions_deleteInstance",
+        "betaGroups_betaTesters_deleteToManyRelationship",
+        "betaGroups_builds_deleteToManyRelationship",
+        "betaGroups_deleteInstance",
+        "betaLicenseAgreements_updateInstance",
+        "betaRecruitmentCriteria_createInstance",
+        "betaRecruitmentCriteria_deleteInstance",
+        "betaRecruitmentCriteria_updateInstance",
+        "betaTesters_apps_deleteToManyRelationship",
+        "betaTesters_betaGroups_deleteToManyRelationship",
+        "betaTesters_builds_deleteToManyRelationship",
+        "betaTesters_deleteInstance",
+        "buildBetaDetails_updateInstance",
+        "builds_appEncryptionDeclaration_updateToOneRelationship",
+        "builds_betaGroups_deleteToManyRelationship",
+        "builds_individualTesters_deleteToManyRelationship",
+        "ciBuildRuns_createInstance",
+        "ciProducts_deleteInstance",
+        "ciWorkflows_createInstance",
+        "ciWorkflows_deleteInstance",
+        "ciWorkflows_updateInstance",
+        "customerReviewResponses_createInstance",
+        "customerReviewResponses_deleteInstance",
+        "endUserLicenseAgreements_createInstance",
+        "endUserLicenseAgreements_deleteInstance",
+        "endUserLicenseAgreements_updateInstance",
+        "gameCenterAchievementImagesV2_createInstance",
+        "gameCenterAchievementImagesV2_deleteInstance",
+        "gameCenterAchievementImagesV2_updateInstance",
+        "gameCenterAchievementLocalizationsV2_createInstance",
+        "gameCenterAchievementLocalizationsV2_deleteInstance",
+        "gameCenterAchievementLocalizationsV2_updateInstance",
+        "gameCenterAchievementVersionsV2_createInstance",
+        "gameCenterAchievementsV2_activity_updateToOneRelationship",
+        "gameCenterAchievementsV2_createInstance",
+        "gameCenterAchievementsV2_deleteInstance",
+        "gameCenterAchievementsV2_updateInstance",
+        "gameCenterActivities_achievementsV2_createToManyRelationship",
+        "gameCenterActivities_achievementsV2_deleteToManyRelationship",
+        "gameCenterActivities_createInstance",
+        "gameCenterActivities_deleteInstance",
+        "gameCenterActivities_leaderboardsV2_createToManyRelationship",
+        "gameCenterActivities_leaderboardsV2_deleteToManyRelationship",
+        "gameCenterActivities_updateInstance",
+        "gameCenterActivityImages_createInstance",
+        "gameCenterActivityImages_deleteInstance",
+        "gameCenterActivityImages_updateInstance",
+        "gameCenterActivityLocalizations_createInstance",
+        "gameCenterActivityLocalizations_deleteInstance",
+        "gameCenterActivityLocalizations_updateInstance",
+        "gameCenterActivityVersions_createInstance",
+        "gameCenterActivityVersions_updateInstance",
+        "gameCenterAppVersions_compatibilityVersions_createToManyRelationship",
+        "gameCenterAppVersions_compatibilityVersions_deleteToManyRelationship",
+        "gameCenterAppVersions_createInstance",
+        "gameCenterAppVersions_updateInstance",
+        "gameCenterChallengeImages_createInstance",
+        "gameCenterChallengeImages_deleteInstance",
+        "gameCenterChallengeImages_updateInstance",
+        "gameCenterChallengeLocalizations_createInstance",
+        "gameCenterChallengeLocalizations_deleteInstance",
+        "gameCenterChallengeLocalizations_updateInstance",
+        "gameCenterChallengeVersions_createInstance",
+        "gameCenterChallenges_createInstance",
+        "gameCenterChallenges_deleteInstance",
+        "gameCenterChallenges_leaderboardV2_updateToOneRelationship",
+        "gameCenterChallenges_updateInstance",
+        "gameCenterDetailPlayers_updateInstance",
+        "gameCenterDetails_challengesMinimumPlatformVersions_replaceToManyRelationship",
+        "gameCenterDetails_createInstance",
+        "gameCenterDetails_gameCenterAchievementsV2_replaceToManyRelationship",
+        "gameCenterDetails_gameCenterLeaderboardSetsV2_replaceToManyRelationship",
+        "gameCenterDetails_gameCenterLeaderboardsV2_replaceToManyRelationship",
+        "gameCenterDetails_updateInstance",
+        "gameCenterGroups_createInstance",
+        "gameCenterGroups_deleteInstance",
+        "gameCenterGroups_gameCenterAchievementsV2_replaceToManyRelationship",
+        "gameCenterGroups_gameCenterLeaderboardSetsV2_replaceToManyRelationship",
+        "gameCenterGroups_gameCenterLeaderboardsV2_replaceToManyRelationship",
+        "gameCenterGroups_updateInstance",
+        "gameCenterLeaderboardImagesV2_createInstance",
+        "gameCenterLeaderboardImagesV2_deleteInstance",
+        "gameCenterLeaderboardImagesV2_updateInstance",
+        "gameCenterLeaderboardLocalizationsV2_createInstance",
+        "gameCenterLeaderboardLocalizationsV2_deleteInstance",
+        "gameCenterLeaderboardLocalizationsV2_updateInstance",
+        "gameCenterLeaderboardSetImagesV2_createInstance",
+        "gameCenterLeaderboardSetImagesV2_deleteInstance",
+        "gameCenterLeaderboardSetImagesV2_updateInstance",
+        "gameCenterLeaderboardSetLocalizationsV2_createInstance",
+        "gameCenterLeaderboardSetLocalizationsV2_deleteInstance",
+        "gameCenterLeaderboardSetLocalizationsV2_updateInstance",
+        "gameCenterLeaderboardSetMemberLocalizations_createInstance",
+        "gameCenterLeaderboardSetMemberLocalizations_deleteInstance",
+        "gameCenterLeaderboardSetMemberLocalizations_updateInstance",
+        "gameCenterLeaderboardSetVersionsV2_createInstance",
+        "gameCenterLeaderboardSetsV2_createInstance",
+        "gameCenterLeaderboardSetsV2_deleteInstance",
+        "gameCenterLeaderboardSetsV2_gameCenterLeaderboards_createToManyRelationship",
+        "gameCenterLeaderboardSetsV2_gameCenterLeaderboards_deleteToManyRelationship",
+        "gameCenterLeaderboardSetsV2_gameCenterLeaderboards_replaceToManyRelationship",
+        "gameCenterLeaderboardSetsV2_updateInstance",
+        "gameCenterLeaderboardVersionsV2_createInstance",
+        "gameCenterLeaderboardsV2_activity_updateToOneRelationship",
+        "gameCenterLeaderboardsV2_challenge_updateToOneRelationship",
+        "gameCenterLeaderboardsV2_createInstance",
+        "gameCenterLeaderboardsV2_deleteInstance",
+        "gameCenterLeaderboardsV2_updateInstance",
+        "gameCenterMatchmakingQueues_createInstance",
+        "gameCenterMatchmakingQueues_deleteInstance",
+        "gameCenterMatchmakingQueues_updateInstance",
+        "gameCenterMatchmakingRuleSets_createInstance",
+        "gameCenterMatchmakingRuleSets_deleteInstance",
+        "gameCenterMatchmakingRuleSets_updateInstance",
+        "gameCenterMatchmakingRules_createInstance",
+        "gameCenterMatchmakingRules_deleteInstance",
+        "gameCenterMatchmakingRules_updateInstance",
+        "gameCenterMatchmakingTeams_createInstance",
+        "gameCenterMatchmakingTeams_deleteInstance",
+        "gameCenterMatchmakingTeams_updateInstance",
+        "gameCenterScoreModerations_updateInstance",
+        "inAppPurchaseAppStoreReviewScreenshots_deleteInstance",
+        "inAppPurchaseImagesV2_createInstance",
+        "inAppPurchaseImagesV2_deleteInstance",
+        "inAppPurchaseImagesV2_updateInstance",
+        "inAppPurchaseImages_createInstance",
+        "inAppPurchaseImages_deleteInstance",
+        "inAppPurchaseImages_updateInstance",
+        "inAppPurchaseLocalizationsV2_deleteInstance",
+        "inAppPurchaseLocalizations_createInstance",
+        "inAppPurchaseLocalizations_deleteInstance",
+        "inAppPurchaseLocalizations_updateInstance",
+        "inAppPurchasesV2_createInstance",
+        "inAppPurchasesV2_deleteInstance",
+        "inAppPurchasesV2_updateInstance",
+        "marketplaceSearchDetails_createInstance",
+        "marketplaceSearchDetails_deleteInstance",
+        "marketplaceSearchDetails_updateInstance",
+        "nominations_createInstance",
+        "nominations_deleteInstance",
+        "nominations_updateInstance",
+        "promotedPurchases_createInstance",
+        "promotedPurchases_deleteInstance",
+        "promotedPurchases_updateInstance",
+        "retentionOffers_createInstance",
+        "routingAppCoverages_createInstance",
+        "routingAppCoverages_deleteInstance",
+        "routingAppCoverages_updateInstance",
+        "sandboxTestersV2_updateInstance",
+        "subscriptionAppStoreReviewScreenshots_deleteInstance",
+        "subscriptionGracePeriods_updateInstance",
+        "subscriptionGroupLocalizationsV2_deleteInstance",
+        "subscriptionGroupLocalizations_createInstance",
+        "subscriptionGroupLocalizations_deleteInstance",
+        "subscriptionGroupLocalizations_updateInstance",
+        "subscriptionGroups_createInstance",
+        "subscriptionGroups_deleteInstance",
+        "subscriptionGroups_updateInstance",
+        "subscriptionImagesV2_createInstance",
+        "subscriptionImagesV2_deleteInstance",
+        "subscriptionImagesV2_updateInstance",
+        "subscriptionImages_createInstance",
+        "subscriptionImages_deleteInstance",
+        "subscriptionImages_updateInstance",
+        "subscriptionLocalizationsV2_deleteInstance",
+        "subscriptionLocalizations_createInstance",
+        "subscriptionLocalizations_deleteInstance",
+        "subscriptionLocalizations_updateInstance",
+        "subscriptions_createInstance",
+        "subscriptions_deleteInstance",
+        "webhooks_createInstance",
+        "webhooks_deleteInstance",
+        "webhooks_updateInstance"
+      ],
+      "selectors": [],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/OfficialOperationDispatchTests.swift",
+          "scope": "Injected execution, denial and lost responses. Resource state and delivery require separate evidence."
+        },
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/ResourceMutationObservationTests.swift",
+          "scope": "Group creation with parent proof, ordered screenshot replacement and original parent membership before removal."
+        },
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/GameCenterRelationshipObservationTests.swift",
+          "scope": "Embedded Game Center relationship changes and observation under the original parent."
+        }
+      ],
+      "limitations": [
+        "Read the original resource first. Compare the requested fields or membership under the original signer. See api show for parent inputs and limits. Missing receipts, incomplete sets, secret values or unseen fields cannot establish a match."
+      ]
+    },
+    {
+      "id": "exact_response_check",
+      "title": "Exact dispatch and private response verification",
+      "commands": [
+        "pellar api show",
+        "pellar api read",
+        "pellar api plan",
+        "pellar api run"
+      ],
+      "operationIDs": [
+        "betaTesterInvitations_createInstance",
+        "buildBetaNotifications_createInstance",
+        "gameCenterLeaderboardEntrySubmissions_createInstance",
+        "gameCenterMatchmakingRuleSetTests_createInstance",
+        "gameCenterPlayerAchievementSubmissions_createInstance",
+        "sandboxTestersClearPurchaseHistoryRequestV2_createInstance",
+        "subscriptionPriceChangePreviews_createInstance",
+        "subscriptionPriceTierEqualizations_createInstance",
+        "webhookDeliveries_createInstance",
+        "webhookPings_createInstance"
+      ],
+      "selectors": [],
+      "evidence": [
+        {
+          "kind": "synthetic",
+          "reference": "Tests/PellarExecutionTests/OfficialOperationDispatchTests.swift",
+          "scope": "Injected execution, denial and lost responses. Resource state and delivery require separate evidence."
+        }
+      ],
+      "limitations": [
+        "Save the private response with --output and check it with api run status --response. No independent business completion is claimed. Follow the operation guidance to reconcile delivery or downstream effects."
       ]
     }
   ],
@@ -1598,6 +2222,525 @@
           "function": "changeDistribution"
         }
       ]
+    },
+    {
+      "operationIDs": [
+        "inAppPurchasePriceSchedules_createInstance",
+        "inAppPurchaseAvailabilities_createInstance",
+        "subscriptionPrices_createInstance",
+        "subscriptionIntroductoryOffers_createInstance",
+        "subscriptions_updateInstance",
+        "subscriptionAvailabilities_createInstance",
+        "subscriptionPlanAvailabilities_createInstance",
+        "subscriptionPlanAvailabilities_updateInstance",
+        "subscriptionPlanAvailabilities_availableTerritories_replaceToManyRelationship",
+        "appPriceSchedules_createInstance",
+        "subscriptionOfferCodes_createInstance",
+        "subscriptionOfferCodes_updateInstance",
+        "subscriptionOfferCodeCustomCodes_createInstance",
+        "subscriptionOfferCodeCustomCodes_updateInstance",
+        "subscriptionOfferCodeOneTimeUseCodes_createInstance",
+        "subscriptionOfferCodeOneTimeUseCodes_updateInstance",
+        "inAppPurchaseOfferCodes_createInstance",
+        "inAppPurchaseOfferCodes_updateInstance",
+        "inAppPurchaseOfferCodeCustomCodes_createInstance",
+        "inAppPurchaseOfferCodeCustomCodes_updateInstance",
+        "inAppPurchaseOfferCodeOneTimeUseCodes_createInstance",
+        "inAppPurchaseOfferCodeOneTimeUseCodes_updateInstance"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarExecution/OfficialAPIMutationExecution.swift",
+          "function": "apply"
+        },
+        {
+          "file": "Sources/PellarExecution/OfficialMutationObservation.swift",
+          "function": "read"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "appPriceSchedules_createInstance",
+        "inAppPurchasePriceSchedules_createInstance",
+        "inAppPurchaseAvailabilities_createInstance"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarExecution/IAPConfigurationObservation.swift",
+          "function": "matches"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "subscriptionPrices_createInstance",
+        "subscriptionIntroductoryOffers_createInstance",
+        "subscriptions_updateInstance"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarExecution/SubscriptionTermsObservation.swift",
+          "function": "matches"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "subscriptionAvailabilities_createInstance",
+        "subscriptionPlanAvailabilities_createInstance",
+        "subscriptionPlanAvailabilities_updateInstance",
+        "subscriptionPlanAvailabilities_availableTerritories_replaceToManyRelationship"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarExecution/SubscriptionAvailabilityObservation.swift",
+          "function": "matchesSubscriptionAvailability"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "subscriptionOfferCodes_createInstance",
+        "inAppPurchaseOfferCodes_createInstance"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarExecution/OfferCodeCampaignObservation.swift",
+          "function": "matchedID"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "subscriptionOfferCodes_updateInstance",
+        "subscriptionOfferCodeCustomCodes_createInstance",
+        "subscriptionOfferCodeCustomCodes_updateInstance",
+        "subscriptionOfferCodeOneTimeUseCodes_createInstance",
+        "subscriptionOfferCodeOneTimeUseCodes_updateInstance",
+        "inAppPurchaseOfferCodes_updateInstance",
+        "inAppPurchaseOfferCodeCustomCodes_createInstance",
+        "inAppPurchaseOfferCodeCustomCodes_updateInstance",
+        "inAppPurchaseOfferCodeOneTimeUseCodes_createInstance",
+        "inAppPurchaseOfferCodeOneTimeUseCodes_updateInstance"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarExecution/OfferCodeObservation.swift",
+          "function": "matchedID"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "alternativeDistributionKeys_createInstance",
+        "alternativeDistributionKeys_deleteInstance",
+        "bundleIdCapabilities_createInstance",
+        "bundleIdCapabilities_deleteInstance",
+        "bundleIdCapabilities_updateInstance",
+        "bundleIds_createInstance",
+        "bundleIds_deleteInstance",
+        "bundleIds_updateInstance",
+        "certificates_createInstance",
+        "certificates_deleteInstance",
+        "certificates_updateInstance",
+        "devices_createInstance",
+        "devices_updateInstance",
+        "merchantIds_createInstance",
+        "merchantIds_deleteInstance",
+        "merchantIds_updateInstance",
+        "passTypeIds_createInstance",
+        "passTypeIds_deleteInstance",
+        "passTypeIds_updateInstance",
+        "profiles_createInstance",
+        "profiles_deleteInstance"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarExecution/OfficialAPIMutationExecution.swift",
+          "function": "apply"
+        },
+        {
+          "file": "Sources/PellarExecution/OfficialMutationObservation.swift",
+          "function": "read"
+        },
+        {
+          "file": "Sources/PellarExecution/SigningAssetObservation.swift",
+          "function": "matches"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "userInvitations_createInstance",
+        "userInvitations_deleteInstance",
+        "users_deleteInstance",
+        "users_updateInstance",
+        "users_visibleApps_deleteToManyRelationship",
+        "users_visibleApps_replaceToManyRelationship",
+        "users_visibleApps_createToManyRelationship"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarExecution/OfficialAPIMutationExecution.swift",
+          "function": "apply"
+        },
+        {
+          "file": "Sources/PellarExecution/OfficialMutationObservation.swift",
+          "function": "read"
+        },
+        {
+          "file": "Sources/PellarExecution/TeamAndSubmissionObservation.swift",
+          "function": "matches"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "endAppAvailabilityPreOrders_createInstance",
+        "subscriptionIntroductoryOffers_deleteInstance",
+        "subscriptionIntroductoryOffers_updateInstance",
+        "subscriptionPrices_deleteInstance",
+        "subscriptionPromotionalOffers_createInstance",
+        "subscriptionPromotionalOffers_deleteInstance",
+        "subscriptionPromotionalOffers_updateInstance",
+        "subscriptions_introductoryOffers_deleteToManyRelationship",
+        "subscriptions_prices_deleteToManyRelationship",
+        "territoryAvailabilities_updateInstance",
+        "winBackOffers_createInstance",
+        "winBackOffers_deleteInstance",
+        "winBackOffers_updateInstance",
+        "appAvailabilitiesV2_createInstance"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarExecution/OfficialAPIMutationExecution.swift",
+          "function": "apply"
+        },
+        {
+          "file": "Sources/PellarExecution/OfficialMutationObservation.swift",
+          "function": "read"
+        },
+        {
+          "file": "Sources/PellarExecution/CommerceChangeObservation.swift",
+          "function": "matches"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "inAppPurchaseSubmissions_createInstance",
+        "subscriptionGroupSubmissions_createInstance",
+        "subscriptionSubmissions_createInstance"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarExecution/OfficialAPIMutationExecution.swift",
+          "function": "apply"
+        },
+        {
+          "file": "Sources/PellarExecution/OfficialMutationObservation.swift",
+          "function": "read"
+        },
+        {
+          "file": "Sources/PellarExecution/TeamAndSubmissionObservation.swift",
+          "function": "matches"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "accessibilityDeclarations_createInstance",
+        "accessibilityDeclarations_deleteInstance",
+        "accessibilityDeclarations_updateInstance",
+        "ageRatingDeclarations_updateInstance",
+        "alternativeDistributionDomains_createInstance",
+        "alternativeDistributionDomains_deleteInstance",
+        "alternativeDistributionPackages_createInstance",
+        "analyticsReportRequests_createInstance",
+        "analyticsReportRequests_deleteInstance",
+        "androidToIosAppMappingDetails_createInstance",
+        "androidToIosAppMappingDetails_deleteInstance",
+        "androidToIosAppMappingDetails_updateInstance",
+        "appClipAdvancedExperienceImages_createInstance",
+        "appClipAdvancedExperienceImages_updateInstance",
+        "appClipAdvancedExperiences_createInstance",
+        "appClipAdvancedExperiences_updateInstance",
+        "appClipAppStoreReviewDetails_createInstance",
+        "appClipAppStoreReviewDetails_updateInstance",
+        "appClipDefaultExperienceLocalizations_createInstance",
+        "appClipDefaultExperienceLocalizations_deleteInstance",
+        "appClipDefaultExperienceLocalizations_updateInstance",
+        "appClipDefaultExperiences_createInstance",
+        "appClipDefaultExperiences_deleteInstance",
+        "appClipDefaultExperiences_updateInstance",
+        "appClipHeaderImages_createInstance",
+        "appClipHeaderImages_deleteInstance",
+        "appClipHeaderImages_updateInstance",
+        "appCustomProductPageLocalizations_deleteInstance",
+        "appCustomProductPageVersions_updateInstance",
+        "appCustomProductPages_deleteInstance",
+        "appEncryptionDeclarationDocuments_createInstance",
+        "appEncryptionDeclarationDocuments_updateInstance",
+        "appEncryptionDeclarations_createInstance",
+        "appEventLocalizations_createInstance",
+        "appEventLocalizations_deleteInstance",
+        "appEventLocalizations_updateInstance",
+        "appEventScreenshots_createInstance",
+        "appEventScreenshots_deleteInstance",
+        "appEventScreenshots_updateInstance",
+        "appEventVideoClips_createInstance",
+        "appEventVideoClips_deleteInstance",
+        "appEventVideoClips_updateInstance",
+        "appEvents_createInstance",
+        "appEvents_deleteInstance",
+        "appEvents_updateInstance",
+        "appInfoLocalizations_deleteInstance",
+        "appInfos_updateInstance",
+        "appPreviewSets_appPreviews_replaceToManyRelationship",
+        "appPreviewSets_createInstance",
+        "appPreviewSets_deleteInstance",
+        "appPreviews_createInstance",
+        "appPreviews_deleteInstance",
+        "appPreviews_updateInstance",
+        "appScreenshotSets_appScreenshots_replaceToManyRelationship",
+        "appScreenshotSets_deleteInstance",
+        "appStoreReviewDetails_createInstance",
+        "appStoreVersionExperimentTreatmentLocalizations_deleteInstance",
+        "appStoreVersionExperimentTreatments_deleteInstance",
+        "appStoreVersionLocalizations_deleteInstance",
+        "appStoreVersionLocalizations_searchKeywords_createToManyRelationship",
+        "appStoreVersionLocalizations_searchKeywords_deleteToManyRelationship",
+        "appTags_updateInstance",
+        "apps_betaTesters_deleteToManyRelationship",
+        "apps_promotedPurchases_replaceToManyRelationship",
+        "apps_updateInstance",
+        "backgroundAssetUploadFiles_createInstance",
+        "backgroundAssetUploadFiles_updateInstance",
+        "backgroundAssetVersions_createInstance",
+        "backgroundAssets_createInstance",
+        "backgroundAssets_updateInstance",
+        "betaAppClipInvocationLocalizations_createInstance",
+        "betaAppClipInvocationLocalizations_deleteInstance",
+        "betaAppClipInvocationLocalizations_updateInstance",
+        "betaAppClipInvocations_createInstance",
+        "betaAppClipInvocations_deleteInstance",
+        "betaAppClipInvocations_updateInstance",
+        "betaAppLocalizations_deleteInstance",
+        "betaBuildLocalizations_deleteInstance",
+        "betaFeedbackCrashSubmissions_deleteInstance",
+        "betaFeedbackScreenshotSubmissions_deleteInstance",
+        "betaGroups_betaTesters_deleteToManyRelationship",
+        "betaGroups_builds_deleteToManyRelationship",
+        "betaGroups_deleteInstance",
+        "betaLicenseAgreements_updateInstance",
+        "betaRecruitmentCriteria_createInstance",
+        "betaRecruitmentCriteria_deleteInstance",
+        "betaRecruitmentCriteria_updateInstance",
+        "betaTesters_apps_deleteToManyRelationship",
+        "betaTesters_betaGroups_deleteToManyRelationship",
+        "betaTesters_builds_deleteToManyRelationship",
+        "betaTesters_deleteInstance",
+        "buildBetaDetails_updateInstance",
+        "builds_appEncryptionDeclaration_updateToOneRelationship",
+        "builds_betaGroups_deleteToManyRelationship",
+        "builds_individualTesters_deleteToManyRelationship",
+        "ciBuildRuns_createInstance",
+        "ciProducts_deleteInstance",
+        "ciWorkflows_createInstance",
+        "ciWorkflows_deleteInstance",
+        "ciWorkflows_updateInstance",
+        "customerReviewResponses_createInstance",
+        "customerReviewResponses_deleteInstance",
+        "endUserLicenseAgreements_createInstance",
+        "endUserLicenseAgreements_deleteInstance",
+        "endUserLicenseAgreements_updateInstance",
+        "gameCenterAchievementImagesV2_createInstance",
+        "gameCenterAchievementImagesV2_deleteInstance",
+        "gameCenterAchievementImagesV2_updateInstance",
+        "gameCenterAchievementLocalizationsV2_createInstance",
+        "gameCenterAchievementLocalizationsV2_deleteInstance",
+        "gameCenterAchievementLocalizationsV2_updateInstance",
+        "gameCenterAchievementVersionsV2_createInstance",
+        "gameCenterAchievementsV2_activity_updateToOneRelationship",
+        "gameCenterAchievementsV2_createInstance",
+        "gameCenterAchievementsV2_deleteInstance",
+        "gameCenterAchievementsV2_updateInstance",
+        "gameCenterActivities_achievementsV2_createToManyRelationship",
+        "gameCenterActivities_achievementsV2_deleteToManyRelationship",
+        "gameCenterActivities_createInstance",
+        "gameCenterActivities_deleteInstance",
+        "gameCenterActivities_leaderboardsV2_createToManyRelationship",
+        "gameCenterActivities_leaderboardsV2_deleteToManyRelationship",
+        "gameCenterActivities_updateInstance",
+        "gameCenterActivityImages_createInstance",
+        "gameCenterActivityImages_deleteInstance",
+        "gameCenterActivityImages_updateInstance",
+        "gameCenterActivityLocalizations_createInstance",
+        "gameCenterActivityLocalizations_deleteInstance",
+        "gameCenterActivityLocalizations_updateInstance",
+        "gameCenterActivityVersions_createInstance",
+        "gameCenterActivityVersions_updateInstance",
+        "gameCenterAppVersions_compatibilityVersions_createToManyRelationship",
+        "gameCenterAppVersions_compatibilityVersions_deleteToManyRelationship",
+        "gameCenterAppVersions_createInstance",
+        "gameCenterAppVersions_updateInstance",
+        "gameCenterChallengeImages_createInstance",
+        "gameCenterChallengeImages_deleteInstance",
+        "gameCenterChallengeImages_updateInstance",
+        "gameCenterChallengeLocalizations_createInstance",
+        "gameCenterChallengeLocalizations_deleteInstance",
+        "gameCenterChallengeLocalizations_updateInstance",
+        "gameCenterChallengeVersions_createInstance",
+        "gameCenterChallenges_createInstance",
+        "gameCenterChallenges_deleteInstance",
+        "gameCenterChallenges_leaderboardV2_updateToOneRelationship",
+        "gameCenterChallenges_updateInstance",
+        "gameCenterDetailPlayers_updateInstance",
+        "gameCenterDetails_challengesMinimumPlatformVersions_replaceToManyRelationship",
+        "gameCenterDetails_createInstance",
+        "gameCenterDetails_gameCenterAchievementsV2_replaceToManyRelationship",
+        "gameCenterDetails_gameCenterLeaderboardSetsV2_replaceToManyRelationship",
+        "gameCenterDetails_gameCenterLeaderboardsV2_replaceToManyRelationship",
+        "gameCenterDetails_updateInstance",
+        "gameCenterGroups_createInstance",
+        "gameCenterGroups_deleteInstance",
+        "gameCenterGroups_gameCenterAchievementsV2_replaceToManyRelationship",
+        "gameCenterGroups_gameCenterLeaderboardSetsV2_replaceToManyRelationship",
+        "gameCenterGroups_gameCenterLeaderboardsV2_replaceToManyRelationship",
+        "gameCenterGroups_updateInstance",
+        "gameCenterLeaderboardImagesV2_createInstance",
+        "gameCenterLeaderboardImagesV2_deleteInstance",
+        "gameCenterLeaderboardImagesV2_updateInstance",
+        "gameCenterLeaderboardLocalizationsV2_createInstance",
+        "gameCenterLeaderboardLocalizationsV2_deleteInstance",
+        "gameCenterLeaderboardLocalizationsV2_updateInstance",
+        "gameCenterLeaderboardSetImagesV2_createInstance",
+        "gameCenterLeaderboardSetImagesV2_deleteInstance",
+        "gameCenterLeaderboardSetImagesV2_updateInstance",
+        "gameCenterLeaderboardSetLocalizationsV2_createInstance",
+        "gameCenterLeaderboardSetLocalizationsV2_deleteInstance",
+        "gameCenterLeaderboardSetLocalizationsV2_updateInstance",
+        "gameCenterLeaderboardSetMemberLocalizations_createInstance",
+        "gameCenterLeaderboardSetMemberLocalizations_deleteInstance",
+        "gameCenterLeaderboardSetMemberLocalizations_updateInstance",
+        "gameCenterLeaderboardSetVersionsV2_createInstance",
+        "gameCenterLeaderboardSetsV2_createInstance",
+        "gameCenterLeaderboardSetsV2_deleteInstance",
+        "gameCenterLeaderboardSetsV2_gameCenterLeaderboards_createToManyRelationship",
+        "gameCenterLeaderboardSetsV2_gameCenterLeaderboards_deleteToManyRelationship",
+        "gameCenterLeaderboardSetsV2_gameCenterLeaderboards_replaceToManyRelationship",
+        "gameCenterLeaderboardSetsV2_updateInstance",
+        "gameCenterLeaderboardVersionsV2_createInstance",
+        "gameCenterLeaderboardsV2_activity_updateToOneRelationship",
+        "gameCenterLeaderboardsV2_challenge_updateToOneRelationship",
+        "gameCenterLeaderboardsV2_createInstance",
+        "gameCenterLeaderboardsV2_deleteInstance",
+        "gameCenterLeaderboardsV2_updateInstance",
+        "gameCenterMatchmakingQueues_createInstance",
+        "gameCenterMatchmakingQueues_deleteInstance",
+        "gameCenterMatchmakingQueues_updateInstance",
+        "gameCenterMatchmakingRuleSets_createInstance",
+        "gameCenterMatchmakingRuleSets_deleteInstance",
+        "gameCenterMatchmakingRuleSets_updateInstance",
+        "gameCenterMatchmakingRules_createInstance",
+        "gameCenterMatchmakingRules_deleteInstance",
+        "gameCenterMatchmakingRules_updateInstance",
+        "gameCenterMatchmakingTeams_createInstance",
+        "gameCenterMatchmakingTeams_deleteInstance",
+        "gameCenterMatchmakingTeams_updateInstance",
+        "gameCenterScoreModerations_updateInstance",
+        "inAppPurchaseAppStoreReviewScreenshots_deleteInstance",
+        "inAppPurchaseImagesV2_createInstance",
+        "inAppPurchaseImagesV2_deleteInstance",
+        "inAppPurchaseImagesV2_updateInstance",
+        "inAppPurchaseImages_createInstance",
+        "inAppPurchaseImages_deleteInstance",
+        "inAppPurchaseImages_updateInstance",
+        "inAppPurchaseLocalizationsV2_deleteInstance",
+        "inAppPurchaseLocalizations_createInstance",
+        "inAppPurchaseLocalizations_deleteInstance",
+        "inAppPurchaseLocalizations_updateInstance",
+        "inAppPurchasesV2_createInstance",
+        "inAppPurchasesV2_deleteInstance",
+        "inAppPurchasesV2_updateInstance",
+        "marketplaceSearchDetails_createInstance",
+        "marketplaceSearchDetails_deleteInstance",
+        "marketplaceSearchDetails_updateInstance",
+        "nominations_createInstance",
+        "nominations_deleteInstance",
+        "nominations_updateInstance",
+        "promotedPurchases_createInstance",
+        "promotedPurchases_deleteInstance",
+        "promotedPurchases_updateInstance",
+        "retentionOffers_createInstance",
+        "routingAppCoverages_createInstance",
+        "routingAppCoverages_deleteInstance",
+        "routingAppCoverages_updateInstance",
+        "sandboxTestersV2_updateInstance",
+        "subscriptionAppStoreReviewScreenshots_deleteInstance",
+        "subscriptionGracePeriods_updateInstance",
+        "subscriptionGroupLocalizationsV2_deleteInstance",
+        "subscriptionGroupLocalizations_createInstance",
+        "subscriptionGroupLocalizations_deleteInstance",
+        "subscriptionGroupLocalizations_updateInstance",
+        "subscriptionGroups_createInstance",
+        "subscriptionGroups_deleteInstance",
+        "subscriptionGroups_updateInstance",
+        "subscriptionImagesV2_createInstance",
+        "subscriptionImagesV2_deleteInstance",
+        "subscriptionImagesV2_updateInstance",
+        "subscriptionImages_createInstance",
+        "subscriptionImages_deleteInstance",
+        "subscriptionImages_updateInstance",
+        "subscriptionLocalizationsV2_deleteInstance",
+        "subscriptionLocalizations_createInstance",
+        "subscriptionLocalizations_deleteInstance",
+        "subscriptionLocalizations_updateInstance",
+        "subscriptions_createInstance",
+        "subscriptions_deleteInstance",
+        "webhooks_createInstance",
+        "webhooks_deleteInstance",
+        "webhooks_updateInstance"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarExecution/OfficialAPIMutationExecution.swift",
+          "function": "apply"
+        },
+        {
+          "file": "Sources/PellarCore/APIMutationReadback.swift",
+          "function": "resolve"
+        },
+        {
+          "file": "Sources/PellarExecution/OfficialMutationObservation.swift",
+          "function": "read"
+        }
+      ]
+    },
+    {
+      "operationIDs": [
+        "betaTesterInvitations_createInstance",
+        "buildBetaNotifications_createInstance",
+        "gameCenterLeaderboardEntrySubmissions_createInstance",
+        "gameCenterMatchmakingRuleSetTests_createInstance",
+        "gameCenterPlayerAchievementSubmissions_createInstance",
+        "sandboxTestersClearPurchaseHistoryRequestV2_createInstance",
+        "subscriptionPriceChangePreviews_createInstance",
+        "subscriptionPriceTierEqualizations_createInstance",
+        "webhookDeliveries_createInstance",
+        "webhookPings_createInstance"
+      ],
+      "references": [
+        {
+          "file": "Sources/PellarExecution/OfficialAPIMutationExecution.swift",
+          "function": "apply"
+        },
+        {
+          "file": "Sources/PellarCore/APIMutationReadback.swift",
+          "function": "resolve"
+        }
+      ]
     }
   ],
   "operationLimitations": {
@@ -1619,7 +2762,7 @@
       "Existing testers and an externally eligible VALID, unexpired build only. This does not prove invitation acceptance, device installation or crash stability."
     ],
     "builds_betaGroups_createToManyRelationship": [
-      "Manual build assignment through the App Store Connect API is supported for external TestFlight groups."
+      "Use exact manual internal or external groups with an eligible build of the same app. Check each build and group pair. Internal manual assignment requires independent confirmation outside release delivery and has no live verification."
     ],
     "appStoreVersions_deleteInstance": [
       "Only an empty PREPARE_FOR_SUBMISSION version with explicit empty build/localization/review/App Clip/phase/experiment/package relationship proofs. Populated, approved, released, missing-proof and cascade-dependent deletions remain closed; public docs do not establish safe cascades."
@@ -1631,7 +2774,7 @@
       "Requires --parent-id. Only the exact READY_FOR_REVIEW item in a never-submitted READY_FOR_REVIEW parent on the registered app. Active withdrawal uses the separately authorized native review-cancellation workflow."
     ],
     "appStoreVersionExperimentsV2_deleteInstance": [
-      "Only PREPARE_FOR_SUBMISSION with no start/end date and zero treatments. Running/reviewed experiments, populated cascades and irreversible stop remain closed pending first-party semantic evidence and controlled validation."
+      "Only an empty PREPARE_FOR_SUBMISSION experiment with no start or end date. Use experiments stop-prepare to stop a running test."
     ],
     "appStoreVersions_appClipDefaultExperience_updateToOneRelationship": [
       "Only attach an unassigned experience from the same app to a PREPARE_FOR_SUBMISSION version with no build and no existing experience. Replacement, clearing, reassignment and post-seal changes remain closed. Readiness now binds the experience ID."
@@ -1650,15 +2793,6 @@
     ],
     "appStoreVersionSubmissions_deleteInstance": [
       "Deprecated official endpoint excluded from new integration. Use current v2 experiments or modern review submissions; this is not an assertion that Apple has removed the endpoint."
-    ],
-    "inAppPurchaseSubmissions_createInstance": [
-      "Legacy submission execution remains protected. Current Apple guidance routes new integrations through product versions and review submissions; use product-review for its supported subsequent-product scope."
-    ],
-    "subscriptionSubmissions_createInstance": [
-      "Legacy submission execution remains protected. Current Apple guidance routes new integrations through product versions and review submissions; use product-review for its supported subsequent-product scope."
-    ],
-    "subscriptionGroupSubmissions_createInstance": [
-      "Legacy submission execution remains protected. Current Apple guidance routes new integrations through product versions and review submissions; use product-review for its supported subsequent-product scope."
     ],
     "appStoreVersionPromotions_createInstance": [
       "Protected native ppo-promotions preparation only; exact non-running experiment, treatment, target version, media effects and project policy are sealed. Generic execution remains unavailable."

@@ -198,8 +198,19 @@ struct GuideCommandTests {
           arguments: [
             ("reports", "/v1/analyticsReportRequests", "exact_plan"),
             ("api", "/v1/customerReviewResponses", "exact_plan"),
+            ("api", "/v1/appPriceSchedules", "exact_plan"),
+            ("api", "/v1/inAppPurchaseOfferCodes", "exact_plan"),
+            ("api", "/v1/subscriptionOfferCodes", "exact_plan"),
+            ("api", "/v1/inAppPurchasePriceSchedules", "exact_plan"),
+            ("api", "/v1/subscriptionPrices", "exact_plan"),
+            ("api", "/v1/subscriptionPlanAvailabilities", "exact_plan"),
+            ("api", "/v1/subscriptionIntroductoryOffers", "exact_plan"),
             ("api", "/v1/betaTesters", "native_workflow_required"),
-            ("api", "/v1/subscriptionSubmissions", "native_workflow_required"),
+            ("api", "/v1/userInvitations", "exact_plan"),
+            ("api", "/v1/certificates", "exact_plan"),
+            ("api", "/v1/subscriptionPromotionalOffers", "exact_plan"),
+            ("api", "/v2/appAvailabilities", "exact_plan"),
+            ("api", "/v1/subscriptionSubmissions", "exact_plan"),
           ])
     func followGuideLookup(topic: String, path: String, expectedRoute: String) async throws {
         let guide = try await commandData(["guide", "--topic", topic])
@@ -217,8 +228,8 @@ struct GuideCommandTests {
         if path == "/v1/betaTesters" {
             #expect(coverage["integration"] as? String == "workflow_available")
             #expect(route["commands"] as? [String] == ["pellar api plan prepare"])
-        } else if expectedRoute == "native_workflow_required" {
-            #expect(coverage["integration"] as? String == "not_integrated")
+        } else if topic == "api", expectedRoute == "exact_plan", path != "/v1/customerReviewResponses" {
+            #expect(coverage["integration"] as? String == "workflow_available")
         }
     }
 

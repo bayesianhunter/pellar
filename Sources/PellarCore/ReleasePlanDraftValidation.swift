@@ -342,7 +342,7 @@ extension ReleasePlanFactory {
         if testFlight.groups.contains(where: {
             $0.audience == .internal && $0.distribution == .manual
         }) {
-            issues.append("internal groups are visibility-only and cannot use manual assignment")
+            issues.append("release plans require automatic internal distribution. Manual internal assignment requires a separate operation.")
         }
         if testFlight.groups.contains(where: { $0.audience == .external }),
             testFlight.betaReviewIntent != .submit

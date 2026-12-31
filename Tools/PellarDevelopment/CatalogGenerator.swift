@@ -138,14 +138,12 @@ public struct CatalogGenerator {
         let universal = try DevelopmentIO.object(universalBytes)
         hashes[universalName] = DevelopmentIO.hash(universalBytes)
         try DevelopmentIO.require(universal["schemaVersion"] as? String == "1.0.0", "Unsupported universal verification policy")
-        var universalEvidence: [String: [[String: Any]]] = [:]
         for record in try Self.policyRows(universal, "records") {
             guard let name = record["reference"] as? String else { throw DevelopmentError("Universal evidence source missing") }
             try validateReference(name, prefix: "Tests/")
             let hash = try DevelopmentIO.hash(bytes(name)), declared = Self.strings(record["operationIDs"])
             try DevelopmentIO.require(record["kind"] as? String == "synthetic" && ["request_construction", "transport_execution"].contains(record["stage"] as? String ?? "") && !declared.isEmpty && Set(declared).count == declared.count && Set(declared).isSubset(of: ids) && record["specificationSHA256"] as? String == DevelopmentIO.hash(raw) && record["sourceSHA256"] as? String == hash && ["scope", "observedAt", "toolRevision"].allSatisfy { !(record[$0] as? String ?? "").isEmpty }, "Universal evidence must bind exact operations, specification and test source: \(name)")
             hashes[name] = hash
-            for id in declared { var evidence = record; evidence.removeValue(forKey: "operationIDs"); evidence["operationID"] = id; universalEvidence[id, default: []].append(evidence) }
         }
         let workflows = Self.rows(policy["workflows"]), scenarios = Self.rows(policy["scenarios"])
         for workflow in workflows {
@@ -209,7 +207,7 @@ public struct CatalogGenerator {
                     "workflowIDs": selected.compactMap { $0["id"] as? String }.sorted(),
                     "commands": Array(Set(selected.flatMap { Self.strings($0["commands"]) })).sorted(),
                     "limitations": Array(Set(selected.flatMap { Self.strings($0["limitations"]) } + (limits[id] ?? []))).sorted(),
-                    "clientReferences": refs, "evidence": evidence, "universalEvidence": universalEvidence[id] ?? []]
+                    "clientReferences": refs, "evidence": evidence]
                 for record in Self.rows(policy["productionVerifications"]) where record["operationID"] as? String == id {
                     try DevelopmentIO.require(["reference", "scope", "observedAt", "toolRevision"].allSatisfy { !(record[$0] as? String ?? "").isEmpty } && !selected.isEmpty, "Invalid production evidence")
                     operation["verification"] = "production_verified"
@@ -313,8 +311,8 @@ public struct CatalogGenerator {
         let help = try bytes("Vendor/apple-settings-help.json")
         let helpObject = try DevelopmentIO.object(help)
         try DevelopmentIO.require(helpObject["schemaVersion"] as? String == "pellar/1.0.0" && !(Self.rows(helpObject["settings"])).isEmpty, "Invalid settings help inventory")
-        let payloads = ["coverage.json": coverage, "universal-verification-policy.json": policy, "openapi-lock.json": lock, "settings-help.json": help]
-        let embedded = try EmbeddedResourceGenerator.generate(payloads.merging(["openapi-fingerprints.json": fingerprints]) { $1 })
+        let payloads = ["coverage.json": coverage, "openapi-lock.json": lock, "settings-help.json": help]
+        let embedded = try EmbeddedResourceGenerator.generate(payloads.merging(["universal-verification-policy.json": policy, "openapi-fingerprints.json": fingerprints]) { $1 })
         let catalog = try DevelopmentIO.object(coverage)
         let index = Self.rows(catalog["operations"]).map { "\($0["method"] as! String) \($0["path"] as! String)" }.joined(separator: "\n") + "\n"
 

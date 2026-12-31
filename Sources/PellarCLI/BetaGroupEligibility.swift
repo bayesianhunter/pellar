@@ -5,9 +5,9 @@ import PellarCore
 /// must never become a plan-valid `external`/`manual` group that fails at distribution.
 enum BetaGroupEligibility {
     enum Status: Equatable, Sendable {
-        /// Audience and distribution are unambiguous and the official write supports this shape.
+        /// The release plan supports the observed audience and distribution.
         case eligible(audience: String, distribution: String)
-        /// A real shape Apple returns that the official build relationship write rejects.
+        /// ASC rejected the group-to-build POST for manual internal distribution.
         case unsupported(blocker: String)
         /// Missing identity/distribution attributes, or an external group claiming all builds.
         case unknown(blocker: String)
@@ -33,8 +33,11 @@ enum BetaGroupEligibility {
         }
 
         var distribution: String? {
-            if case .eligible(_, let distribution) = self { return distribution }
-            return nil
+            switch self {
+            case .eligible(_, let distribution): distribution
+            case .unsupported: "manual"
+            case .unknown: nil
+            }
         }
     }
 
@@ -50,7 +53,6 @@ enum BetaGroupEligibility {
             // still use the manual build relationship.
             return .eligible(audience: "external", distribution: "manual")
         case (.some(true), .some(false)):
-            // The official API rejects manual build association for internal groups.
             return .unsupported(blocker: "unsupported_internal_manual_assignment")
         default:
             return .unknown(blocker: "ambiguous_official_group_attributes")

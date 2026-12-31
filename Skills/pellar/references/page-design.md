@@ -74,8 +74,14 @@ descriptions, keyword lists, device frames, sizes and submission details for
 the finished set, and settle those you can with a stated default.
 
 Say what the page can achieve. If current rank means few people will see it,
-say so before the owner invests in material. Avoid trademarks in the page name
-and keywords. Choose the name with care: Pellar cannot rename or delete a page.
+say so before the owner invests in material.
+
+Avoid trademarks in the page name and keywords. Apple's product names count,
+and so do variations: use “watch” rather than “Apple Watch” or “iWatch”, in
+the page's language. Text that says what the app works with, such as “for
+Apple Watch”, can name the product under
+[Apple's trademark guidelines](https://www.apple.com/legal/intellectual-property/guidelinesfor3rdparties.html).
+Choose the name with care: Pellar cannot rename or delete a page.
 When the owner's idea breaks a rule or a fact, explain it and
 offer the closest version that works.
 

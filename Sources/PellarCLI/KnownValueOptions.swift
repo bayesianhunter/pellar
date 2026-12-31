@@ -43,7 +43,7 @@ public enum KnownValueOptions {
         "--project-directory",
         "--workspace",
         "--project-path",
-        "--parent-id", "--project",
+        "--parent-id", "--project", "--leaderboard-id", "--app-store-version-id", "--build-id", "--response",
         "--channel",
         "--stage",
         "--checkout",

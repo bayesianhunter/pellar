@@ -59,15 +59,26 @@ public struct ProductReviewInspectCommand: AsyncParsableCommand {
     public static let configuration = CommandConfiguration(commandName: "inspect", abstract: "Discover exact owned parents and version candidates; never selects latest or writes.")
     @OptionGroup var account: ProductReviewAccount
     @Option(name: .long, help: "Exact App Store Connect app ID.") public var app: String
+    @Option(name: .long, help: "List app versions, their selected build IDs and release settings for joint review on IOS, MAC_OS, TV_OS or VISION_OS.") public var platform: String?
     public init() {}
     public func run() async throws {
         let (client, _) = try account.selected(appID: app)
         let observed = try await client.getApp(id: app)
         _ = try account.policy(appID: app, bundleID: observed.attributes?.bundleId)
         let candidates = try await ProductReviewWorkflow.discover(client: client, appID: app)
-        let continuation = ["pellar", "product-review", "prepare", "--app", app] + (try account.arguments)
-        ASCCommandSupport.emit(subcommand: "product-review inspect", data: ["appID": .string(app), "candidates": .array(candidates), "remoteWrites": false,
-            "nextAction": ["kind": "answer", "questions": [["id": "product_targets", "prompt": "Which product versions should be reviewed together? Choose by product name, type and version.", "choices": .array(candidates)], ["id": "review_platform", "prompt": "Which app platform should this submission target?"]], "command": .array(continuation.map(JSONValue.string))]],
+        var continuation = ["pellar", "product-review", "prepare", "--app", app] + (try account.arguments)
+        var questions: [JSONValue] = [["id": "product_targets", "prompt": "Which product versions should be reviewed together? Choose by product name, type and version.", "choices": .array(candidates)]]
+        var versions: JSONValue = .null
+        if let platform {
+            guard ["IOS", "MAC_OS", "TV_OS", "VISION_OS"].contains(platform) else { throw OpsError(code: .usageError, message: "Invalid review platform.") }
+            versions = .array(try await ProductReviewWorkflow.appVersionChoices(client: client, appID: app, platform: platform))
+            continuation += ["--platform", platform]
+            questions.append(["id": "joint_review", "prompt": "Include an app version with its selected build? The first product of each type needs both. Check the current release policy.", "choices": versions])
+        } else {
+            questions.append(["id": "review_platform", "prompt": "Which app platform should this submission target?"])
+        }
+        ASCCommandSupport.emit(subcommand: "product-review inspect", data: ["appID": .string(app), "candidates": .array(candidates), "appStoreVersions": versions, "remoteWrites": false,
+            "nextAction": ["kind": "answer", "questions": .array(questions), "command": .array(continuation.map(JSONValue.string))]],
             human: ["Choose exact product/version candidates; no version was implicitly selected."])
     }
 }
@@ -81,15 +92,24 @@ struct ProductReviewLocator: ParsableArguments {
 }
 
 public struct ProductReviewPrepareCommand: AsyncParsableCommand {
-    public static let configuration = CommandConfiguration(commandName: "prepare", abstract: "Read, seal and preview exact subsequent product versions, or adopt a fully known original draft.")
+    public static let configuration = CommandConfiguration(commandName: "prepare", abstract: "Seal product versions for independent or joint App Review, or recover an exact original draft.")
     @OptionGroup var account: ProductReviewAccount
     @Option(name: .long, help: "Exact app ID that owns every selected product.") public var app: String
     @Option(name: .long, help: "Review platform: IOS, MAC_OS, TV_OS or VISION_OS.") public var platform: String
     @Option(name: .long, help: "Explicit kind:parentID:versionID returned by inspect; repeat for the exact target set.") public var target: [String] = []
+    @Option(name: .customLong("app-store-version-id"), help: "Include this App Store version in the submission with its current release policy. Requires --build-id.") public var appVersionID: String?
+    @Option(name: .customLong("build-id"), help: "Exact build already bound to --app-store-version-id. Joint review never changes this binding.") public var buildID: String?
     @Option(name: .customLong("recover-run-id"), help: "Original managed run with a known exact draft; recovery requires a new plan and grant.") public var recoverRunID: String?
     @Option(name: .long, help: "Optional explicit plan destination; default is the private managed product-pages store.") public var output: String?
     public init() {}
     public func run() async throws {
+        let appVersion: ProductReviewAppVersion?
+        switch (appVersionID, buildID) {
+        case (nil, nil): appVersion = nil
+        case let (.some(version), .some(build)) where AssetLibraryPlan.validID(version) && AssetLibraryPlan.validID(build):
+            appVersion = .init(versionID: version, buildID: build)
+        default: throw OpsError(code: .usageError, message: "Provide --app-store-version-id and --build-id together for joint review.")
+        }
         let hinted = try account.policy(appID: app, requiresSubmission: true)
         let (probeClient, _) = try account.selected(projectID: hinted.0, appID: app, action: nil)
         let observed = try await probeClient.getApp(id: app)
@@ -117,7 +137,7 @@ public struct ProductReviewPrepareCommand: AsyncParsableCommand {
         let plan: ProductPagePlan
         do {
             plan = try await ProductReviewWorkflow.prepare(client: client, appID: app, platform: platform, identity: identity,
-                selections: selections, at: Date(), projectID: project, projectPolicySHA256: policy, recovery: recovery)
+                selections: selections, at: Date(), projectID: project, projectPolicySHA256: policy, recovery: recovery, appVersion: appVersion)
         } catch var error as OpsError {
             if case .object(var action)? = error.details?["nextAction"], case .array(let command)? = action["command"] {
                 action["command"] = .array(command + context.map(JSONValue.string))
@@ -232,7 +252,8 @@ public struct ProductReviewMetadataPrepareCommand: AsyncParsableCommand {
         }
         let catalog = try OfficialAPICatalog.bundled()
         let identity = try ASCCredentialsResolver.identity(flags: account.credentials.flags(project: account.project, capability: KeyCapability(rawValue: input.operationID)))
-        let plan = try APIMutationPlan.create(input: input, account: identity, routingProject: account.project, at: Date(), builder: catalog.requestBuilder())
+        let plan = try APIMutationPlan.create(input: input, account: identity, routingProject: account.project, at: Date(), builder: catalog.requestBuilder(),
+            readback: APIMutationReadback.resolve(input, catalog: catalog))
         let location = try ManagedArtifacts.publishPlan(plan, lane: .api, planHash: plan.planHash, output: output, context: account.arguments)
         ASCCommandSupport.emit(subcommand: "product-review metadata-prepare", data: ["artifacts": location.json, "remoteWrites": false,
             "nextAction": ManagedArtifacts.next(ManagedArtifacts.command(lane: .api, group: "plan", verb: "show", location: location))],
@@ -346,11 +367,12 @@ enum ProductReviewCLI {
         let preview: [String]
         if let snapshot = plan.draft.operations.first?.productReview?.snapshot {
             preview = snapshot.targets.map { "\($0.kind.rawValue) parent \($0.parentID), version \($0.versionID), type \($0.productType), group \($0.groupID ?? "none")" }
-                + ["App \(snapshot.appID), \(snapshot.platform), \(plan.effects.count) separately journaled writes; no binary submission, pricing mutation or sale authorization."]
+                + ["App \(snapshot.appID), \(snapshot.platform), \(plan.effects.count) separately journaled writes. \(snapshot.reviewScope)"]
         } else if let image = plan.draft.operations.first?.reviewScreenshot {
             preview = ["Review screenshot \(image.fileName), \(image.fileSize) bytes, SHA256 \(image.sha256), \(image.kind.rawValue) \(image.parentID). Reserve, transfer and commit only; no review submission."]
         } else { throw OpsError(code: .usageError, message: "Not a product review plan.") }
         ASCCommandSupport.emit(subcommand: "product-review prepare", data: ["artifacts": location.json, "preview": .array(preview.map(JSONValue.string)), "remoteWrites": false,
+            "customerVisible": .bool(plan.draft.operations.contains(where: ProductPagePreview.customerVisible)),
             "nextAction": ManagedArtifacts.next(command("run", location: location) + ["--stage", "start"] + context)], human: preview)
     }
 }

@@ -22,8 +22,7 @@ fields in [contract §16](../../../docs/contract.md).
   proof that Apple's live API lacks it.
 - `universalAccess` decides the route: `read_cli` through `api read`,
   `write_plan` through `api plan create`, `native_workflow_required` through the
-  returned `executionRoute`, `api plan prepare`, or a reported gap, and
-  `owner_action_required` through the account owner in App Store Connect. Integration
+  returned `executionRoute`, `api plan prepare`, or a reported gap. Use the specific operation for the intended effect. Integration
   and verification labels are independent of it, and a native route may cover
   only some fields or states. `synthetic` is fixture coverage, not live
   verification; `production_verified` covers one exact operation and scope and
@@ -103,6 +102,22 @@ generic run refuses such plans, and an `api` grant cannot replace readiness,
 rollout, crash-symbol or placement proofs or enable a disabled action. Fixed
 protected routes use [`api plan prepare`](#protected-and-fixed-operations-api-plan-prepare).
 
+### Resource verification
+
+For each edit read the original resource and its owner first. Check
+`api show` for the readback path. For a parent list or parent resource pass
+the original ID with `api plan create --parent-id`. For a Game Center leaderboard
+set member localization also supply `--leaderboard-id`. The ID is sealed with the
+plan. A missing child under another parent cannot establish deletion.
+Preview the exact fields, complete ordered relationships, recipients and
+downstream effects. A new resource requires its typed receipt to match.
+
+For a response-only operation, pass a new private `--output` to
+`api run apply` and check it with `api run status --response`. This verifies the original
+HTTP bytes. Follow the operation's recovery guidance. Verify delivery,
+processing, purchase history, review or publication independently. Keep the
+original journal after an uncertain result. Never repeat a write for evidence.
+
 ## Terminal confirmation vs external grant
 
 Both paths use the same `api run` engine.
@@ -179,8 +194,9 @@ pellar api run observe --plan /absolute/private/plan.json --journal /absolute/pr
 pellar api run cancel --plan /absolute/private/plan.json --journal /absolute/private/journal.jsonl --json
 ```
 
-Apply reports the response status, size and checksum. Add the optional
-`--output` only if the owner needs the full response at a private path.
+Apply reports the response status, size and checksum. Use a new private
+`--output` path for recovery when Apple sets a free trial's start date.
+For other operations save the full response only when needed.
 A response can contain a signed upload URL or private account details.
 
 A 2xx records `http_succeeded`. It does not mean a job, review or release
@@ -190,6 +206,134 @@ the operation's observation route or exact resource GETs. If no business
 readback exists, report that boundary; don't claim completion or send the owner
 to a web page instead. If saving the response fails after a 2xx, read the
 journal and do not resend.
+
+## Key-authorized changes
+
+Use `guide --topic api`, `api list` and `api show` with the exact operation.
+Apple evaluates the selected key's access at dispatch. A key does not supply
+the owner's consent to a particular change. Use the exact plan and grant
+flow above. Report an Apple refusal for this identity and operation. Never
+substitute another key or change roles to make a failed request succeed.
+
+Before writing, read all pages of the relevant collection. Record the exact
+parent, target and current relationships privately. Show the before and after
+values and affected resources. Confirm removal, revocation, ending preorders
+and submission individually. Keep requests, plans, responses and personal
+details private.
+
+| Intent | Discovery, preview and verification |
+| --- | --- |
+| Team invitations and members | Identify the team, email or user ID, roles, provisioning access, all-apps flag and visible apps. Compare added, removed and replaced app IDs. Confirm potential loss of access before removing a member. Verify the returned invitation ID or the member's current state. Report delivery and acceptance separately. |
+| Signing and identifiers | Identify the team, app, bundle, capability settings, device and any merchant or pass associations. Check dependent profiles, certificates and services before revoking or disabling anything. Use a CSR for certificate creation and a public key for alternative distribution. Never provide private key bytes. Inspect the issued certificate, active profile, linked bundle, certificates and devices. Issuance alone cannot prove signing on a Mac. |
+| App availability and preorders | Read the app availability and all territory availability records. Confirm all markets, future markets, dates, preorder state and exact records to end. Recheck the entire requested set. Price plans are separate. |
+| Subscription prices and offers | Read the subscription, billing plan, prices and affected offers. Confirm price or relationship IDs to remove, end dates, customer eligibility, durations and prices in every territory. Use explicit promotional or win-back operations with `targetSubscriptionPlanType` for automatic verification. Check inline win-back prices independently. |
+| Standalone submission | Use `inAppPurchaseSubmissions_createInstance`, `subscriptionSubmissions_createInstance` or `subscriptionGroupSubmissions_createInstance` for the selected product or group. Check ownership, readiness, existing reviews and binary requirements first. Review state can confirm a pending review only. For a subsequent version follow [product-review](product-review.md). Never duplicate a submission or reuse release consent. |
+
+Check `businessObservation` after apply. For a delayed match use
+`api run observe` with the original signer. If a create lacks a required
+receipt ID, reconcile the original response and scoped list before any new
+decision. An explicit resource-not-found response describes visibility to
+that signer. Check related resources separately. Never infer that a 403
+means deletion.
+
+When a child has no direct GET, use the sealed parent as above. Without it, follow the reported
+manual check with `api read` using the original parent. Inspect all pages
+of the bundle's capabilities, the app availability's territories or the
+subscription's prices or introductory offers. Compare the original child
+IDs, settings, dates or absence and report the evidence separately. The
+journal keeps automatic verification pending. Never repeat a write to
+obtain readback.
+
+## Product configuration
+
+Use `guide --topic api` for pricing, sales territories, introductory offers
+and offer codes. The selected App Store Connect key needs access to the app and
+operation. No Account Holder role check runs locally. Report a 403 for that
+key and operation. Never change signers or repeat the request automatically.
+
+1. For an app price, resolve the app ID and its own price points. For
+   products identify the product ID and ASC resource ID. Check the IAP under
+   the app or subscription under its group. Read all pages of the current
+   schedule, available territories and offers. Use `subscriptions inspect`
+   for a plan and market cross-check. Treat a partial read as unknown.
+2. Resolve prices to Apple's product-specific price points by territory.
+   Show the customer price and currency, plan, effective dates, base territory,
+   manual overrides and automatically equalized markets. Include current
+   subscriber price preservation when applicable. For availability show
+   additions, removals and whether future markets are included. Confirm a
+   complete replacement set, including any decision to withdraw from sale.
+3. Specify `planType` for prices and `targetSubscriptionPlanType` for
+   introductory offers so readback can distinguish billing plans.
+   Before setting a subscription price, verify that the matching plan
+   already includes the target territory. A returned price point alone
+   cannot prove availability. If absent, preview and authorize the territory
+   change separately, then read back the complete territory set. On a
+   rejected price request, use a new plan and fresh consent for another
+   attempt. Never resend the rejected run.
+   For trials confirm eligible products, territories, plan and offer dates.
+   A 14-day free trial uses `offerMode=FREE_TRIAL`, `duration=TWO_WEEKS`
+   and `numberOfPeriods=1`. Check for conflicting offers. Trial duration and
+   the calendar window for enrollment are separate decisions.
+   A standalone trial with an Apple-selected start date requires `--output`.
+   If the first observation is inconclusive, use `api run observe --response`
+   with that run's original file to verify the assigned date and offer ID.
+   Never resubmit a trial to obtain a missing receipt.
+4. Use the exact mutation flow above for each approved request. Separate
+   metadata edits, review submissions and releases from commercial terms.
+   Prefer the plan-specific availability API over deprecated subscription
+   availability. Never substitute an app price for an IAP price.
+
+| Change | Operation |
+| --- | --- |
+| App schedule, including existing manual prices to retain | `appPriceSchedules_createInstance` |
+| IAP schedule, including existing manual prices to retain | `inAppPurchasePriceSchedules_createInstance` |
+| IAP territories | `inAppPurchaseAvailabilities_createInstance` |
+| Subscription price or introductory offer | `subscriptionPrices_createInstance`, `subscriptionIntroductoryOffers_createInstance` |
+| Multiple prices or introductory offers on one subscription | `subscriptions_updateInstance` with matching inline entries or explicit empty sets |
+| Plan availability | `subscriptionPlanAvailabilities_createInstance`, `subscriptionPlanAvailabilities_updateInstance`, `subscriptionPlanAvailabilities_availableTerritories_replaceToManyRelationship` |
+
+Check `businessObservation.state` after apply. A match confirms the configured
+terms visible to that key. A scheduled price may take effect later. Check
+automatically calculated app and IAP prices separately before quoting a specific
+local price. If the result is unknown, inspect the original journal and use
+`api run observe` with the same key. Resolve read access or wait out any
+reported retry delay first. For omitted plans, unresolved price tiers or preservation choices, compare all affected fields using `api read`.
+Report missing evidence explicitly. A later match after a lost response
+does not establish which request created the state. Never repeat that write.
+
+### Offer codes
+
+Apple's [paid app promo codes](https://developer.apple.com/help/app-store-connect/offer-promo-codes/request-and-manage-promo-codes)
+use App Store Connect on the web. The pinned API exposes offer codes for
+IAPs and subscriptions. Subscription promotional offers use separate APIs.
+
+1. Read the product's campaigns, prices and existing codes. For a new campaign
+   inspect `inAppPurchaseOfferCodes_createInstance` or
+   `subscriptionOfferCodes_createInstance`. Preview the name, eligibility,
+   all territories and price points. For subscriptions include the plan,
+   renewal, duration and interaction with introductory offers. Specify
+   `targetSubscriptionPlanType` for automatic verification.
+2. Before issuing codes verify the exact campaign ID, product and active
+   terms. A same-name match without a receipt cannot establish which campaign
+   was created. Resolve the target independently. Authorize one custom code
+   or one batch with its own plan. Check the redemption count, expiration
+   and, for a one-time batch, explicit sandbox or production environment.
+   Keep custom code requests and previews private. For a status change,
+   identify the exact campaign, custom code or batch and confirm the effect
+   on outstanding redemptions before deactivation.
+3. Check the receipt and readback. If issuance lacks a confirmed ID, inspect
+   the original offer and resolve the request manually. Never select a batch
+   by quantity or date, or issue a replacement automatically. A matched
+   one-time batch provides `businessObservation.valuesReadInput`. Save that
+   object to a private request file and download separately when requested.
+
+   ```sh
+   pellar api read --input /absolute/private/values.json --output /absolute/private/codes.csv --profile YOUR_PROFILE --json
+   ```
+
+   Use the same signer. Keep the CSV private and report only its location.
+   Sharing codes requires separate permission. A failed download never
+   authorizes another issuance.
 
 ## Protected and fixed operations (`api plan prepare`)
 
@@ -235,10 +379,12 @@ Read each route's supported scope and closed states from `api show`
   `builds_individualTesters_createToManyRelationship` and
   `builds_betaGroups_createToManyRelationship`. Before individual build
   access, a build still processing, in review or in an unknown state goes
-  through the native delivery and review flow. Manual build association with an
-  internal group is closed: the
-  ASC API rejected it, and website manual distribution does not show that the
-  API accepts it.
+  through the native delivery and review flow. Release plans require automatic
+  access for internal groups. For an independently requested manual internal
+  assignment, disclose that the build-to-group write has no live verification.
+  Check the app and build state, name each group and confirm the audience change
+  separately. Never switch routes to retry a rejected assignment. Automatic
+  groups use observation only.
 - `appStoreVersions_createInstance` (through `app-store-versions prepare-draft`),
   `appStoreVersions_deleteInstance`, `buildUploads_deleteInstance` and
   `appStoreVersionExperimentsV2_deleteInstance`.
@@ -321,36 +467,28 @@ ASC website because a results API is missing.
 
 A missing operation or missing evidence is a scoped blocker: report it and
 continue independent work. Supported authoring, icons and promotion need no
-website handoff. Stop stays disabled.
+website handoff. For a running experiment use `experiments stop-prepare`,
+follow the [stop confirmation rules](consent.md#6-material-product-page-and-group-lanes)
+and reconcile the same plan.
 
 ## Closed, unimplemented and deprecated scopes
 
 This lists what Pellar will not execute, not what Apple lacks. These scopes have
 no real-account validation.
 
-### Deliberately closed scopes
+### Explicit effects and limits
 
-- PPO stop (`started:false`): its irreversible terminal state and recovery are
-  not established.
-- Phased-release transitions outside `guide --topic phased-releases`.
-- Manual build association with an internal group (see above). Existing groups
-  may still be inspected and their eligible tester membership managed.
-- Fields of a shared PATCH endpoint beyond those its native command and
-  `api show` limitations name. For example, a product-page experiment start does
-  not enable stop.
-- Changes to team access, signing assets, and pricing and availability
-  (`api list --access owner_action_required`): users, invitations,
-  certificates, profiles, bundle IDs and capabilities, devices, merchant and
-  pass type IDs, alternative distribution keys, app, in-app purchase and
-  subscription prices and availability, subscription offers and offer codes,
-  including inline prices and offers in a subscription update. No grant
-  enables them; hand them to the account owner.
-  Reads stay available.
+Keep release safeguards in place until the relevant Apple behavior is verified.
+Any live verification that changes state needs an explicit target, effect and
+separate approval. Record the result for that operation and scope only.
 
-Never reopen a scope by removing checks or trying real-account writes. First
-establish Apple's semantics, then prepare a separately reviewed,
-owner-authorized validation plan on an explicit test app, and record only the
-operations and states it verifies.
+- Preview every cleared manual price or inline subscription term, including
+  promotional offers and retained prices. An empty array can remove terms.
+  Confirm the exact resulting set. Apple evaluates eligibility.
+- Use the dedicated flows for experiment start and stop. An exact PATCH
+  may edit only the name or traffic split outside those lifecycle actions.
+- Use the eligible version and rollout transitions in `guide --topic phased-releases`.
+  A phase change does not authorize initial public release.
 
 ### Protected review and release routing
 
@@ -358,12 +496,8 @@ operations and states it verifies.
 pellar api list --access native_workflow_required --integration not_integrated --limit 100 --json
 ```
 
-- `inAppPurchaseSubmissions_createInstance`,
-  `subscriptionSubmissions_createInstance` and
-  `subscriptionGroupSubmissions_createInstance` stay closed. Use the
-  [product-review workflow](product-review.md) for subsequent versions. The
-  first product of a type, reviewed with a binary, remains a gap; a binary
-  grant never covers a product submission.
+- Use [product review](product-review.md) to submit a first product with its bound binary. A binary
+  grant never covers a [standalone submission](#key-authorized-changes).
 - `appStoreVersionPromotions_createInstance` runs only through
   `ppo-promotions prepare`.
 - Game Center release and unrelease (create and delete for

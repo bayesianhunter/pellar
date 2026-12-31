@@ -14,11 +14,16 @@ private actor ProtectedCLIWire: ASCTransporting {
     var requests: [ASCRequest] = []
     private var enrollment = Enrollment.matched
     private var invited = false
+    private var assigned = false
     func simulate(_ result: Enrollment) { enrollment = result }
     let existing: Bool
     init(existing: Bool = false) { self.existing = existing }
     func send(_ request: ASCRequest) throws -> ASCResponse {
         requests.append(request)
+        if request.method == "POST", request.path == "/v1/builds/build-1/relationships/betaGroups" {
+            assigned = true
+            return .init(statusCode: 204)
+        }
         if request.method == "POST", request.path == "/v1/betaTesters" {
             if case .refused(let status) = enrollment { return .init(statusCode: status) }
             invited = true
@@ -35,6 +40,21 @@ private actor ProtectedCLIWire: ASCTransporting {
         let document: JSONValue
         switch request.path {
         case "/v1/apps/123": document = ["data": ["type": "apps", "id": "123", "attributes": ["bundleId": "com.example.synthetic"]]]
+        case "/v1/betaGroups/manual":
+            document = ["data": ["type": "betaGroups", "id": "manual", "attributes": ["isInternalGroup": true, "hasAccessToAllBuilds": false],
+                "relationships": ["app": ["data": ["type": "apps", "id": "123"]]]]]
+        case "/v1/builds/build-1":
+            document = ["data": ["type": "builds", "id": "build-1",
+                "attributes": ["processingState": "VALID", "expired": false, "buildAudienceType": "INTERNAL_ONLY"],
+                "relationships": ["app": ["data": ["type": "apps", "id": "123"]]]]]
+        case "/v1/builds/build-1/buildBetaDetail":
+            document = ["data": ["type": "buildBetaDetails", "id": "detail", "attributes": ["internalBuildState": "IN_BETA_TESTING"]]]
+        case "/v1/builds":
+            if assigned, case .readFailure(let status) = enrollment {
+                return .init(statusCode: status, headers: ["retry-after": "120"])
+            }
+            document = ["data": assigned ? [["type": "builds", "id": "build-1"]] : [],
+                        "meta": ["paging": ["total": assigned ? 1 : 0]]]
         case "/v1/betaGroups/group-1":
             document = ["data": ["type": "betaGroups", "id": "group-1", "attributes": ["isInternalGroup": true, "hasAccessToAllBuilds": true],
                 "relationships": ["app": ["data": ["type": "apps", "id": "123"]]]]]
@@ -136,6 +156,47 @@ struct ProtectedAPICommandTests {
             authorizedAt: formatter.string(from: now.addingTimeInterval(-1)), expiresAt: formatter.string(from: now.addingTimeInterval(600)))
         try APIMutationFiles.writeAuthorization(grant, plan: plan, runID: runID, at: now, to: grantURL)
         return (plan, store, selection, ["api", "run", "apply", "--authorization", grantURL.path] + selection)
+    }
+
+    @Test("Build assignment readback stops at access and throttle errors without repeating the assignment",
+          arguments: [401, 403, 429])
+    func assignmentRefusal(_ status: Int) async throws {
+        let wire = ProtectedCLIWire(), root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try writeRegistry(root)
+        let request = root.appendingPathComponent("request.json"), planURL = root.appendingPathComponent("plan.json")
+        let journal = root.appendingPathComponent("journal.jsonl"), grantURL = root.appendingPathComponent("grant.json")
+        let input = APIOperationInput(operationID: "builds_betaGroups_createToManyRelationship", path: ["id": "build-1"],
+            body: ["data": [["type": "betaGroups", "id": "manual"]]])
+        try SecureLocalFile.writePrivate(CanonicalJSON.data(for: input), to: request.path)
+        let context = ["--registry-directory", root.path]
+        try #require(try await wire.invoke(["api", "plan", "prepare", "--project", "synthetic", "--input", request.path,
+                                          "--output", planURL.path] + context).ok)
+        let selection = ["--plan", planURL.path, "--journal", journal.path] + context
+        try #require(try await wire.invoke(["api", "run", "start"] + selection).ok)
+        let builder = try OfficialAPICatalog.bundled().requestBuilder()
+        let plan = try APIMutationFiles.readPlan(at: planURL, builder: builder)
+        let store = APIMutationJournalStore(url: journal, builder: builder)
+        let runID = try store.load(plan: plan).runID
+        let now = Date(), formatter = ISO8601DateFormatter()
+        let grant = APIMutationAuthorization(planHash: plan.planHash, runID: runID, authorizationID: "assign",
+            confirmationText: "Assign the synthetic build to one manual group", authorizedAt: formatter.string(from: now.addingTimeInterval(-1)),
+            expiresAt: formatter.string(from: now.addingTimeInterval(600)))
+        try APIMutationFiles.writeAuthorization(grant, plan: plan, runID: runID, at: now, to: grantURL)
+        await wire.simulate(.readFailure(status))
+        let apply = ["api", "run", "apply", "--authorization", grantURL.path] + selection
+        let result = try await wire.invoke(apply)
+        let data = try #require(result.data)
+        #expect(try APIJSONPointer.value(in: data, at: "/status") == "http_succeeded")
+        #expect(try APIJSONPointer.value(in: data, at: "/businessObservation/httpStatus") == .int(status))
+        #expect(try APIJSONPointer.value(in: data, at: "/nextAction/kind") == "blocked")
+        if status == 429 { #expect(try APIJSONPointer.value(in: data, at: "/businessObservation/retryAfterSeconds") == 120) }
+        #expect(try !store.load(plan: plan).businessReadbackVerified)
+        #expect(try await !wire.invoke(apply).ok)
+        await wire.simulate(.matched)
+        #expect(try await wire.invoke(["api", "run", "observe"] + selection).ok)
+        #expect(try store.load(plan: plan).businessReadbackVerified)
+        #expect(await wire.requests.filter { $0.method != "GET" }.count == 1)
     }
 
     @Test("the guide invitation requires protected preparation and verifies membership without a response ID")

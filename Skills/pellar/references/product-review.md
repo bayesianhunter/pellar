@@ -1,10 +1,13 @@
 # Product-version App Review
 
 Use `guide --topic product-review` and the current `product-review` commands.
-This workflow submits exact subsequent IAP/subscription versions and required
-subscription-group versions through review submissions/items. It does not
-submit a binary, accept agreements, change prices/availability or prove sale.
-The old three product-submission endpoints stay closed.
+This workflow submits exact IAP, subscription and required group versions
+through one review submission. Joint review adds an explicitly selected App
+Store version with its already bound build. Pricing, availability, agreements
+and any manual release request are separate actions.
+For an explicit standalone submission by product or group ID see
+[key-authorized changes](official-api.md#key-authorized-changes). Never run
+both submission paths for the same review.
 
 ## Discover facts before asking
 
@@ -22,13 +25,23 @@ in the explicit target set; group-only localization review is for an existing
 group, not approval of all its subscriptions. Optional promotional images are
 not parent review screenshots and do not become a new universal prerequisite.
 
-Missing, contradictory or incomplete collection evidence is a blocker, not
-absence. The first product of a type requires joint binary submission, whose
-API workflow is unconfirmed here. Report that specific gap; do not take an
-owner assertion as approval evidence, use an old endpoint or add a product to
-a binary grant. Continue independent supported preparation. A website route,
-if the owner chooses it for that unsupported step, remains a distinct handoff,
-not a claim that this CLI executed or verified joint submission.
+When submitting a product type for the first time or without an approved
+app version, use joint review. Run `pellar product-review inspect --platform
+<platform>` with the exact app. Show the version, current build and release
+policy. Resolve any missing or wrong build binding in the separate app
+workflow. Do not change a binding, upload or edit store copy as a side effect
+of review preparation. Existing app and project holds still apply.
+
+For joint review, include both `--app-store-version-id` and `--build-id` in
+`pellar product-review prepare`, alongside every selected product and group
+version. Include at most 200 items counting the app. Check the exact binary,
+customer listing including screenshot and preview order, review material,
+distribution rights and release timing with the owner before approval.
+Confirm whether automatic updates will roll out in stages. If the rollout
+or listing changes, prepare again and get fresh consent. Show the scheduled date or automatic release
+after approval prominently. Apple may distribute to customers without a
+second confirmation under these policies. A manual release needs a separate
+request after approval. Never reuse a product-only or app-only grant.
 
 ## Prepare missing metadata and review material
 
@@ -71,12 +84,13 @@ with its actual `--stage` interface, not invented run subcommands.
 
 Start the exact plan, then follow the returned product-pages authorization
 template command. A template is not consent. Preview the full target set and
-content, selected identity, app/platform, create-submission/add-item/submit
-effects and explicit exclusions. One direct submission confirmation covers
-that complete action scope and its separately journaled effects. It does not
-authorize metadata edits, screenshot uploads, a binary, another key, prices,
-sale or release. The host records that confirmation in the exact bounded grant
-and passes it explicitly on resume; no caller/harness or role gate is relaxed.
+content, selected identity, app/platform, the existing release policy for
+joint review, every create-submission/add-item/submit effect and exclusions.
+One direct submission confirmation covers the selected action scope and
+its separately journaled effects. The app version is added before the product
+items in a joint draft. Metadata edits, screenshot uploads, changing keys,
+price changes and release requests require separate consent. Record the
+confirmation in the exact bounded grant and pass it explicitly on resume.
 
 Drive the original run through its returned continuations. Fresh facts and
 signer must still match the sealed scope before writes. Changed contents,
@@ -88,7 +102,8 @@ its own supported plan, then preparation is repeated.
 ## Readback, failure and recovery
 
 Use `pellar product-review status` to read the original known submission,
-complete items and every selected version, or screenshot processing. Report
+complete items, every selected version including any app and its build
+binding, or screenshot processing. Report
 local run status, submission state, item states, version states and readable
 rejection reasons separately. Submitted/WAITING_FOR_REVIEW/IN_REVIEW or a
 COMPLETE submission is not version APPROVED; item ACCEPTED is not version
@@ -110,12 +125,14 @@ owner finishes or empties it in App Store Connect first.
 Known-draft recovery is explicit `prepare --recover-run-id` from the original
 managed run. It requires its known submission ID, unchanged app/platform/
 identity/content, editable draft and a complete item set exactly equal to the
-original intended targets. A supported recovery creates a new sealed plan and
+original intended targets including the app version when present. Each item
+ID already recorded during an interrupted attempt must still match.
+A supported recovery creates a new sealed plan and
 new grant for the exact remaining submission effect, preserving old history.
 Missing/foreign items, incomplete evidence, submitted drafts or content drift
 are specific blockers; do not add/delete items or recreate an unknown POST to
 make recovery fit. Status/reconcile remains the safe continuation.
 
-Supported discovery, metadata preparation, screenshot upload and subsequent
-version review are agent work, not website tasks. For an unsupported
+Handle supported discovery, metadata preparation, screenshot upload and
+independent or joint version review in the CLI. For an unsupported
 prerequisite, follow [the handoff rules](runbook.md#7-apple-errors-and-owner-handoffs).

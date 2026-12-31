@@ -8,6 +8,8 @@ private actor PhasedCLIWire: ASCTransporting {
     var mutations = 0
     var reads = 0
     var state = "ACTIVE"
+    var refusal: Int?
+    init(refusal: Int? = nil) { self.refusal = refusal }
     func send(_ request: ASCRequest) throws -> ASCResponse {
         func version(_ id: String) -> JSONValue {
             ["type": "appStoreVersions", "id": .string(id), "attributes": ["platform": "IOS", "versionString": id == "version-1" ? "2.0" : "1.0", "appVersionState": "READY_FOR_DISTRIBUTION"],
@@ -20,6 +22,10 @@ private actor PhasedCLIWire: ASCTransporting {
             value = ["data": ["type": "appStoreVersionPhasedReleases", "id": "phase-1", "attributes": ["phasedReleaseState": .string(state)]], "links": [:]]
         } else {
             reads += 1
+            if mutations > 0, let status = refusal {
+                refusal = nil
+                return .init(statusCode: status, headers: ["retry-after": "90"])
+            }
             switch request.path {
             case "/v1/apps/123": value = ["data": ["id": "123", "attributes": ["bundleId": "com.example.synthetic"]]]
             case "/v1/appStoreVersions/version-1": value = ["data": version("version-1")]
@@ -50,13 +56,14 @@ struct PhasedReleaseCommandTests {
         }
         return try lines.envelope()
     }
-    @Test("prepare, external grant and common apply work once; a changed real registry hold blocks before reads", arguments: [false, true])
-    func lifecycle(hold: Bool) async throws {
+    @Test("prepare, external grant and common apply work once; a changed real registry hold blocks before reads", arguments: ["hold", "success", "401", "403", "429"])
+    func lifecycle(scenario: String) async throws {
+        let hold = scenario == "hold"
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let registryURL = directory.appendingPathComponent("registry"), planURL = directory.appendingPathComponent("plan.json"), journalURL = directory.appendingPathComponent("journal.jsonl")
         try registry(registryURL, enabled: true)
-        let wire = PhasedCLIWire()
+        let wire = PhasedCLIWire(refusal: Int(scenario))
         let prepared = try await run(["phased-releases", "prepare", "--project", "synthetic", "--version-id", "version-1", "--action", "pause", "--output", planURL.path], root: registryURL, wire: wire)
         #expect(prepared.ok)
         let builder = try OfficialAPICatalog.bundled().requestBuilder(), plan = try APIMutationFiles.readPlan(at: planURL, builder: builder)
@@ -79,6 +86,19 @@ struct PhasedReleaseCommandTests {
         } else {
             #expect(await wire.mutations == 1)
             #expect(try store.load(plan: plan).status == "http_succeeded")
+            if let status = Int(scenario) {
+                let data = try #require(applied.data)
+                #expect(try APIJSONPointer.value(in: data, at: "/nextAction/kind") == "blocked")
+                #expect(try APIJSONPointer.value(in: data, at: "/businessObservation/httpStatus") == .int(status))
+                if status == 429 {
+                    #expect(try APIJSONPointer.value(in: data, at: "/businessObservation/retryAfterSeconds") == 90)
+                }
+                #expect(try !store.load(plan: plan).businessReadbackVerified)
+            }
+            let observed = try await run(["api", "run", "observe", "--plan", planURL.path, "--journal", journalURL.path],
+                root: registryURL, wire: wire)
+            #expect(observed.ok)
+            #expect(observed.data?[ads: "businessObservation"][ads: "state"] == "matched")
             let replay = try await run(arguments, root: registryURL, wire: wire)
             #expect(!replay.ok)
             #expect(await wire.mutations == 1)

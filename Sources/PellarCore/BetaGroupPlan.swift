@@ -47,7 +47,7 @@ public struct BetaGroupPlan: Codable, Equatable, Sendable {
             guard d.groupID == nil, d.baseline == nil, case .string? = d.attributes["name"],
                   case .bool? = d.attributes["isInternalGroup"] else { throw Self.invalid("Create requires name and explicit isInternalGroup, with no existing group/baseline.") }
             if d.attributes["isInternalGroup"] == .bool(true) {
-                guard d.attributes["hasAccessToAllBuilds"] == .bool(true) else { throw Self.invalid("Pellar creates internal automatic groups only; explicitly confirm hasAccessToAllBuilds=true.") }
+                guard case .bool? = d.attributes["hasAccessToAllBuilds"] else { throw Self.invalid("Explicitly choose hasAccessToAllBuilds=false for manual assignment or true for automatic internal access.") }
             } else if let access = d.attributes["hasAccessToAllBuilds"], access != .bool(false) {
                 throw Self.invalid("External groups cannot receive every build automatically.")
             }

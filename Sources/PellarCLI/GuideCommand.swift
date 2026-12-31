@@ -41,6 +41,10 @@ public struct GuideCommand: ParsableCommand {
 
     private static let irreversible: [Entry] = [
         .init(
+            key: "api run apply",
+            text: "Check who loses access, which signing assets and services are affected, and the exact market, offer or submission. Removal, revocation and ending preorders can have immediate effects."
+        ),
+        .init(
             key: "sync-app-store-screenshots",
             text: "Replaces the targeted locale/device sets by deleting their images before uploading. Read the current sets first and prepare local files with `assets screenshots prepare`. Apple specifications and previously accepted assets provide size evidence; a stored size is not an exhaustive list of accepted sizes."
         ),
@@ -64,7 +68,7 @@ public struct GuideCommand: ParsableCommand {
         .init(key: "market", text: "For product discovery without an app ID, follow guide --topic market and Skills/pellar/references/discovery.md. Start with market cross and market leads. Explain the storefront choice. Without dated evidence or agreed Apple Ads research, search demand is unknown."),
         .init(key: "aso", text: "For recent downloads, acquisition changes or a post-release review, use reports acquisition with guide --topic aso and Skills/pellar/references/aso.md. For public keyword and competitor research, use aso observe, aso competition and aso assess without credentials. Compare an exact version's copy with saved popularity through aso listing. For optional Apple Ads demand research, use init --goal apple-ads at first use or later and follow Skills/pellar/references/aso-data.md."),
         .init(key: "reports", text: "Find an existing Analytics Report request, or prepare its separately authorized creation. Start with guide --topic reports."),
-        .init(key: "api", text: "For review replies or subscription submissions, guide --topic api identifies the exact operation and whether a CLI workflow is available."),
+        .init(key: "api", text: "For team access, signing assets, identifiers, devices, review replies, prices, territories, preorders, subscription offers, offer codes or standalone product submissions, guide --topic api identifies the exact operation and workflow."),
         .init(
             key: "testflight",
             text: "plan scaffold → plan create/validate → run start → reconcile → authorization-template.testFlightDelivery → one complete What-to-Test/delivery confirmation → reconcile and derive exact grants → resume until planned beta groups are available. Processing/review waits do not require another confirmation."

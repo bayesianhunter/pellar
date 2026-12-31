@@ -34,7 +34,7 @@ release cannot be taken back.
    review state and screenshot sets are all readable. Ask only for decisions
    that change the outcome: audience, copy, whether to submit, release policy.
 4. **Holds are rules.** `releaseEnabled=false` in the project registry, a
-   `crashSymbols` gate, a disabled action (experiment stop) and a protected API
+   `crashSymbols` gate and a protected API
    route are deliberate. Never get around them with lower-level `run` commands,
    `api` calls or ad-hoc scripts.
 5. **Sealed plans are immutable.** Changed inputs mean a new plan and new
@@ -103,15 +103,18 @@ it in chat, tool arguments or piped stdin.
 | Configure retention messages, optional images/offers, review and recovery | `retention-messages` | Exact API, Asset Library and content-bound review grants remain separate |
 | Design or improve a store page, screenshots or store creatives; "my page looks weak"; a landing page for a keyword or audience | `aso`, `product-pages` | None for research, drafts and mockups. Setup waits until an App Store Connect read is needed. Load [page design](references/page-design.md), propose a direction and show the images |
 | Intent-specific custom page, search keywords, visibility or ad destination | `product-pages`, `ads` | [Custom pages](references/custom-pages.md) and separate action grants |
-| PPO experiments, treatment icons or promotion | `product-pages` | Independent action grants; load [official-api.md](references/official-api.md#product-pages-and-ppo) |
-| Phased rollout pause, resume, complete | `phased-releases` | API plan with terminal or external grant |
+| PPO experiments, treatment icons or promotion | `product-pages` | Load [official-api.md](references/official-api.md#product-pages-and-ppo). Prepare an irreversible stop separately with `pellar experiments stop-prepare` |
+| Configure, cancel, pause, resume or complete a phased update | `phased-releases` | Exact API plan with independent consent. Verify the observed rollout with `pellar api run observe` |
 | Any other official ASC operation | `api` | One exact mutation, or a native route it names |
 | Tags and follow-ups after a build, TestFlight distribution, submission or release | `milestones` | Policy-gated, never covered by release grants |
 | Explain or change the release tag scheme | `milestones`, then `projects configure --section tags` | Saved once per project; never asked per release |
 | Analytics, subscriptions reports, performance, territories, feedback | `reports`, `subscription-reports`, `performance`, `availability` | Read-only |
 | Create a missing Analytics Reports request | `reports`, then `api` | Request-creation access for the app, new exact grant, read back the request |
 | Reply to a customer review | `api` | Read the review first, approve the exact reply, read back the response |
-| Submit subsequent IAP/subscription versions or group localization for review | `product-review` | Load [product-review.md](references/product-review.md); metadata, screenshot upload and submission have separate grants |
+| Manage members, invitations, app access, signing assets, identifiers, devices, app availability, preorders or subscription offer changes | `api` | Read [key-authorized changes](references/official-api.md#key-authorized-changes). Preview affected resources, access and dependencies before each operation |
+| Submit an individual purchase, subscription or subscription group by ID | `api` | Use [standalone submission](references/official-api.md#key-authorized-changes) with its own consent. Verify review state separately |
+| Set app prices or configure IAP and subscription prices, tiers, territories, trials, promotions or offer codes | `api` | Follow [product configuration](references/official-api.md#product-configuration). Preview exact terms, retained IDs and any removals before confirming each operation |
+| Submit IAP/subscription versions, optionally with the first bound binary, or group localization for review | `product-review` | Load [product-review.md](references/product-review.md); metadata, screenshot upload and submission have separate grants |
 | Read a rejection reason | `app-store` | Check submission state in the CLI; read the actual message in App Store Connect or Apple’s email |
 | First-time machine or app setup | `setup`, `credentials` | Local config only |
 

@@ -58,9 +58,9 @@ struct BetaGroupManagementTests {
     static let now = Date(timeIntervalSince1970: 1_793_000_000)
     static let baseline: [String: JSONValue] = ["name": "Beta", "isInternalGroup": false, "hasAccessToAllBuilds": .null,
         "publicLinkEnabled": false, "publicLinkLimitEnabled": false, "publicLinkLimit": .null]
-    static func create(internalGroup: Bool = false) throws -> BetaGroupPlan {
+    static func create(internalGroup: Bool = false, automatic: Bool = true) throws -> BetaGroupPlan {
         var attrs: [String: JSONValue] = ["name": internalGroup ? "Alpha" : "Beta", "isInternalGroup": .bool(internalGroup)]
-        if internalGroup { attrs["hasAccessToAllBuilds"] = true }
+        if internalGroup { attrs["hasAccessToAllBuilds"] = .bool(automatic) }
         return try .create(.init(createdAt: ISO8601DateFormatter().string(from: now), appID: "app-1", bundleID: "com.example.app", action: .create, attributes: attrs))
     }
     static func update() throws -> BetaGroupPlan {
@@ -76,10 +76,10 @@ struct BetaGroupManagementTests {
             authorizedAt: ISO8601DateFormatter().string(from: Self.now.addingTimeInterval(-10)),
             expiresAt: ISO8601DateFormatter().string(from: Self.now.addingTimeInterval(expired ? -1 : 3600)))
     }
-    @Test("create internal automatic and external closed groups with exact POST and one dispatch", arguments: [false, true])
-    func creation(internalGroup: Bool) async throws {
+    @Test("create internal manual, automatic and external closed groups with exact POST and one dispatch", arguments: [(false, false), (true, false), (true, true)])
+    func creation(internalGroup: Bool, automatic: Bool) async throws {
         let dir = try root(); defer { try? FileManager.default.removeItem(at: dir) }
-        let plan = try Self.create(internalGroup: internalGroup), store = BetaGroupJournalStore(url: dir.appendingPathComponent("journal"))
+        let plan = try Self.create(internalGroup: internalGroup, automatic: automatic), store = BetaGroupJournalStore(url: dir.appendingPathComponent("journal"))
         let journal = try store.start(plan: plan, at: Self.now), wire = GroupWire()
         let engine = BetaGroupExecution(client: ASCClient(transport: wire), now: { Self.now })
         let done = try await engine.execute(plan: plan, store: store, authorization: grant(plan, journal), observeOnly: false)

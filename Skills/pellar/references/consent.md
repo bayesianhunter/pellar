@@ -259,12 +259,25 @@ Example:
   Uploading doesn't authorize placing, and placing doesn't authorize ordering,
   deletion, review or release.
 - **Product pages and experiments:** each action (create page, version,
-  localization, promotional text, keyword addition, keyword removal, page-wide visibility, experiment, treatment, submit, start) gets
+  localization, promotional text, keyword addition, keyword removal, page-wide visibility, experiment, treatment, submit, start, stop) gets
   its own preview from `pellar product-pages plan show` and its own confirmation.
   Creating doesn't authorize submitting, and submitting doesn't authorize
   starting. Treatment icon changes and PPO promotion have their own previews
   and grants ([product pages and PPO](official-api.md#product-pages-and-ppo)).
-  Stop is disabled.
+  Before stopping a test, show the app, experiment ID, observed start date
+  and signer. Disclose that Pellar has not verified this stop on live ASC.
+  Explain that a successful stop ends the test for customers permanently.
+  Confirm that stop separately. On an ambiguous reply use
+  `pellar product-pages run reconcile` on the original run.
+- **Phased updates** need separate consent for each change. Identify the app,
+  version, build, observed rollout and exact new state. Completing a rollout
+  makes the update available to all users through automatic updates. Report
+  this effect before asking to complete it.
+- **Subscription terms** share one confirmation only when the exact request
+  explicitly includes all of them. Show any metadata changes, prices,
+  quantity tiers, dates, territories, billing plans, offers and retained IDs.
+  Explain every empty relationship list and which terms it may remove.
+  Reconcile incomplete observations before considering another dispatch.
 - **Product-version review:** metadata edits, review-screenshot upload and
   submission each have their own grant; see [product-review.md](product-review.md).
 - **Groups and Beta App Descriptions:** a preference answer ("make an
@@ -307,7 +320,7 @@ automatic access). Preview included and excluded effects, then take one
 delivery confirmation. Derive the archive, export and upload grants as the run
 proves each binding. An automatic internal group needs no assignment write, so
 report the observed availability. Internal groups without access to all builds
-are unsupported. Report Beta Review as not requested.
+are unsupported in release plans. Report Beta Review as not requested.
 
 **External TestFlight with Beta Review.** Before the delivery confirmation,
 check metadata, localized What to Test, contacts, Beta App Descriptions

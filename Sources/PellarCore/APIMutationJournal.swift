@@ -3,7 +3,15 @@ import Foundation
 /// One exact operation, with a permanent single-dispatch intent. A bare intent
 /// is already unknown to observers; HTTP success is not business completion.
 public struct APIMutationJournal: EffectLedgerJournal {
+    package static func validCreatedID(_ id: String) -> Bool {
+        id.utf8.count <= 1024 && PhasedReleasePolicyContext.validResourceID(id) && !SecretScanner.containsSecretValue(id)
+    }
     public var httpSuccess: EffectJournalEvent? { events.first { $0.kind == .completed } }
+    package var createdResourceID: String? {
+        guard let evidence = httpSuccess?.evidence,
+              case .string(let id)? = evidence["offer_resource_id"] ?? evidence["created_resource_id"] else { return nil }
+        return id
+    }
     public var businessReadbackVerified: Bool { events.last?.kind == .finished }
     public let events: [EffectJournalEvent]
     public var intent: EffectJournalEvent? { events.first { $0.kind == .intent } }
@@ -17,21 +25,25 @@ public struct APIMutationJournal: EffectLedgerJournal {
     }
 }
 
-/// The api-mutations/1.0.0 ledger. Intent is never aborted or retried,
-/// including after a crash.
+/// Intent is never aborted or retried, including after a crash.
 public struct APIMutationJournalStore: Sendable {
     public let url: URL
     private let builder: OpenAPIRequestBuilder
     private let localRecordOnly: Bool
-    private let file: EffectLedgerFile
+    private let fileSystem: any ReleaseJournalFileSystem
     /// `localRecordOnly` stores read and cancel without re-preparing the request; see `APIMutationPlan.validate`.
     /// Recording intent always requires a fully verifiable operation.
     public init(url: URL, builder: OpenAPIRequestBuilder, localRecordOnly: Bool = false,
                 fileSystem: any ReleaseJournalFileSystem = LocalReleaseJournalFileSystem(
                     maximumReadBytes: 1_024 * 1_024, requiresPrivateOwnership: true)) {
         self.url = url; self.builder = builder; self.localRecordOnly = localRecordOnly
+        self.fileSystem = fileSystem
+    }
+
+    private func file(for plan: APIMutationPlan) -> EffectLedgerFile {
         let invalid = Self.invalid
-        file = .init(url: url, fileSystem: fileSystem, format: .init(schemaVersion: Self.schemaVersion,
+        let schema = plan.creationReceipt?.schema ?? "pellar/api-mutations/1.0.0"
+        return .init(url: url, fileSystem: fileSystem, format: .init(schemaVersion: schema,
             maximumBytes: 1_024 * 1_024, startedEvidenceIsExact: true, scansSecrets: false, requiresCanonicalLines: true),
             errors: .uniform(invalid: invalid,
                 missing: .init(code: .configurationError, message: "API mutation journal is missing; start it explicitly."),
@@ -40,12 +52,12 @@ public struct APIMutationJournalStore: Sendable {
 
     public func start(plan: APIMutationPlan, at: Date) throws -> APIMutationJournal {
         try plan.validate(builder: builder)
-        return try file.start(planHash: plan.planHash, runID: UUID().uuidString.lowercased(), at: at) { try decode($0, plan: plan) }
+        return try file(for: plan).start(planHash: plan.planHash, runID: UUID().uuidString.lowercased(), at: at) { try decode($0, plan: plan) }
     }
 
     public func load(plan: APIMutationPlan) throws -> APIMutationJournal {
         try plan.validate(builder: builder, localRecordOnly: localRecordOnly)
-        return try file.load { try decode($0, plan: plan) }
+        return try file(for: plan).load { try decode($0, plan: plan) }
     }
 
     /// The only API that records intent. Grant validation and a full-byte CAS
@@ -60,14 +72,18 @@ public struct APIMutationJournalStore: Sendable {
             at: at, kind: .intent, effectID: plan.draft.input.operationID,
             attemptID: UUID().uuidString.lowercased(),
             evidence: ["authorization_sha256": .string(try CanonicalJSON.sha256(of: authorization))], previousHash: journal.head)
-        return try file.append(event, to: journal, replacing: bytes) { try decode($0, plan: plan) }
+        return try file(for: plan).append(event, to: journal, replacing: bytes) { try decode($0, plan: plan) }
     }
 
     @discardableResult
     public func succeed(plan: APIMutationPlan, expectedHead: String, at: Date,
-                        httpStatus: Int, responseSHA256: String, responseBytes: Int) throws -> APIMutationJournal {
-        try finish(plan: plan, expectedHead: expectedHead, at: at, kind: .completed,
-            evidence: ["http_status": .int(httpStatus), "response_sha256": .string(responseSHA256), "response_bytes": .int(responseBytes)])
+                        httpStatus: Int, responseSHA256: String, responseBytes: Int, createdResourceID: String? = nil) throws -> APIMutationJournal {
+        var evidence: [String: JSONValue] = ["http_status": .int(httpStatus), "response_sha256": .string(responseSHA256), "response_bytes": .int(responseBytes)]
+        if let createdResourceID {
+            guard let receipt = plan.creationReceipt else { throw Self.invalid }
+            evidence[receipt.key] = .string(createdResourceID)
+        }
+        return try finish(plan: plan, expectedHead: expectedHead, at: at, kind: .completed, evidence: evidence)
     }
 
     @discardableResult
@@ -88,7 +104,7 @@ public struct APIMutationJournalStore: Sendable {
         guard journal.events.last?.kind == .started, journal.intent == nil else { throw Self.invalid }
         let event = try EffectJournalEvent.make(sequence: 2, runID: journal.runID, planHash: plan.planHash,
             at: at, kind: .cancelled, previousHash: journal.head)
-        return try file.append(event, to: journal, replacing: bytes) { try decode($0, plan: plan) }
+        return try file(for: plan).append(event, to: journal, replacing: bytes) { try decode($0, plan: plan) }
     }
 
     /// Append only positive, operation-specific evidence. A failed read leaves the HTTP receipt recoverable.
@@ -102,10 +118,17 @@ public struct APIMutationJournalStore: Sendable {
         guard current.runID == journal.runID else { throw Self.conflict }
         if current.businessReadbackVerified { return current }
         guard current.head == journal.head, let intent = current.intent else { throw Self.conflict }
+        if let receipt = plan.creationReceipt {
+            if let id = current.createdResourceID {
+                guard facts["resourceID"] == .string(id) else { return current }
+            } else if receipt.required {
+                return current
+            }
+        }
         let event = try EffectJournalEvent.make(sequence: current.events.count + 1, runID: current.runID,
             planHash: plan.planHash, at: at, kind: .finished, effectID: intent.effectID, attemptID: intent.attemptID,
             evidence: ["business_state": .string(expected)], previousHash: current.head)
-        return try file.append(event, to: current, replacing: bytes) { try decode($0, plan: plan) }
+        return try file(for: plan).append(event, to: current, replacing: bytes) { try decode($0, plan: plan) }
     }
 
     private func finish(plan: APIMutationPlan, expectedHead: String, at: Date,
@@ -117,11 +140,11 @@ public struct APIMutationJournalStore: Sendable {
         let event = try EffectJournalEvent.make(sequence: 3, runID: journal.runID, planHash: plan.planHash,
             at: at, kind: kind, effectID: intent.effectID, attemptID: intent.attemptID,
             evidence: evidence, previousHash: journal.head)
-        return try file.append(event, to: journal, replacing: bytes) { try decode($0, plan: plan) }
+        return try file(for: plan).append(event, to: journal, replacing: bytes) { try decode($0, plan: plan) }
     }
     private func current(plan: APIMutationPlan) throws -> (Data, APIMutationJournal) {
         try plan.validate(builder: builder, localRecordOnly: localRecordOnly)
-        return try file.current { try decode($0, plan: plan) }
+        return try file(for: plan).current { try decode($0, plan: plan) }
     }
 
     private func decode(_ bytes: Data, plan: APIMutationPlan) throws -> APIMutationJournal {
@@ -129,7 +152,7 @@ public struct APIMutationJournalStore: Sendable {
         let invalid = Self.invalid
         var intent: EffectJournalEvent?, previousDate: Date?
         let formatter = ISO8601DateFormatter()
-        let events = try file.decode(bytes, planHash: plan.planHash) { event, prior in
+        let events = try file(for: plan).decode(bytes, planHash: plan.planHash) { event, prior in
             let index = prior.count, previous = prior.last
             guard Self.validSHA(event.eventHash), let date = formatter.date(from: event.occurredAt),
                   formatter.string(from: date) == event.occurredAt,
@@ -151,7 +174,13 @@ public struct APIMutationJournalStore: Sendable {
                 guard index == 2, previous?.kind == .intent, let intent,
                       event.effectID == intent.effectID, event.attemptID == intent.attemptID else { throw invalid }
                 if event.kind == .completed {
-                    guard Set(event.evidence.keys) == ["http_status", "response_sha256", "response_bytes"],
+                    var keys: Set<String> = ["http_status", "response_sha256", "response_bytes"]
+                    if let receipt = plan.creationReceipt, let resource = event.evidence[receipt.key] {
+                        guard event.evidence["http_status"] == 201, case .string(let id) = resource,
+                              APIMutationJournal.validCreatedID(id) else { throw invalid }
+                        keys.insert(receipt.key)
+                    }
+                    guard Set(event.evidence.keys) == keys,
                           case .int(let status)? = event.evidence["http_status"], (200...299).contains(status),
                           case .int(let count)? = event.evidence["response_bytes"], count >= 0,
                           event.evidence["response_sha256"].map(Self.shaValue) == true else { throw invalid }
@@ -161,6 +190,8 @@ public struct APIMutationJournalStore: Sendable {
                 } else { guard event.evidence.isEmpty else { throw invalid } }
                 return event.kind != .completed || plan.verifiedReadbackState == nil
             case .finished:
+                if let receipt = plan.creationReceipt, receipt.required,
+                   previous?.evidence[receipt.key] == nil { throw invalid }
                 guard index == 3, previous?.kind == .completed, let intent, let state = plan.verifiedReadbackState,
                       event.effectID == intent.effectID, event.attemptID == intent.attemptID,
                       event.evidence == ["business_state": .string(state)] else { throw invalid }
@@ -174,7 +205,6 @@ public struct APIMutationJournalStore: Sendable {
         }
         return .init(events: events)
     }
-    private static let schemaVersion = "pellar/api-mutations/1.0.0"
     private func canonicalUUID(_ value: String) -> Bool { UUID(uuidString: value)?.uuidString.lowercased() == value }
     private static func validSHA(_ value: String) -> Bool {
         value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }

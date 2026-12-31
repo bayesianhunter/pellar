@@ -36,9 +36,20 @@ public struct TestFlightDistributionAdapter: ReleaseExecutionAdapter, Sendable {
         let audience: ReleasePlan.TestFlightIntent.BetaGroup.Audience =
             step.id == "distribute-internal-testflight" ? .internal : .external
         let targets = plan.testFlight.groups.filter { $0.audience == audience }
+        let manualIDs = targets.filter { $0.distribution == .manual }.map(\.id).sorted()
+        if audience == .internal, !manualIDs.isEmpty {
+            return .init(state: .failed, confidence: .definitive,
+                message: "Release plans require automatic internal distribution.")
+        }
         let exact = try await TestFlightBuildResolver.resolve(client: client, plan: plan, context: context)
         if exact.build.attributes?.expired == true {
             return failedBuild(exact, state: "expired")
+        }
+        if !manualIDs.isEmpty, exact.build.attributes?.expired == nil {
+            var evidence = exact.evidence
+            evidence["expired"] = .null
+            return .init(state: .unknown, confidence: .unknown, evidence: evidence,
+                recoverySuggestion: "Confirm that the exact build is unexpired before manual distribution.")
         }
         guard exact.build.attributes?.processingState == "VALID" else {
             return .init(
@@ -148,14 +159,14 @@ public struct TestFlightDistributionAdapter: ReleaseExecutionAdapter, Sendable {
             guard authorization(
                 plan: plan,
                 exact: exact,
-                targetIDs: targets.filter { $0.distribution == .manual }.map(\.id)
+                targetIDs: manualIDs
             ) != nil else {
                 return .init(
                     state: .unknown,
                     confidence: .unknown,
                     evidence: evidence,
                     message: "The exact build is eligible for manual assignment but no current authorization covers it.",
-                    recoverySuggestion: "Obtain an assign_beta_groups authorization bound to plan \(plan.planHash), Build Upload \(exact.buildUploadID), build \(exact.buildID), and groups \(missingManual.map(\.id).sorted().joined(separator: ", "))."
+                    recoverySuggestion: "Obtain an assign_beta_groups authorization bound to plan \(plan.planHash), Build Upload \(exact.buildUploadID), build \(exact.buildID), and all manual groups \(manualIDs.joined(separator: ", ")). Only missing relationships will be added."
                 )
             }
             var proof: ReleaseAttemptRecoveryProof?
@@ -219,10 +230,7 @@ public struct TestFlightDistributionAdapter: ReleaseExecutionAdapter, Sendable {
         let audience: ReleasePlan.TestFlightIntent.BetaGroup.Audience =
             step.id == "distribute-internal-testflight" ? .internal : .external
         guard audience == .external else {
-            return .init(
-                state: .failed,
-                message: "Internal TestFlight groups are visibility-only; Apple rejects explicit build assignment."
-            )
+            return .init(state: .failed, message: "Release plans only observe internal TestFlight group visibility.")
         }
         let allTargets = plan.testFlight.groups.filter { $0.audience == audience }
         let targets = allTargets.filter { $0.distribution == .manual }
@@ -267,9 +275,10 @@ public struct TestFlightDistributionAdapter: ReleaseExecutionAdapter, Sendable {
             guard exact.build.attributes?.processingState == "VALID",
                 exact.build.attributes?.expired != true
             else { return .init(state: .failed, message: "Exact build is not distributable.") }
-            if audience == .external,
-                exact.build.attributes?.buildAudienceType != "APP_STORE_ELIGIBLE"
-            {
+            guard exact.build.attributes?.expired == false else {
+                return .init(state: .unknown, recoverySuggestion: "Confirm that the exact build is unexpired before manual distribution.")
+            }
+            if exact.build.attributes?.buildAudienceType != "APP_STORE_ELIGIBLE" {
                 return .init(
                     state: .failed,
                     message: "External testing requires an APP_STORE_ELIGIBLE build."
@@ -316,7 +325,21 @@ public struct TestFlightDistributionAdapter: ReleaseExecutionAdapter, Sendable {
                 }
             }
             for target in missingManual {
-                try await client.addBuild(id: exact.buildID, toBetaGroupID: target.id)
+                do {
+                    try await client.addBuild(id: exact.buildID, toBetaGroupID: target.id)
+                } catch let error as OpsError where ASCWriteRejection(error) != nil {
+                    var evidence = ASCErrorDiagnostics.evidence(for: error)
+                    evidence[ReleaseEvidenceKey.attemptID] = .string(attemptID)
+                    evidence[ReleaseEvidenceKey.buildUploadID] = .string(exact.buildUploadID)
+                    evidence[ReleaseEvidenceKey.remoteBuildID] = .string(exact.buildID)
+                    evidence["authorization_id"] = .string(auth.authorizationID)
+                    evidence["authorization_at"] = .string(auth.authorizedAt)
+                    evidence["refused_group_id"] = .string(target.id)
+                    evidence["accepted_write_before_failure"] = .bool(acceptedWrite)
+                    return .init(state: acceptedWrite ? .unknown : .abortedBeforeWrite, evidence: evidence,
+                        message: ASCErrorDiagnostics.message(for: error),
+                        recoverySuggestion: "Apple rejected this group assignment. Check the key and group eligibility, then reconcile every relationship before resuming.")
+                }
                 acceptedWrite = true
             }
             return .init(state: .accepted, evidence: [

@@ -45,10 +45,36 @@ struct ProductReviewSubmissionRulesTests {
         (#"{"links":{"self":"https://example.invalid/rel"}}"#, true), (#"{"data":null}"#, true), (#"{"data":[]}"#, true),
         (#"{"data":{"type":"appStoreVersions","id":"binary"}}"#, false), (#""binary""#, false), (#"[]"#, false), ("null", false)])
     func otherRelationships(_ relation: String, _ accepted: Bool) async throws {
-        let item = #"{"type":"reviewSubmissionItems","id":"item","relationships":{"inAppPurchaseVersion":{"data":{"type":"inAppPurchaseVersions","id":"draft"}},"appStoreVersion":"# + relation + "}}"
-        let wire = FixedWire(bodies: ["/v1/reviewSubmissions/submission/items": #"{"data":["# + item + "]}"])
+        let item = #"{"type":"reviewSubmissionItems","id":"item","attributes":{"state":"READY_FOR_REVIEW"},"relationships":{"inAppPurchaseVersion":{"data":{"type":"inAppPurchaseVersions","id":"draft"}},"appStoreVersion":"# + relation + "}}"
+        let wire = FixedWire(bodies: ["/v1/reviewSubmissions/submission/items": #"{"data":["# + item + #"],"meta":{"paging":{"total":1}}}"#])
         let read = { try await ProductReviewWorkflow.exactItems(client: ASCClient(transport: wire), submissionID: "submission", targets: [target], requiredIDs: nil) }
         if accepted { #expect(try await read() == [target.key: "item"]) }
         else { await #expect(throws: OpsError.self) { _ = try await read() } }
+    }
+
+    @Test("a removed, missing-state or unknown-state exact item proves neither draft nor submission", arguments: [
+        #"{"state":"REMOVED"}"#, #"{"state":"NEW_STATE"}"#, #"{}"#])
+    func invalidItem(_ attributes: String) async throws {
+        let item = #"{"type":"reviewSubmissionItems","id":"item","attributes":\#(attributes),"relationships":{"inAppPurchaseVersion":{"data":{"type":"inAppPurchaseVersions","id":"draft"}}}}"#
+        let client = ASCClient(transport: FixedWire(bodies: [
+            "/v1/reviewSubmissions/submission": #"{"data":{"type":"reviewSubmissions","id":"submission","attributes":{"state":"READY_FOR_REVIEW","platform":"IOS","submittedDate":null},"relationships":{"app":{"data":{"type":"apps","id":"app"}}}}}"#,
+            "/v1/reviewSubmissions/submission/items": #"{"data":["# + item + #"],"meta":{"paging":{"total":1}}}"#]))
+        let ids = [target.key: "item"]
+        await #expect(throws: OpsError.self) {
+            _ = try await ProductReviewWorkflow.draftItems(client: client, submissionID: "submission", appID: "app", platform: "IOS", targets: [target], requiredIDs: ids)
+        }
+        await #expect(throws: OpsError.self) {
+            _ = try await ProductReviewWorkflow.exactItems(client: client, submissionID: "submission", targets: [target], requiredIDs: ids)
+        }
+    }
+
+    @Test("a previously submitted review cannot be adopted even in READY_FOR_REVIEW")
+    func submittedDraft() async throws {
+        let client = ASCClient(transport: FixedWire(bodies: [
+            "/v1/reviewSubmissions/submission": #"{"data":{"type":"reviewSubmissions","id":"submission","attributes":{"state":"READY_FOR_REVIEW","platform":"IOS","submittedDate":"2026-01-01T00:00:00Z"},"relationships":{"app":{"data":{"type":"apps","id":"app"}}}}}"#,
+            "/v1/reviewSubmissions/submission/items": #"{"data":[],"meta":{"paging":{"total":0}}}"#]))
+        await #expect(throws: OpsError.self) {
+            _ = try await ProductReviewWorkflow.draftItems(client: client, submissionID: "submission", appID: "app", platform: "IOS", targets: [], requiredIDs: [:])
+        }
     }
 }

@@ -74,25 +74,19 @@ struct OfficialAPICommandTests {
     }
     @Test("universal access and verification stages do not inherit native workflow evidence")
     func universalCoverage() async throws {
-        for (stage, count) in [("native_workflow", 44), ("request_construction", 1342), ("transport_execution", 18)] {
+        for (stage, count) in [("native_workflow", 111), ("request_construction", 1342), ("transport_execution", 1274)] {
             let result = try await command(["api", "list", "--verification-stage", stage, "--verification", "synthetic"])
             guard case .object(let data)? = result.data else { Issue.record("Missing stage result"); continue }
             #expect(result.ok && data["total"] == .int(count) && data["verificationStage"] == .string(stage))
         }
         let gaps = try await command(["api", "list", "--access", "native_workflow_required", "--integration", "not_integrated", "--limit", "100"])
         guard case .object(let data)? = gaps.data, case .array(let items)? = data["items"] else { Issue.record("Missing protected gaps"); return }
-        #expect(gaps.ok && items.count == 17)
-        var activeGaps = Set<String>()
-        var deprecatedGaps = 0
+        #expect(gaps.ok && items.count == 14)
         for item in items {
             guard case .object(let value) = item else { Issue.record("Missing operation row"); continue }
             #expect(value["universalAccess"] == "native_workflow_required" && value["integration"] == "not_integrated")
-            if value["deprecated"] == false, case .string(let id)? = value["operationID"] { activeGaps.insert(id) }
-            if value["deprecated"] == true { deprecatedGaps += 1 }
+            #expect(value["deprecated"] == true)
         }
-        #expect(activeGaps == ["inAppPurchaseSubmissions_createInstance", "subscriptionSubmissions_createInstance",
-            "subscriptionGroupSubmissions_createInstance"])
-        #expect(deprecatedGaps == 14)
         let promotion = try await command(["api", "list", "--resource", "appStoreVersionPromotions", "--access", "native_workflow_required", "--integration", "workflow_available"])
         guard case .object(let promotionData)? = promotion.data, case .array(let promotionItems)? = promotionData["items"],
               promotionItems.count == 1, case .object(let promotionRow) = promotionItems[0] else {
@@ -149,32 +143,41 @@ struct OfficialAPICommandTests {
         #expect(mode.intValue & 0o777 == 0o600)
     }
 
-    @Test("app detail reads tolerate known null fields only when the rest of the response validates",
-          .enabled(if: ProcessInfo.processInfo.environment["PELLAR_OPENAPI_SPEC_PATH"] != nil, "Requires the pinned external Apple schema"), arguments: [
-              ("apps_getInstance", false, "passed_with_compatibility"),
-              ("apps_getInstance", true, "failed"),
-              ("apps_getCollection", false, "failed"),
-          ])
-    func appDetailNulls(operation: String, invalidName: Bool, expected: String) async throws {
+    private static let link: JSONValue = ["self": "https://example.invalid"]
+    private static let nullCases: [(name: String, operation: String, body: JSONValue, nulls: [String]?)] = [
+        ("collection attributes", "apps_getCollection",
+         ["data": [["type": "apps", "id": "1", "attributes": ["name": "synthetic-private", "accessibilityUrl": .null]]], "links": link],
+         ["/data/0/attributes/accessibilityUrl"]),
+        ("relationship linkage", "subscriptions_introductoryOffers_getToManyRelated",
+         ["data": [["type": "subscriptionIntroductoryOffers", "id": "1", "attributes": ["offerMode": "FREE_TRIAL", "endDate": .null],
+                    "relationships": ["subscriptionPricePoint": ["data": .null]]]], "links": link],
+         ["/data/0/attributes/endDate", "/data/0/relationships/subscriptionPricePoint/data"]),
+        ("included resource", "apps_appStoreVersions_getToManyRelated",
+         ["data": [["type": "appStoreVersions", "id": "1", "attributes": ["usesIdfa": .null]]],
+          "included": [["type": "apps", "id": "1", "attributes": ["subscriptionStatusUrl": .null]]], "links": link],
+         ["/data/0/attributes/usesIdfa", "/included/0/attributes/subscriptionStatusUrl"]),
+        ("no related resource", "appStoreVersions_routingAppCoverage_getToOneRelated", ["data": .null, "links": link], ["/data"]),
+        ("no linkage", "appStoreVersions_routingAppCoverage_getToOneRelationship", ["data": .null, "links": link], ["/data"]),
+        ("missing instance", "apps_getInstance", ["data": .null, "links": link], nil),
+        ("null row", "apps_getCollection", ["data": [.null], "links": link], nil),
+        ("null identifier", "apps_getCollection", ["data": [["type": "apps", "id": .null]], "links": link], nil),
+        ("wrong type", "apps_getCollection",
+         ["data": [["type": "apps", "id": "1", "attributes": ["name": 7, "accessibilityUrl": .null]]], "links": link], nil),
+        ("unknown value", "subscriptions_prices_getToManyRelated",
+         ["data": [["type": "subscriptionPrices", "id": "1", "attributes": ["startDate": .null, "planType": "INVALID"]]], "links": link], nil),
+    ]
+    @Test("optional nulls and an absent related resource are reported, every other mismatch fails",
+          .enabled(if: ProcessInfo.processInfo.environment["PELLAR_OPENAPI_SPEC_PATH"] != nil, "Requires the pinned external Apple schema"),
+          arguments: nullCases.map(\.name))
+    func nullFields(name: String) async throws {
+        let example = try #require(Self.nullCases.first { $0.name == name })
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: directory) }
-
-        let appID: JSONValue = "6400000001"
-        let isDetail = operation == "apps_getInstance"
-        let fields = ["accessibilityUrl", "subscriptionStatusUrl", "subscriptionStatusUrlForSandbox",
-                      "subscriptionStatusUrlVersion", "subscriptionStatusUrlVersionForSandbox"]
-        var attributes = Dictionary(uniqueKeysWithValues: fields.map { ($0, JSONValue.null) })
-        attributes["name"] = invalidName ? .int(7) : "synthetic-private-app-name"
-        let app: JSONValue = ["id": appID, "type": "apps", "attributes": .object(attributes)]
-        let response: JSONValue = ["data": isDetail ? app : .array([app]), "links": ["self": "https://example.invalid"]]
-        let bytes = try CanonicalJSON.data(for: response)
-        let fixture = CatalogReadFixture(body: bytes)
         let input = directory.appendingPathComponent("request.json"), output = directory.appendingPathComponent("response.json")
-        let request = APIOperationInput(operationID: operation, path: isDetail ? ["id": appID] : [:])
-        try SecureLocalFile.publishPrivate(CanonicalJSON.data(for: request), at: input.path, replacingExisting: false)
-
-        let lines = OutputLines()
+        let request = APIOperationInput(operationID: example.operation, path: example.operation == "apps_getCollection" ? [:] : ["id": "1"])
+        try SecureLocalFile.writePrivate(CanonicalJSON.data(for: request), to: input.path)
+        let bytes = try CanonicalJSON.data(for: example.body), fixture = CatalogReadFixture(body: bytes), lines = OutputLines()
         let code = await ASCOverrides.$environment.withValue(["HOME": "/nonexistent"]) {
             await ASCOverrides.$transport.withValue(fixture) {
                 await CLIRunner.run(root: PellarCommand.self, toolName: "pellar",
@@ -182,16 +185,11 @@ struct OfficialAPICommandTests {
                     channels: .init(out: lines.append, err: { _ in }))
             }
         }
-        let result = try lines.envelope()
-        guard case .object(let data)? = result.data else { Issue.record("Missing read result"); return }
-        #expect(code == 0 && result.ok)
-        #expect(data["schemaValidation"] == .string(expected))
-        if expected == "passed_with_compatibility" {
-            #expect(data["schemaCompatibility"] == ["omittedNullFields": .array(fields.map { .string("/data/attributes/" + $0) })])
-        } else {
-            #expect(data["schemaCompatibility"] == nil)
-        }
-        #expect(!EnvelopeEncoding.encode(result).contains("synthetic-private-app-name"))
+        let result = try lines.envelope(), data = try #require(result.data)
+        #expect(code == 0 && result.ok && data[ads: "remoteWrites"] == false)
+        #expect(data[ads: "schemaValidation"] == (example.nulls == nil ? "failed" : "passed_with_compatibility"))
+        #expect(data[ads: "schemaCompatibility"] == (example.nulls.map { ["omittedNullFields": .array($0.map(JSONValue.string))] } ?? .null))
+        #expect(!EnvelopeEncoding.encode(result).contains("synthetic-private"))
         #expect(try Data(contentsOf: output) == bytes)
         #expect(await fixture.calls == 1)
     }
@@ -225,51 +223,6 @@ struct OfficialAPICommandTests {
             }
             try legacy("bad", ["keyID": "TEAMKEY001"], 403)
             #expect(throws: OpsError.self) { try OperationAccess.denials(app: app) }
-        }
-    }
-
-    @Test("version and localization read compatibility preserves raw bytes and refuses unrelated mismatches",
-          .enabled(if: ProcessInfo.processInfo.environment["PELLAR_OPENAPI_SPEC_PATH"] != nil, "Requires the pinned external Apple schema"),
-          arguments: ["versions", "locales", "invalid", "unexpected-null"])
-    func versionReadCompatibility(example: String) async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let versions = example == "versions"
-        let operation = versions ? "apps_appStoreVersions_getToManyRelated" : "appStoreVersions_appStoreVersionLocalizations_getToManyRelated"
-        let version: JSONValue = ["type": "appStoreVersions", "id": "v1", "attributes": ["earliestReleaseDate": .null, "usesIdfa": .null]]
-        let app: JSONValue = ["type": "apps", "id": "88", "attributes": ["accessibilityUrl": .null]]
-        let loc: JSONValue = ["type": "appStoreVersionLocalizations", "id": "loc1",
-                              "attributes": ["locale": example == "invalid" ? 1 : "en-US", "promotionalText": .null,
-                                             "keywords": example == "unexpected-null" ? .null : "example"]]
-        let response: JSONValue = ["data": [versions ? version : loc], "included": [versions ? app : version],
-                                   "links": ["self": "https://example.invalid"]]
-        let raw = try CanonicalJSON.data(for: response)
-        let wire = CatalogReadFixture(body: raw)
-        let input = directory.appendingPathComponent("read.json"), output = directory.appendingPathComponent("raw.json")
-        let request = APIOperationInput(operationID: operation, path: ["id": "88"])
-        try SecureLocalFile.writePrivate(CanonicalJSON.data(for: request), to: input.path)
-        let lines = OutputLines()
-        let exit = await ASCOverrides.$environment.withValue(["HOME": "/nonexistent"]) {
-            await ASCOverrides.$transport.withValue(wire) {
-                await CLIRunner.run(root: PellarCommand.self, toolName: "pellar",
-                    arguments: ["api", "read", "--input", input.path, "--output", output.path, "--json", "--non-interactive"],
-                    channels: .init(out: lines.append, err: { _ in }))
-            }
-        }
-        let data = try #require(lines.envelope().data)
-        #expect(exit == 0 && data[ads: "remoteWrites"] == false)
-        #expect(try Data(contentsOf: output) == raw)
-        #expect(await wire.calls == 1)
-        if versions || example == "locales" {
-            let paths: JSONValue = versions
-                ? ["/data/0/attributes/earliestReleaseDate", "/data/0/attributes/usesIdfa", "/included/0/attributes/accessibilityUrl"]
-                : ["/data/0/attributes/promotionalText", "/included/0/attributes/earliestReleaseDate", "/included/0/attributes/usesIdfa"]
-            #expect(data[ads: "schemaValidation"] == "passed_with_compatibility")
-            #expect(data[ads: "schemaCompatibility"][ads: "omittedNullFields"] == paths)
-        } else {
-            #expect(data[ads: "schemaValidation"] == "failed")
-            #expect(data[ads: "schemaCompatibility"] == .null)
         }
     }
 }

@@ -6,6 +6,16 @@ syntax with `commands --path`. Keep evidence and run files private.
 If the owner has not approved finished copy and images, start with
 [page design](page-design.md). Learn the app, recommend a page and show it.
 
+Tell the owner what the page does. When someone searches a keyword linked to
+it and the app is in the results, Apple [shows this page instead of the default
+one](https://developer.apple.com/help/app-store-connect/create-custom-product-pages/configure-multiple-product-page-versions/).
+The page must be approved and visible first. Do not promise a higher rank.
+
+App Store Connect access is not needed to recommend a page. Without it, read
+the public store page and sample terms with `aso observe`. Call every term a
+candidate and say that keyword linking is unchecked. Ask for access when the
+owner wants to check or link keywords, or build the page.
+
 ## Choose and prepare the page
 
 1. Agree on app ID, storefront, locale, intent cluster and the promise visible

@@ -233,7 +233,7 @@ actor StorePageServer: ASCTransporting {
                     }
                     resource.attributes["startDate"] = "2026-10-10T00:00:00Z"
                 }
-                else if stopTransitions { resource.attributes["state"] = "STOPPED"; resource.attributes["endDate"] = "2026-10-11T00:00:00Z" }
+                else if stopTransitions { resource.attributes["state"] = "STOPPED"; resource.attributes["endDate"] = "2026-10-10T00:00:00Z" }
             case ("reviewSubmissions", "submitted"): resource.attributes["state"] = "WAITING_FOR_REVIEW"
             default: resource.attributes[key] = value
             }
@@ -272,8 +272,10 @@ private enum StorePageFixture {
         return url
     }
     static func plan(_ operations: [ProductPagePlan.Operation]) throws -> ProductPagePlan {
-        try .create(.init(createdAt: "2026-10-10T00:00:00Z", appID: "app", operations: operations), allowDisabledActions: true)
+        try .create(.init(createdAt: "2026-10-10T00:00:00Z", appID: "app", operations: operations))
     }
+    static let stop = ProductPagePlan.Operation(id: "stop", action: .stopExperiment, experiment: .init(id: "exp-live"),
+        stop: .init(startDate: "2026-10-01T00:00:00Z", identity: .individual(keyID: "SYNTHKEY01")))
     static let pagePlan: [ProductPagePlan.Operation] = [
         .init(id: "page", action: .createPage, name: "Hydration", deepLink: "sample://hydration",
             localizations: [.init(locale: "en-US", promotionalText: "Drink on time."), .init(locale: "zh-Hans", promotionalText: "按时喝水。")]),
@@ -301,7 +303,7 @@ private enum StorePageFixture {
         let store = ProductPageJournalStore(url: root.appendingPathComponent("journal.jsonl"))
         let journal = try store.start(plan: plan, at: now)
         return (plan, store, journal, server, ProductPageExecution(client: ASCClient(transport: server), now: { now }, sleep: {},
-            allowUnverifiedStop: true, draftLedger: registerOrigin ? Self.ledger([(plan, store)]) : ledger), root)
+            identity: plan.draft.operations.first?.stop?.identity, draftLedger: registerOrigin ? Self.ledger([(plan, store)]) : ledger), root)
     }
     /// The local runs a real ledger would read, plus synthetic references.
     static func ledger(_ runs: [(ProductPagePlan, ProductPageJournalStore)], extra: [ReviewDraftReference] = []) -> ProductPageExecution.DraftLedger {
@@ -572,18 +574,21 @@ struct ProductPageExecutionTests {
     }
 
     @Test("stop is refused before intent unless the experiment is running", arguments: [
-        "PREPARE_FOR_SUBMISSION", "WAITING_FOR_REVIEW", "IN_REVIEW", "REJECTED", "notStarted", "ended", "STOPPED", "COMPLETED",
+        "PREPARE_FOR_SUBMISSION", "WAITING_FOR_REVIEW", "IN_REVIEW", "REJECTED", "notStarted", "ended", "STOPPED", "COMPLETED", "drifted", "future", "malformed", "UNKNOWN",
     ])
     func stopGate(state: String) async throws {
         let server = StorePageServer()
         switch state {
         case "notStarted": await Self.seedExperiment(server, state: "APPROVED")
         case "ended": await Self.seedExperiment(server, state: "APPROVED", startDate: "2026-10-01T00:00:00Z", endDate: "2026-10-05T00:00:00Z")
-        case "STOPPED", "COMPLETED": await Self.seedExperiment(server, state: state, startDate: "2026-10-01T00:00:00Z")
+        case "STOPPED", "COMPLETED", "UNKNOWN": await Self.seedExperiment(server, state: state, startDate: "2026-10-01T00:00:00Z")
+        case "drifted": await Self.seedExperiment(server, state: "APPROVED", startDate: "2026-10-02T00:00:00Z")
+        case "future": await Self.seedExperiment(server, state: "APPROVED", startDate: "2026-10-11T00:00:00Z")
+        case "malformed": await Self.seedExperiment(server, state: "APPROVED", startDate: "not-a-date")
         default: await Self.seedExperiment(server, state: state)
         }
         let (plan, store, initial, _, execution, root) = try StorePageFixture.context(
-            [.init(id: "stop", action: .stopExperiment, experiment: .init(id: "exp-live"))], server: server)
+            [StorePageFixture.stop], server: server)
         defer { try? FileManager.default.removeItem(at: root) }
         do {
             _ = try await execution.execute(plan: plan, store: store,
@@ -603,7 +608,7 @@ struct ProductPageExecutionTests {
         await Self.seedExperiment(server, state: "APPROVED", startDate: "2026-10-01T00:00:00Z")
         await server.loseNextResponse("PATCH /v2/appStoreVersionExperiments/exp-live")
         let (plan, store, initial, _, execution, root) = try StorePageFixture.context(
-            [.init(id: "stop", action: .stopExperiment, experiment: .init(id: "exp-live"))], server: server)
+            [StorePageFixture.stop], server: server)
         defer { try? FileManager.default.removeItem(at: root) }
         let grant = try StorePageFixture.grant(plan, journal: initial, [.stopExperiment])
         _ = try? await execution.execute(plan: plan, store: store, authorization: grant, observeOnly: false)
@@ -625,7 +630,7 @@ struct ProductPageExecutionTests {
         let server = StorePageServer()
         await Self.seedExperiment(server, state: "APPROVED", startDate: "2026-10-01T00:00:00Z")
         let (plan, store, initial, _, _, root) = try StorePageFixture.context(
-            [.init(id: "stop", action: .stopExperiment, experiment: .init(id: "exp-live"))], server: server)
+            [StorePageFixture.stop], server: server)
         defer { try? FileManager.default.removeItem(at: root) }
         #expect(!initial.hasUnresolvedWrite(plan: plan))
         let effect = try #require(plan.effects.first), attempt = UUID().uuidString.lowercased()
@@ -650,7 +655,7 @@ struct ProductPageExecutionTests {
         let server = StorePageServer()
         await Self.seedExperiment(server, state: "APPROVED", startDate: "2026-10-01T00:00:00Z")
         let (plan, store, initial, _, execution, root) = try StorePageFixture.context(
-            [.init(id: "stop", action: .stopExperiment, experiment: .init(id: "exp-live"))], server: server)
+            [StorePageFixture.stop], server: server)
         defer { try? FileManager.default.removeItem(at: root) }
         await server.onWrite {
             let current = try store.load(plan: plan)
@@ -714,47 +719,55 @@ struct ProductPageExecutionTests {
         #expect(await server.writes().isEmpty)
     }
 
-    @Test("plan create refuses any plan holding stop, including one that creates a page first")
+    @Test("an irreversible stop cannot share a plan with an earlier page write")
     func stopRefusedAtPlanCreate() throws {
         let draft = ProductPagePlan.Draft(createdAt: "2026-10-10T00:00:00Z", appID: "app", operations: [
-            StorePageFixture.pagePlan[0], .init(id: "stop", action: .stopExperiment, experiment: .init(id: "exp-live"))])
+            StorePageFixture.pagePlan[0], StorePageFixture.stop])
         #expect(throws: OpsError.self) { _ = try ProductPagePlan.create(draft) }
     }
 
-    /// A sealed plan from elsewhere (an older build, a hand-written file) that
-    /// holds stop is refused as a whole: the page create never runs.
-    @Test("a plan holding stop is refused before its first effect: create page + stop writes nothing")
-    func stopPlanNeverHalfRuns() async throws {
+    @Test("a stop requires an exact signed baseline and cannot be authorized for another signer")
+    func stopIdentity() async throws {
+        let unbound = ProductPagePlan.Operation(id: "stop", action: .stopExperiment, experiment: .init(id: "exp-live"))
+        #expect(throws: OpsError.self) { _ = try StorePageFixture.plan([unbound]) }
         let server = StorePageServer()
-        let (plan, store, initial, _, _, root) = try StorePageFixture.context(
-            [StorePageFixture.pagePlan[0], .init(id: "stop", action: .stopExperiment, experiment: .init(id: "exp-live"))], server: server)
+        let (plan, store, initial, _, execution, root) = try StorePageFixture.context([StorePageFixture.stop], server: server)
         defer { try? FileManager.default.removeItem(at: root) }
-        let execution = ProductPageExecution(client: ASCClient(transport: server), now: { StorePageFixture.now }, sleep: {})
+        let ungranted = try await execution.execute(plan: plan, store: store, authorization: nil, observeOnly: false)
+        #expect(ungranted.events.count == 1)
+        let other = ProductPageExecution(client: ASCClient(transport: server), now: { StorePageFixture.now }, sleep: {},
+            identity: .individual(keyID: "SYNTHKEY02"))
         await #expect(throws: OpsError.self) {
-            _ = try await execution.execute(plan: plan, store: store,
-                authorization: StorePageFixture.grant(plan, journal: initial, [.createPage]), observeOnly: false)
+            _ = try await other.execute(plan: plan, store: store,
+                authorization: StorePageFixture.grant(plan, journal: initial, [.stopExperiment]), observeOnly: false)
         }
         #expect(try store.load(plan: plan).events.count == 1)
         #expect(await server.history().isEmpty)
     }
 
-    @Test("stop is disabled by default: refused before intent with zero writes, even on a running experiment")
-    func stopDisabledByDefault() async throws {
+    @Test("stop reconciliation requires the original start date and terminal evidence")
+    func stopReadbackProof() async throws {
         let server = StorePageServer()
+        await server.setStopTransitions(false)
         await Self.seedExperiment(server, state: "APPROVED", startDate: "2026-10-01T00:00:00Z")
-        let (plan, store, initial, _, _, root) = try StorePageFixture.context(
-            [.init(id: "stop", action: .stopExperiment, experiment: .init(id: "exp-live"))], server: server)
+        let (plan, store, initial, _, execution, root) = try StorePageFixture.context([StorePageFixture.stop], server: server)
         defer { try? FileManager.default.removeItem(at: root) }
-        let execution = ProductPageExecution(client: ASCClient(transport: server), now: { StorePageFixture.now }, sleep: {})
-        do {
-            _ = try await execution.execute(plan: plan, store: store,
-                authorization: StorePageFixture.grant(plan, journal: initial, [.stopExperiment]), observeOnly: false)
-            Issue.record("Stop must be disabled by default")
-        } catch let error as OpsError {
-            #expect(error.code == .interactionRequired && error.message == ProductPageExecution.stopDisabledMessage)
+        _ = try await execution.execute(plan: plan, store: store,
+            authorization: StorePageFixture.grant(plan, journal: initial, [.stopExperiment]), observeOnly: false)
+        for (state, start, end) in [
+            ("STOPPED", "2026-10-02T00:00:00Z", "2026-10-05T00:00:00Z"),
+            ("APPROVED", "2026-10-01T00:00:00Z", "2026-10-15T00:00:00Z"),
+            ("APPROVED", "2026-10-01T00:00:00Z", "invalid"),
+            ("REJECTED", "2026-10-01T00:00:00Z", "2026-10-05T00:00:00Z"),
+        ] {
+            await Self.seedExperiment(server, state: state, startDate: start, endDate: end)
+            let unknown = try await execution.execute(plan: plan, store: store, authorization: nil, observeOnly: true)
+            #expect(unknown.status(plan: plan) == "unknown")
         }
-        #expect(try store.load(plan: plan).events.count == 1)
-        #expect(await server.history().isEmpty)
+        await Self.seedExperiment(server, state: "APPROVED", startDate: "2026-10-01T00:00:00Z", endDate: "2026-10-09T00:00:00Z")
+        let observed = try await execution.execute(plan: plan, store: store, authorization: nil, observeOnly: true)
+        #expect(observed.finished)
+        #expect(await server.writes() == ["PATCH /v2/appStoreVersionExperiments/exp-live"])
     }
 
     @Test("more than three treatments per experiment is refused at plan creation")
@@ -809,7 +822,7 @@ struct ProductPageExecutionTests {
         await server.seed("exp-live", .init(type: "appStoreVersionExperiments", attributes: ["name": "Live", "platform": "IOS",
             "state": "APPROVED", "startDate": "2026-10-01T00:00:00Z", "trafficProportion": 30], relationships: ["app": ("app", "apps")]))
         let (plan, store, initial, _, execution, root) = try StorePageFixture.context(
-            [.init(id: "stop", action: .stopExperiment, experiment: .init(id: "exp-live"))], server: server)
+            [StorePageFixture.stop], server: server)
         defer { try? FileManager.default.removeItem(at: root) }
         let journal = try await execution.execute(plan: plan, store: store,
             authorization: StorePageFixture.grant(plan, journal: initial, [.stopExperiment]), observeOnly: false)
@@ -969,7 +982,7 @@ struct ProductPageRecoveryTests {
             }
             #expect(await server.writes() == ["POST /v2/appStoreVersionExperiments"])
             let later = StorePageFixture.now.addingTimeInterval(30)
-            retrying = ProductPageExecution(client: ASCClient(transport: server), now: { later }, sleep: {}, allowUnverifiedStop: true, draftLedger: nil)
+            retrying = ProductPageExecution(client: ASCClient(transport: server), now: { later }, sleep: {}, draftLedger: nil)
         }
         journal = try await retrying.execute(plan: plan, store: store, authorization: renewed, observeOnly: false)
         #expect(journal.finished)

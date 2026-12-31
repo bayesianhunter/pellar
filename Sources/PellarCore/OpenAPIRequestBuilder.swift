@@ -116,7 +116,18 @@ public struct OpenAPIRequestBuilder: Sendable {
                      percentEncodedQuery: query.isEmpty ? nil : query.map { $0.0 + "=" + $0.1 }.joined(separator: "&"),
                      body: input.body, accept: accept, specificationSHA256: specificationSHA256, compatibilityProfile: Self.compatibilityProfile)
     }
-    public func validateJSONResponse(_ value: JSONValue, operationID: String, statusCode: Int, contentType: String) throws {
+    public struct ResponseValidation: Equatable, Sendable {
+        public let status: String
+        /// JSON Pointers of nulls that were treated as absent.
+        public var nullFields: [String] = []
+        public var passed: Bool { status == "passed" || status == "passed_with_compatibility" }
+        public var json: [String: JSONValue] {
+            var facts: [String: JSONValue] = ["schemaValidation": .string(status)]
+            if !nullFields.isEmpty { facts["schemaCompatibility"] = ["omittedNullFields": .array(nullFields.map(JSONValue.string))] }
+            return facts
+        }
+    }
+    private func nullFields(inJSONResponse value: JSONValue, operationID: String, statusCode: Int, contentType: String) throws -> [String] {
         guard let op = try definition(operationID), case .object(let responses)? = op.raw["responses"],
               let raw = responses[String(statusCode)] ?? responses["default"] else { throw Self.invalid("Response status is not declared in the official operation.") }
         let response = try Self.object(raw, document: document)
@@ -124,19 +135,20 @@ public struct OpenAPIRequestBuilder: Sendable {
         guard case .object(let content)? = response["content"], case .object(let representation)? = content[media], let schema = representation["schema"] else {
             throw Self.invalid("Response does not declare this JSON representation.")
         }
-        try OpenAPISchemaValidator(document: document).validate(value, schema: schema, mode: .response, location: "$.response")
+        return try OpenAPISchemaValidator(document: document).validateResponse(value, schema: schema,
+            emptyDataAllowed: operationID.contains("_getToOne"))
     }
-    public func responseValidation(body: Data, operationID: String, statusCode: Int, contentType: String?) -> String {
-        if statusCode == 204 { return "not_applicable" }
+    public func responseValidation(body: Data, operationID: String, statusCode: Int, contentType: String?) -> ResponseValidation {
+        if statusCode == 204 { return .init(status: "not_applicable") }
         let media = contentType ?? ""
         let type = media.split(separator: ";", maxSplits: 1).first?.trimmingCharacters(in: .whitespaces).lowercased() ?? ""
         guard type == "application/json" || type.hasSuffix("+json") else {
-            return type.isEmpty ? "missing_content_type" : "not_applicable"
+            return .init(status: type.isEmpty ? "missing_content_type" : "not_applicable")
         }
         do {
-            try validateJSONResponse(CanonicalJSON.value(from: body), operationID: operationID, statusCode: statusCode, contentType: media)
-            return "passed"
-        } catch { return "failed" }
+            let nulls = try nullFields(inJSONResponse: CanonicalJSON.value(from: body), operationID: operationID, statusCode: statusCode, contentType: media)
+            return .init(status: nulls.isEmpty ? "passed" : "passed_with_compatibility", nullFields: nulls)
+        } catch { return .init(status: "failed") }
     }
     private static func responseMediaTypes(_ operation: [String: JSONValue], document: [String: JSONValue]) throws -> Set<String> {
         guard case .object(let responses)? = operation["responses"] else { return [] }

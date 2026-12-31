@@ -250,7 +250,15 @@ struct ProductPageLaneRun: LaneRun {
         let icons = plan.draft.operations.compactMap(\.icon)
         let client: ASCClient
         let lockedIdentity: APICredentialIdentity?
-        if let change = plan.draft.operations.first?.distribution {
+        if let stop = plan.draft.operations.first?.stop {
+            lockedIdentity = stop.identity
+            let route = try NativeOperationRouting(credentials: options.credentials, project: stop.projectID, app: plan.draft.appID,
+                fallbackCapability: KeyCapability(rawValue: PPOStopSelection.operationID), lockedIdentity: stop.identity)
+            if !observeOnly, !journal.hasUnresolvedWrite(plan: plan), let id = plan.draft.operations.first?.experiment?.id {
+                try route.validate(.init(method: "PATCH", path: "/v2/appStoreVersionExperiments/\(id)"))
+            }
+            client = ASCClient(transport: route)
+        } else if let change = plan.draft.operations.first?.distribution {
             lockedIdentity = change.before.identity
             client = ASCClient(transport: try NativeOperationRouting(credentials: options.credentials, project: options.project,
                 app: plan.draft.appID, lockedIdentity: change.before.identity))

@@ -4,17 +4,10 @@ import Testing
 
 @Suite("Every official operation constructs from independent synthetic input")
 struct OfficialOperationConstructionTests {
-    private func document() throws -> [String: JSONValue] {
-        guard case .object(let document) = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["PELLAR_OPENAPI_SPEC_PATH"])))) else {
-            throw GenerationFailure(location: "$", reason: "Official document is not an object")
-        }
-        return document
-    }
-
     @Test("all official inputs, including every mutation and JSON body, actually pass the shared builder", .enabled(if: ProcessInfo.processInfo.environment["PELLAR_OPENAPI_SPEC_PATH"] != nil, "Requires the pinned external Apple schema"))
     func everyOperation() throws {
         let catalog = try OfficialAPICatalog.bundled(), builder = try catalog.requestBuilder()
-        let generator = MinimumInputGenerator(document: try document())
+        let generator = try MinimumInputGenerator.pinned()
         var generated = 0, constructed = 0, mutations = 0, bodies = 0
         var methods: [String: Int] = [:]
         for operation in catalog.operations {
@@ -61,8 +54,17 @@ private struct GenerationFailure: Error, CustomStringConvertible {
 
 /// Test-only synthesis from schema declarations. It does not ask the production
 /// validator which candidate to choose and never changes the official schema.
-private struct MinimumInputGenerator {
+struct MinimumInputGenerator {
     let document: [String: JSONValue]
+
+    static func pinned() throws -> Self {
+        let path = try #require(ProcessInfo.processInfo.environment["PELLAR_OPENAPI_SPEC_PATH"])
+        let data = try Data(contentsOf: URL(fileURLWithPath: path))
+        guard case .object(let document) = try JSONDecoder().decode(JSONValue.self, from: data) else {
+            throw GenerationFailure(location: "$", reason: "Official document is not an object")
+        }
+        return .init(document: document)
+    }
 
     func input(operationID: String, method: String, path: String) throws -> APIOperationInput {
         guard let pathItem = document["paths"]?.constructionObject?[path]?.constructionObject,

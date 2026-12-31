@@ -9,6 +9,19 @@ public struct OpenAPISchemaValidator: Sendable {
 
     public func validate(_ value: JSONValue, schema: JSONValue, mode: Mode = .request, location: String = "$") throws {
         var state = State()
+        try validate(value, schema: schema, mode: mode, location: location, state: &state)
+    }
+
+    /// Apple answers null for a field that has no value, often without declaring it nullable. An optional
+    /// null counts as absent and is returned by JSON Pointer. Every other mismatch still fails.
+    func validateResponse(_ value: JSONValue, schema: JSONValue, emptyDataAllowed: Bool) throws -> [String] {
+        let root = "$.response"
+        var state = State(absent: [], emptyData: emptyDataAllowed ? root + "/data" : nil)
+        try validate(value, schema: schema, mode: .response, location: root, state: &state)
+        return (state.absent ?? []).map { String($0.dropFirst(root.count)) }.sorted()
+    }
+
+    private func validate(_ value: JSONValue, schema: JSONValue, mode: Mode, location: String, state: inout State) throws {
         do {
             try inspectJSON(value, location: location, depth: 0, state: &state)
             try check(value, schema: schema, mode: mode, location: location, depth: 0, state: &state)
@@ -23,6 +36,9 @@ public struct OpenAPISchemaValidator: Sendable {
     private struct State {
         var remaining = 100_000
         var references: Set<Visit> = []
+        /// Optional nulls treated as absent; nil keeps null strict.
+        var absent: Set<String>?
+        var emptyData: String?
         mutating func step(_ location: String, depth: Int) throws {
             guard depth <= 128, remaining > 0 else { throw Failure(location: location, rule: "validation_budget", fatal: true) }
             remaining -= 1
@@ -86,11 +102,13 @@ public struct OpenAPISchemaValidator: Sendable {
             guard case .array(let branches) = composition, !branches.isEmpty else { throw Failure(location: location, rule: "schema_composition", fatal: true) }
             var matches = 0
             for branch in branches {
+                let absent = state.absent
                 do {
                     try check(value, schema: branch, mode: mode, location: location, depth: depth + 1, state: &state)
                     matches += 1
                 } catch let failure as Failure {
                     if failure.fatal || keyword == "allOf" { throw failure }
+                    state.absent = absent
                 }
             }
             guard keyword == "allOf" || (keyword == "anyOf" ? matches > 0 : matches == 1) else {
@@ -104,17 +122,22 @@ public struct OpenAPISchemaValidator: Sendable {
                 guard case .object(let declared) = declared else { throw Failure(location: location, rule: "schema_properties", fatal: true) }
                 properties = declared
             } else { properties = [:] }
+            var requiredNames: Set<String> = []
             if let required = fields["required"] {
                 guard case .array(let required) = required else { throw Failure(location: location, rule: "schema_required", fatal: true) }
                 for name in required {
                     guard case .string(let name) = name else { throw Failure(location: location, rule: "schema_required", fatal: true) }
+                    requiredNames.insert(name)
                     if let property = properties[name], try excludedFromRequired(property, mode: mode, location: location, state: &state) { continue }
                     guard object[name] != nil else { throw Failure(location: location, rule: "required") }
                 }
             }
             for name in object.keys.sorted() {
                 if let property = properties[name], let item = object[name] {
-                    try check(item, schema: property, mode: mode, location: location + "/" + escape(name), depth: depth + 1, state: &state)
+                    let path = location + "/" + escape(name)
+                    do { try check(item, schema: property, mode: mode, location: path, depth: depth + 1, state: &state) }
+                    catch let failure as Failure where !failure.fatal && item == .null && state.absent != nil
+                        && (!requiredNames.contains(name) || path == state.emptyData) { state.absent?.insert(path) }
                 } else if let additional = fields["additionalProperties"] {
                     switch additional {
                     case .bool(true): break

@@ -109,7 +109,8 @@ struct ValueOptionCollisionTests {
                 "--resume-policy", "--owner-approved", "--message", "--message-version", "--existing-submission", "--existing-item",
                 "--input", "--spec", "--help-html", "--output", "--plan", "--journal", "--run-id", "--attempt-id",
                 "--authorization", "--project-directory", "--workspace", "--project-path",
-                "--parent-id", "--project", "--channel", "--stage", "--checkout", "--registry-directory",
+                "--parent-id", "--project", "--leaderboard-id", "--app-store-version-id", "--build-id", "--response",
+                "--channel", "--stage", "--checkout", "--registry-directory",
                 "--execution-path", "--max-wait-seconds", "--reviewed-archive-attempt",
                 "--predecessor-plan", "--predecessor-journal", "--existing-build",
                 "--build", "--topic", "--path", "--search", "--locale", "--display-type",
@@ -279,6 +280,42 @@ struct ReadCommandTests {
         #expect(result.stderr.isEmpty)
     }
 
+    @Test("An unconfigured subscription stays visible and prices without availability do not imply a sale",
+          arguments: [true, false])
+    func subscriptionDraft(priced: Bool) async throws {
+        let empty = #"{"data":[]}"#
+        let prices = #"{"data":[{"type":"subscriptionPrices","id":"price","attributes":{"planType":"UPFRONT"},"relationships":{"subscriptionPricePoint":{"data":{"type":"subscriptionPricePoints","id":"point"}}}}]}"#
+        let point = #"{"data":{"id":"point","type":"subscriptionPricePoints","attributes":{"customerPrice":"8.90"}}}"#
+        let responses = [
+            #"{"data":[{"type":"subscriptionGroups","id":"group"}]}"#,
+            #"{"data":[{"type":"subscriptions","id":"sub","attributes":{"productId":"com.example.draft","state":"MISSING_METADATA"}}]}"#,
+            empty,
+        ] + (priced ? [prices, point] : [empty]) + [empty]
+        for json in [true, false] {
+            let wire = ScriptedTransport(responses.map { ASCResponse(statusCode: 200, body: Data($0.utf8)) })
+            let result = await ASCOverrides.$transport.withValue(wire) {
+                await runRelease(["subscriptions", "inspect", "--app", "101", "--territory", "HKG"] + (json ? ["--json"] : []))
+            }
+            #expect(result.exitCode == 0)
+            #expect(wire.recordedRequests.map(\.method) == Array(repeating: "GET", count: responses.count))
+            if json {
+                guard case .object(let data)? = try result.decodedEnvelope().data,
+                      case .array(let subs)? = data["subscriptions"],
+                      case .object(let row)? = subs.first else {
+                    Issue.record("Missing draft subscription")
+                    return
+                }
+                #expect(row["plans"] == .array([]))
+                let entry: JSONValue = ["id": "price", "pricePointId": "point", "customerPrice": "8.90",
+                                        "planType": "UPFRONT", "preserved": .null, "startDate": .null]
+                #expect(row["unmatchedPrices"] == .array(priced ? [entry] : []))
+            } else {
+                #expect(result.stdoutText.contains("com.example.draft"))
+                #expect(result.stdoutText.contains(priced ? "no matching availability  HKG  8.90" : "no plan availability or prices"))
+            }
+        }
+    }
+
     @Test("subscriptions inspect reports official plan availability for one territory")
     func subscriptionsInspect() async throws {
         let transport = ScriptedTransport([
@@ -312,6 +349,7 @@ struct ReadCommandTests {
             return
         }
         #expect(data["territory"] == "HKG")
+        #expect(subscription["unmatchedPrices"] == .array([]))
         #expect(subscription["productId"] == "com.example.annual")
         #expect(introductoryOffers == [.object([
             "id": "intro-hkg",

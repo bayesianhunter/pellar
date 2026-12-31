@@ -16,7 +16,7 @@ enum SecretScanner {
     }
 
     static func containsSecretValue(_ string: String) -> Bool {
-        string.contains("BEGIN PRIVATE KEY")
+        string.range(of: "BEGIN ([A-Z0-9]+ )*PRIVATE KEY", options: .regularExpression) != nil
             || string.range(
                 of: #"eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"#,
                 options: .regularExpression

@@ -9,7 +9,7 @@ struct ProductPagePreviewTests {
     /// approved page ASC applies new promotional text live, without review.
     @Test("a promotional text update is confirmed as customer-visible, showing old and new text")
     func promotionalTextIsCustomerVisible() {
-        #expect(ProductPagePreview.customerVisible(.updatePageLocalization))
+        #expect(ProductPagePreview.customerVisible(.init(id: "promo", action: .updatePageLocalization)))
         let en = ProductPagePreview.line(.init(id: "promo-en", action: .updatePageLocalization, page: .init(id: "page-1"),
             version: .init(id: "version-1"), localizationID: "l-en", locale: "en-US", promotionalText: "New", baselinePromotionalText: "Old"))
         #expect(en.contains("page existing page-1") && en.contains("version existing version-1") && en.contains("locale en-US"))
@@ -29,7 +29,7 @@ struct ProductPagePreviewTests {
     func draftsAreNotVisible() {
         for action in [ProductPageAction.createPage, .createPageVersion, .createPageLocalization,
             .createExperiment, .createTreatment, .createTreatmentLocalization] {
-            #expect(!ProductPagePreview.customerVisible(action))
+            #expect(!ProductPagePreview.customerVisible(.init(id: "draft", action: action)))
         }
     }
 
@@ -42,6 +42,6 @@ struct ProductPagePreviewTests {
         #expect(line.contains("library library") && line.contains("live version live") && line.contains("IOS"))
         #expect(line.contains("header.png") && line.contains("image") && line.contains("header-spec"))
         #expect(line.contains("no app version submission, placements or customer publication"))
-        #expect(!ProductPagePreview.customerVisible(.submitLibraryAssets))
+        #expect(!ProductPagePreview.customerVisible(.init(id: "review", action: .submitLibraryAssets)))
     }
 }

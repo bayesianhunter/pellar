@@ -45,9 +45,10 @@ uploader such as altool. A successful Analytics read does not establish
 report-request creation or other write rights. A 401/403 is evidence about this
 request and identity, not permission to search other profiles for an
 administrator: report the denied operation and continue independent readable
-work. Key generation, download, revocation and Apple-side role or access
-changes are the account owner's action in ASC; afterwards, reread with the
-explicitly selected identity and keep the old run.
+work. ASC API key generation, download and revocation remain account actions
+in ASC. If the owner explicitly requests a team role or app access change,
+follow [key-authorized changes](official-api.md#key-authorized-changes) as a
+separate operation. Never expand access as an automatic recovery action.
 
 ## First-time or additional key
 
@@ -59,8 +60,10 @@ tool's configuration.
 
 `pellar init --goal <goal>` reuses the configured profile first; discovery
 looks in standard locations and Downloads, and an explicit `--key` limits import
-to that file. Show the proposed path change and get the owner's choice. Keeping
-an external reference does not make a backup.
+to that file and skips the search. The search can make macOS ask for access to
+Downloads: `init` prints nothing and waits until the owner answers on screen, so
+tell them first or pass `--key`. Show the proposed path change and get the owner's
+choice. Keeping an external reference does not make a backup.
 
 Only the `reports` goal probes Analytics for the exact app and identity. Other
 goals read the configured app, or a basic app list when none is selected; none

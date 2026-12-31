@@ -1,6 +1,6 @@
 # Pellar Agent Contract
 
-This is Pellar's machine contract (`contractVersion` **0.71.0**). Code and tests
+This is Pellar's machine contract (`contractVersion` **0.71.1**). Code and tests
 conform to it; a machine-behavior change lands here first (see
 [Versioning](#22-versioning-capabilities-and-verification)). Engine semantics
 (`observe`/`apply` results, precondition ownership, authorization hierarchy,
@@ -166,9 +166,9 @@ commit.
 {
   "ok": true,
   "command": "pellar version",
-  "data": { "tool": "pellar", "version": "0.71.0", "capabilities": { "acquisitionReports": "implemented", "storeResearch": "implemented", "marketDiscovery": "implemented", "appleAds": "implemented", "apiCatalog": "implemented", "apiMutations": "implemented", "apiProtectedPreparation": "implemented", "apiRead": "implemented", "apiValidation": "implemented", "testflight": "implemented", "appStore": "implemented", "assetLibrary": "implemented", "betaDescriptions": "implemented", "betaGroupManagement": "implemented", "customProductPages": "implemented", "productPageExperiments": "implemented", "productReview": "implemented", "retentionMessaging": "implemented", "performance": "implemented", "phasedReleases": "implemented", "availability": "implemented", "subscriptionMarkets": "implemented", "reports": "implemented", "subscriptionReportDiscovery": "implemented" } },
+  "data": { "tool": "pellar", "version": "0.71.1", "capabilities": { "acquisitionReports": "implemented", "storeResearch": "implemented", "marketDiscovery": "implemented", "appleAds": "implemented", "apiCatalog": "implemented", "apiMutations": "implemented", "apiProtectedPreparation": "implemented", "apiRead": "implemented", "apiValidation": "implemented", "testflight": "implemented", "appStore": "implemented", "assetLibrary": "implemented", "betaDescriptions": "implemented", "betaGroupManagement": "implemented", "customProductPages": "implemented", "productPageExperiments": "implemented", "productReview": "implemented", "retentionMessaging": "implemented", "performance": "implemented", "phasedReleases": "implemented", "availability": "implemented", "subscriptionMarkets": "implemented", "reports": "implemented", "subscriptionReportDiscovery": "implemented" } },
   "error": null,
-  "contractVersion": "0.71.0"
+  "contractVersion": "0.71.1"
 }
 ```
 
@@ -178,7 +178,7 @@ commit.
   "command": "pellar builds list",
   "data": null,
   "error": { "code": "rate_limited", "message": "App Store Connect rate limit hit (HTTP 429). Retry after 30s.", "details": { "httpStatus": 429, "retryAfterSeconds": 30, "path": "/v1/builds" } },
-  "contractVersion": "0.71.0"
+  "contractVersion": "0.71.1"
 }
 ```
 
@@ -1147,9 +1147,10 @@ write; a missing journal or changed journal-bound artifact fails closed.
   Upload is a separate authorized step.
 - TestFlight targets: exact-trimmed, non-empty, unique, ascending group IDs,
   each with `internal|external` audience and `automatic|manual` distribution.
-  Internal groups are automatic and visibility-only (no build-relationship
-  POST; Apple rejects it). External groups are manual and require
-  `betaReviewIntent=submit`; waiting on a missing Beta Review step fails
+  Internal groups must have automatic distribution. Manual internal targets
+  fail release plan validation. External groups are manual and require
+  `betaReviewIntent=submit` and a grant for the exact build and groups.
+  Waiting on a missing Beta Review step fails
   validation. An empty list is allowed unless App Store submission is enabled,
   which needs an internal-group terminal step or Beta App Review.
 - Beta Review `submit`: notes (max 4,000 characters), all contact fields,
@@ -1783,12 +1784,15 @@ Reads also return `configuration` and `publicLink` (15.1).
   (relationship validated); they are not equivalent.
 - `isInternalGroup`, `hasAccessToAllBuilds`: raw optional fields. `audience`
   is `internal|external` only when `isInternalGroup` is known; `distribution` is
-  `automatic` only for an internal group with access to all builds, `manual`
-  only when `hasAccessToAllBuilds` is explicitly false; otherwise `null`.
-- `planEligibility` is frozen to `eligible|unsupported|unknown`. `planBlocker`:
-  `null` when eligible, `unsupported_internal_manual_assignment` for internal
-  with `hasAccessToAllBuilds=false`, `ambiguous_official_group_attributes` when
-  no single safe representation exists. Only eligible groups enter plans.
+  `automatic` for an internal group with access to all builds and `manual`
+  for an internal group with explicit `hasAccessToAllBuilds=false` or an
+  external group with false or absent access. Other shapes return `null`.
+- Automatic internal and manual external groups return
+  `planEligibility=eligible` with `planBlocker=null`. Manual internal groups
+  return `planEligibility=unsupported` and
+  `planBlocker=unsupported_internal_manual_assignment`. Ambiguous attributes
+  return `unknown` with `planBlocker=ambiguous_official_group_attributes`.
+  Only eligible groups enter release plans.
 
 ### 10.2 Distribution and Beta App Review semantics
 
@@ -1799,12 +1803,14 @@ Reads also return `configuration` and `publicLink` (15.1).
   `buildAudienceType=APP_STORE_ELIGIBLE`.
 - Each planned group binds app, audience and distribution mode; reads validate
   `isInternalGroup`, `hasAccessToAllBuilds`, app relationship and unique build
-  linkages. Internal automatic distribution has no write: completion is
-  official visibility of the build. Manual external groups use
+  linkages. Internal automatic distribution observes build visibility without
+  an assignment write. Manual external groups use
   `POST /v1/betaGroups/{id}/relationships/builds`, skipping present linkages.
-  ASC may omit `hasAccessToAllBuilds` for external groups: false or omitted
-  maps to the manual path, true is unsupported. Internal manual groups are
-  rejected (the write returns 422).
+  ASC has returned HTTP 422 for this POST on manual internal groups.
+  Release delivery rejects that combination before dispatch. Its
+  `assign_beta_groups` grant covers only the planned external IDs.
+  Completion requires visibility in every planned group. Independent assignment
+  via the build's group relationship requires a separate plan (16.4).
 - After partial results, a bound proof permits finishing missing
   relationships; an uncorrelated Beta submission stays unresolved.
 - Beta review states: `WAITING_FOR_REVIEW`/`IN_REVIEW` wait, `APPROVED`
@@ -2505,7 +2511,7 @@ the page and its first version.
 | `submit_product_page_experiment` | experiment, submissionID? | as the page-version submit, item `appStoreVersionExperimentV2` |
 | `submit_asset_library_assets` | libraryID, reviewVersionID, reviewAssets, platform, submissionID? | isolated reviewSubmission (or the adopted empty `submissionID` draft) → exact image/video items → `submitted:true`; see 13.7 |
 | `start_product_page_experiment` | experiment | `PATCH /v2/appStoreVersionExperiments/{id}` `started:true` |
-| `stop_product_page_experiment` | experiment | same with `started:false`. **Disabled** (20.4): `plan create`, `authorization-template` and the executor refuse any plan containing it; the switch is internal and test-only. |
+| `stop_product_page_experiment` | experiment, stop | Irreversible `PATCH /v2/appStoreVersionExperiments/{id}` with `started:false`. Prepare separately with `experiments stop-prepare`. |
 
 ### 14.3 Authorization and preconditions
 
@@ -2594,9 +2600,11 @@ run. No atomic compare-and-swap or storefront impression is implied.
 - Each action is authorized separately with the Asset Library entry fields
   (13.5); the scope seals planHash, appID, the action's complete effects and
   operations; at most 7 days. A create grant never includes review submission.
-  `authorization-template` marks submit, start, stop and promotional-text
-  updates `customerVisible` (promotional text on an approved page goes live
-  without review).
+  `authorization-template` derives `customerVisible` from operations in the
+  selected action. Page and experiment submissions, start, stop and promotional
+  text updates are customer-visible. Product review with an app version
+  is customer-visible for all release policies (14.5). Product-only review
+  and review screenshot uploads leave this flag false.
 - Page, version and locale are resolved and sealed at `plan create`; `plan
   show` returns a per-operation `preview` with old and new copy. Before
   writing, the localization must still belong to that page/version with the
@@ -2635,9 +2643,16 @@ run. No atomic compare-and-swap or storefront impression is implied.
   item pointing only at the target (assets: nothing). Adoption needs a new
   grant and sends no submission POST. Pellar never cancels or empties a draft;
   ASC refuses `canceled` on an unsubmitted reviewSubmission (20.3).
-- `start` accepts only `APPROVED` (not `ACCEPTED`) with no startDate/endDate;
-  `stop` only a running experiment (startDate, no endDate, not
-  STOPPED/COMPLETED/REJECTED); otherwise rejected before intent. Both record
+- `start` requires `APPROVED` with no startDate or endDate.
+  `experiments stop-prepare` reads an `APPROVED` experiment already running
+  on the selected app. Its isolated plan binds an existing experiment ID,
+  `stop.startDate`, `stop.identity` and optional `stop.projectID`.
+  A stop requires the same signer and observed start date, no end date and
+  its own confirmation. Preparation, plan display and authorization report
+  `irreversible=true`, `liveVerified=false` and
+  `remoteSemantics=requires_terminal_readback`. The preview discloses that
+  Pellar has not verified this operation on live ASC and that a stopped test
+  cannot restart. Both actions record
   `state_before` in intent.
 - A plan creates at most one experiment, and none while the app has a
   `PREPARE_FOR_SUBMISSION` experiment (ASC's deterministic 409 STATE_ERROR must
@@ -2654,7 +2669,11 @@ run. No atomic compare-and-swap or storefront impression is implied.
   trafficProportion, app), treatment (`appStoreVersionExperimentV2`), treatment
   localization. A submit needs WAITING_FOR_REVIEW/IN_REVIEW/COMPLETING/COMPLETE
   with the item pointing at the target; start needs a startDate and a
-  still-running experiment; stop needs STOPPED/COMPLETED or an endDate.
+  still-running experiment. Stop checks the same app, ID, signer and
+  startDate. Completion requires STOPPED or COMPLETED, or APPROVED with
+  a recorded endDate. Any returned endDate must lie between the start
+  and observation times. Use `product-pages run reconcile` to repeat only
+  the observations after a lost reply.
   Anything not read back is `unknown`.
 - **Zero-effect closure** follows 13.6 (`aborted_no_write`, then
   `awaiting_authorization` / `review_exact_next_action_and_authorize`, new
@@ -2682,10 +2701,12 @@ run. No atomic compare-and-swap or storefront impression is implied.
   under their own grants; neither those grants nor icon selection authorize
   experiment stop or media promotion (14.6).
 
-### 14.5 Independent product-version review
+### 14.5 Independent and joint product-version review
 
 `product-review inspect` discovers owned IAP, subscription and group parents
-and version candidates. `metadata-prepare` seals a generic API plan for a new
+and version candidates. Supplying `--platform` also returns `appStoreVersions`
+with exact build relationships, states and release policies.
+`metadata-prepare` seals a generic API plan for a new
 version or draft localization; other localization, pricing and availability
 edits keep their exact API scope.
 
@@ -2693,11 +2714,41 @@ edits keep their exact API scope.
 effects (snapshot: app/platform, credential identity, policy, targets, group
 version, prior approvals, localizations, review screenshot, price/availability).
 Create submission, add each item and submit are separate intents under one
-`submit_product_versions_for_review` scope. Only subsequent versions with readable prior same-type
-approval and a published app proof are supported; the first product of a type
-(joint binary route unconfirmed) is blocked. A required new group version must
-be in the target set; group localization review is not a subscription
-submission. Promotional images are not a prerequisite.
+`submit_product_versions_for_review` scope. Independent submission requires
+readable prior same-type approval and a published app. The first product of a
+type requires joint review. A new subscription group must be selected with
+at least one of its subscriptions. Promotional images are optional.
+
+Joint review takes both `--app-store-version-id` and `--build-id`. The
+snapshot binds `appVersion` and `facts.appStoreVersion` to the selected app,
+platform, version, existing processed and unexpired App Store eligible build,
+release policy, scheduled date when applicable, locales and a digest of
+listing copy, media sets and their ordered screenshots and previews. App
+information, copyright and App Review details are not sealed, and the
+preview says so. The preview names the binary, any automatic release after approval and whether
+automatic updates will roll out in stages. The plan seals the exact unstarted
+phased release (ID and INACTIVE state) or its confirmed absence. Only explicit
+null data or a typed NOT_FOUND response for that version proves absence.
+Plans without this evidence remain readable but require new preparation and
+consent before dispatch. The plan does not change build
+bindings, policy or prices. A manual release needs separate authorization.
+
+The app version enters the same draft before the explicitly selected
+product and group versions. At most 200 items are allowed in total.
+Each dispatch rechecks the sealed facts, draft ownership and exact items.
+The storefront listing and media are read at preparation, before the
+submission is created, before submit and once submitted. Adding an item
+does not read them again.
+A new version must be in `PREPARE_FOR_SUBMISSION` before addition and
+`READY_FOR_REVIEW` once added. Submit observation verifies the submission,
+the entire recorded item set, build binding, rollout and storefront digest.
+Promotional text has a separate digest checked only before submission.
+Owners can change it later without review.
+Plans sealed without that digest keep their combined listing check.
+Incomplete pages cannot prove the listing or the review item set. Only read-only reconciliation
+of a COMPLETE submission for a distributed version accepts progression of
+the same phased release to ACTIVE, PAUSED or COMPLETE. It still verifies
+the original release ID and never authorizes another write.
 
 `screenshot-prepare` seals one parent and one bounded regular PNG/JPEG file
 (name, size, digests) under a separate `upload_product_review_screenshot`
@@ -2716,9 +2767,11 @@ on HTTP 404 or `"data": null`; a reply without `data` fails. Other review-item
 relationships must be objects without data or with null/empty data.
 
 Known-draft recovery accepts only a submission ID proven by the original run,
-still editable and holding exactly the intended items; it needs a new plan and
-grant. Status reports local effects, submission state, item state and version
-approval separately.
+still editable and holding exactly the intended items with unchanged facts
+and recorded item IDs, including IDs journaled before an interrupted
+readback. It needs a new plan and grant. Status reports local
+effects, submission state, item state, optional `appStoreVersion` and product
+version approval separately.
 
 ### 14.6 Exact PPO treatment promotion
 
@@ -2770,7 +2823,9 @@ only, not the default binary icon or an experiment start.
   requires the exact six-field baseline (`name`, `isInternalGroup`,
   `hasAccessToAllBuilds`, `publicLinkEnabled`, `publicLinkLimitEnabled`,
   `publicLinkLimit`; unknowns null). Create names the audience, refuses
-  existing names and supports internal automatic and external groups. PATCH
+  existing names and requires an explicit `hasAccessToAllBuilds` boolean for
+  internal groups. True means automatic and false means manual. External
+  groups always use manual assignment. PATCH
   cannot change audience or automatic access; public fields apply only to
   external groups, limits 1...10000. An open public group requires explicit
   `attributes.publicLinkLimitEnabled`; a numeric limit alone never enables the
@@ -2840,9 +2895,9 @@ pinned OpenAPI JSON or the fingerprint-verified parts of a newer one
   formats. `sourceFilesSHA256` and `coverageSourceSHA256` bind the snapshot to
   source/test files.
 - Verification stages (`native_workflow`, `request_construction`,
-  `transport_execution`) are independent. Optional `universalEvidence` binds
-  each record to a bundled byte-hashed registration manifest, which external
-  snapshots with universal claims must supply. Queries never run tests.
+  `transport_execution`) are independent. Optional `universalEvidence` is
+  expanded from a bundled byte-hashed registration manifest; claims inside a
+  coverage snapshot are ignored. Queries never run tests.
 
 ### 16.2 `api validate` and `api read`
 
@@ -2860,36 +2915,147 @@ pinned OpenAPI JSON or the fingerprint-verified parts of a newer one
   new artifact and returns status/hash/size/schemaValidation. It emits no
   response values, follows no pagination, never retries, and omits reflected
   remote error text. A schema mismatch reports failure and keeps the artifact.
-- For HTTP 200 `apps_getInstance` reads, Apple can return `null` for
-  `accessibilityUrl`, `subscriptionStatusUrl`, `subscriptionStatusUrlForSandbox`,
-  `subscriptionStatusUrlVersion` and `subscriptionStatusUrlVersionForSandbox`.
-  For HTTP 200 `apps_appStoreVersions_getToManyRelated`, these same fields
-  are eligible on included apps, and `earliestReleaseDate` and `usesIdfa`
-  on version rows. For `appStoreVersions_appStoreVersionLocalizations_getToManyRelated`
-  the eligible fields are `promotionalText` on localization rows and those
-  two version fields on included versions.
-  If omitting only those null attributes makes the whole response validate,
-  `schemaValidation` is `passed_with_compatibility` and
-  `schemaCompatibility.omittedNullFields` lists their JSON Pointers. The
-  artifact, hash and size describe the original response bytes.
+- Apple returns null for a field that has no value, often without declaring it
+  nullable. In a response, a null optional field counts as absent. For an
+  official to-one read, null `data` means no related resource. If nothing else
+  mismatches, `schemaValidation` is `passed_with_compatibility` and
+  `schemaCompatibility.omittedNullFields` lists every JSON Pointer. A null
+  required field, wrong type or unknown enum value is still `failed`. The rule
+  never applies to request bodies or business readback, and an absent answer
+  never asserts a negative one. The artifact, hash and size describe the
+  original response bytes.
 
 ### 16.3 Exact official mutations
 
 - `api plan create` seals input, public credential identity,
   specification/profile hash, creation time and optional private runtime
   bindings, without loading a key or calling ASC. API plan schema
-  `pellar/1.0.0` (no policy context) or `pellar/1.1.0` (with one; 17, 16.4);
-  grant `pellar/1.0.0`. `api plan show` previews the plan and protected route.
+  `pellar/1.0.0` without a context, `pellar/1.1.0` with a policy context
+  or `pellar/api-plan/1.2.0` with an exact resource readback descriptor.
+  The readback binding covers kind, path, method, resource type and applicable
+  parent and leaderboard IDs. Display guidance comes from the current route.
+  A stored `guidance` value remains part of its original hash but does not
+  participate in route comparison. New plans omit it. Readback and native
+  policy contexts cannot coexist. Existing plans and
+  journals retain their original format. The grant schema is
+  `pellar/1.0.0`. `api plan show` previews the plan and protected route.
   `api run start` refuses protected native operations; `api run cancel` is legal
   only before intent.
-- `owner_action_required` operations never execute, whatever the grant: team
-  access (`users`, `userInvitations`), signing assets (`certificates`,
-  `profiles`, `bundleIds`, `bundleIdCapabilities`, `devices`, `merchantIds`,
-  `passTypeIds`, `alternativeDistributionKeys`), and pricing and availability
-  (app, in-app purchase and subscription price schedules, prices and
-  availability; subscription introductory, promotional and win-back offers;
-  offer codes; including inline prices and offers in a subscription update).
-  The list lives in `OwnerOnlyChange`; reads stay available.
+- `api show` and `api list` expose `readback` where a generic resource
+  comparison is available. `api plan create --parent-id` seals the original
+  parent. Leaderboard set member localizations also need `--leaderboard-id`.
+  Existing child membership is verified before dispatch where absence will
+  be used as proof. Creation requires a typed 201 receipt. Changes compare
+  supplied fields. Relationship replacements preserve order. A resource
+  match alone cannot prove completion of a job, delivery, processing,
+  customer visibility or attribution. Missing receipts, incomplete pages,
+  write-only secrets and unverifiable nested content cannot establish a match.
+  A publish request for an accessibility declaration requires PUBLISHED.
+  Nomination actions require the corresponding DRAFT, SUBMITTED or ARCHIVED
+  state and complete requested relationships. Capability updates compare
+  selected settings independently of display names and unselected options.
+  When the action has no unique observable state, such as requesting a clean
+  Xcode Cloud build, the continuation calls for manual verification.
+- `responseOnly` operations have no automatic business match. Save the
+  private response using `api run apply --output`. Local `api run status
+  --response` verifies the exact byte count and SHA-256 of a private file
+  against a successful receipt and emits `responseVerified=true` on a
+  match. `businessReadbackVerified` reports independent journal evidence.
+  Apply and local receipt inspection validate the receipt under the null rule
+  in 16.2.
+  Review the operation-specific effects before any further action.
+- When Apple chooses the start date for a standalone free trial, apply
+  requires a new private `--output` path before dispatch. It compares the
+  typed 201 receipt to the complete offer list. A pending observation
+  includes that path only for a verified receipt. A missing date, missing
+  terms or a conflicting price point requires manual reconciliation. For a
+  delayed read, `api run observe --response` accepts that same private file,
+  verifies its size and SHA-256 against the original journal and checks its
+  schema before using the date. Only the receipt's offer ID, date and matching
+  requested terms on the original subscription can verify this outcome.
+  Explicit dates remain exact. A later GET alone cannot establish which
+  start date Apple assigned. Observation makes no remote change.
+- Product configuration uses `write_plan` and `exact_plan`. App Store Connect
+  evaluates the signing key. The same grant, identity, intent and rejection
+  rules apply to app price schedules, IAP schedules and availability, subscription prices, plan
+  availability (including territory replacement), legacy subscription
+  availability, creation of introductory offers, and inline subscription
+  prices, introductory offers and promotional offers. They also apply to creating IAP
+  and subscription offer code campaigns, custom codes and one-time batches
+  and updating their active status. A metadata-only subscription
+  update uses the ordinary resource comparison.
+- `KeyAuthorizedChange` also routes team access, signing assets, identifiers,
+  devices, app availability, ending preorders, subscription price removal,
+  introductory offer changes, promotional and win-back offers and standalone
+  product or group submissions through `write_plan` and `exact_plan`. Apple
+  checks permission at dispatch. A 403 closes that attempt without changing
+  identity. A rejected key-authorized write cannot be observed as a match.
+  A recorded 409 `ENTITY_ERROR.RELATIONSHIP.UNSUPPORTED_TERRITORY` for
+  subscription price creation directs the caller to check plan availability.
+  The command makes no availability change and never replays the request.
+  The preview warns that empty manual price or inline term lists may clear
+  existing terms. Dedicated release and version review flows keep
+  their own gates.
+- `createdResourceID` in apply, status and observe identifies a typed 201
+  receipt for an invitation, signing asset, device, identifier, capability,
+  app availability, promotional offer or win-back offer. Invitations and
+  signing resources need that ID to verify creation. Team reads compare the
+  requested roles, flags and app access. Signing reads check attributes and
+  applicable relationships. A certificate record cannot prove local signing.
+  A direct resource deletion requires an explicit Apple `404 NOT_FOUND`
+  on the same ID. A relationship removal compares against the complete list.
+  Collection checks require a consistent total or a matching page link
+  before absence or full membership can be verified. A supplied self link
+  must identify the requested resource and cursor, even with a total.
+  A declared next cursor must match the next link. Page links cannot add
+  or change filters on the requested collection. Conflicting page
+  evidence cannot prove an access removal.
+  Matches describe state visible to that key without attributing the change.
+  Standalone product submissions check for pending review of the target.
+  They cannot establish joint submission with a binary or approval. Use
+  product-version review (14.5) for a joint submission.
+- Without a direct GET or sufficient parent context, `businessObservation`
+  stays `unknown` and `nextAction` points to manual reconciliation. This
+  applies when the parent is missing for capability updates and deletions,
+  territory updates, ending
+  preorders, direct subscription price deletion and introductory offer
+  updates and deletions. Missing plan types on promotional and win-back offer
+  creation and inline win-back prices also require independent verification.
+  No new dispatch is authorized.
+- After dispatch, `api run apply` checks product configuration with the
+  original signing identity. `api run observe` repeats only the reads.
+  `businessObservation.state=matched` requires the requested configuration
+  on the exact product or plan. Checks compare the manual schedule and base
+  territory, requested price points and dates, offer terms or complete
+  territory set and any specified future-market policy. This does not prove
+  customer visibility, automatic local prices, eligibility or attribution.
+  A standalone subscription price is read back at its own price point.
+  An explicit PATCH list must match the complete collection.
+  Standalone and inline free trials without a requested price point match
+  only when the returned relationship is absent or has explicit null data.
+  Subscription availability and offer code collections require a consistent
+  paging total or an official self link for each page, including empty pages.
+  Subscription PATCH checks each supplied metadata field and the complete
+  membership of each specified relationship, including retained IDs and
+  explicit empty sets. Inline promotions compare offer terms and any
+  linked promotional price IDs. Additional price tiers match by retained ID
+  or by quantity and price point under the exact subscription price.
+  Missing plan types, incomplete inline tier details, unresolved references
+  and price preservation choices require manual verification. After a successful write,
+  a failed read reports its own `businessObservation.httpStatus` and any
+  `retryAfterSeconds`. Read access failures and throttling block immediate
+  continuation, including after phased release changes and TestFlight build
+  assignment. Partial evidence leaves observation `unknown`. Only a match
+  after HTTP success closes readback. An unknown write stays unknown.
+- Offer code creation exposes a validated 201 resource ID as
+  `createdOfferResourceID` when available. A matching campaign requires the
+  product, active terms, eligibility and full prices. Without a receipt,
+  a unique name can verify configuration only. Custom codes and one-time
+  batches require the returned ID under the requested campaign. A batch
+  also requires an explicit environment for automatic verification.
+  Matched observations report `resourceID`. For a new one-time batch,
+  `businessObservation.valuesReadInput` is the separate `api read` input for
+  a private CSV download. The journal contains no redeemable values.
 - `api run apply` takes exactly one of `--authorization` (externally recorded
   direct consent) or `--confirm` (exact plan/run phrase on an interactive
   terminal; not under `--non-interactive`; persists a 15-minute grant beside
@@ -2900,12 +3066,21 @@ pinned OpenAPI JSON or the fingerprint-verified parts of a newer one
   body placeholders (revalidated); secret bindings only sensitive body fields,
   never IDs/targets. Consent binds locators.
 - Size bounds: plans 8 MiB; input/grant/bindings 4 MiB. Journal: canonical
-  JSONL, marker `pellar/api-mutations/1.0.0`, locked byte-CAS hash chain. `started` → `intent` or `cancelled`; intent →
+  JSONL, locked byte-CAS hash chain. Offer code campaign, custom code and
+  batch creates use marker `pellar/api-mutations/1.1.0`. Creates supporting
+  `createdResourceID` use `pellar/api-mutations/1.2.0` for key-authorized
+  changes and `pellar/api-mutations/1.3.0` for generic creation with a
+  sealed readback. Readers reject
+  unknown markers. All other operations keep `pellar/api-mutations/1.0.0`.
+  Existing journals remain readable under their original rules.
+  `started` → `intent` or `cancelled`; intent →
   `completed`, `http_rejected` or `unknown`, never claimed twice; after a crash
   it is unknown. After a recorded 2xx, a matching business readback appends
   a `finished` event bound to the same intent. Uninstall retains the run until
   that event exists, including while a customer review reply is pending publication.
-  2xx yields `http_succeeded` (status/hash/size only). A
+  2xx yields `http_succeeded` (status/hash/size, plus optional
+  `offer_resource_id` on a 1.1.0 HTTP 201 receipt or `created_resource_id`
+  on a 1.2.0 HTTP 201 receipt). A
   definitive 4xx yields `http_rejected` with its status; the error keeps
   sanitized Apple codes and field pointers. 408, 429, 5xx and lost responses
   stay unknown. A response-file failure after 2xx never authorizes a resend.
@@ -2952,6 +3127,18 @@ The journal stays verified and `nextAction` remains null. After a lost
 response, a match tells the caller to stop. The write stays `unknown` and
 local `status` still offers observation. Never resend.
 
+`builds_betaGroups_createToManyRelationship` prepares an existing eligible
+build and exact manual groups of one audience under a registered project.
+This independent operation supports manual internal or external groups
+and requires its own consent. Apple decides whether to accept the assignment.
+Preparation and apply verify app ownership, build eligibility, audience and
+absence of each requested membership. Each check uses `GET /v1/builds` with
+both `filter[id]` and `filter[betaGroups]`. Only an empty complete result
+proves absence. Observation checks the same app, build, group audience and
+manual mode and requires the exact build as the sole match for each group.
+A match confirms membership of the build in those groups. It makes no claim
+about tester notifications, download or installation.
+
 ### 16.5 Independent App Store draft creation
 
 `app-store-versions prepare-draft` reads the registered app/bundle, enabled
@@ -2979,16 +3166,24 @@ phased `policyContext` for `appStoreVersionPhasedReleases`.
 
   | Action | Required observed state | Effect |
   | --- | --- | --- |
-  | `configure_inactive` | `PREPARE_FOR_SUBMISSION`, phase confirmed absent | Create an explicit `INACTIVE` configuration. |
-  | `cancel_unstarted` | `PREPARE_FOR_SUBMISSION`, phase `INACTIVE`, no start date and no positive progress/pause counters | Delete only the unstarted configuration. |
+  | `configure_inactive` | Configurable update, phase confirmed absent | Create an explicit `INACTIVE` configuration. |
+  | `cancel_unstarted` | Configurable update, phase `INACTIVE`, no start date and no positive progress/pause counters | Delete only the unstarted configuration. |
   | `pause` | Version `READY_FOR_DISTRIBUTION`, phase `ACTIVE` | Pause automatic rollout of the same public binary. |
   | `resume` | Version `READY_FOR_DISTRIBUTION`, phase `PAUSED` | Resume that rollout. |
-  | `complete` | Version `READY_FOR_DISTRIBUTION`, phase `ACTIVE` or `PAUSED` | Offer the same public binary to all users through automatic updates. |
+  | `complete` | Version `READY_FOR_DISTRIBUTION`, phase `INACTIVE`, `ACTIVE` or `PAUSED` | Offer the same public binary to all users through automatic updates. |
 
-  Platforms: iOS, macOS, tvOS. `INACTIVE → ACTIVE/COMPLETE`,
-  null/reset/restart, unknown or contradictory states stay closed (`INACTIVE`
-  with a start date or nonzero counters is refused before a no-op or deletion);
-  an already reached state is observe-only.
+  A [configurable update](https://developer.apple.com/help/app-store-connect/update-your-app/release-a-version-update-in-phases/)
+  on iOS, macOS or tvOS must be in `PREPARE_FOR_SUBMISSION`, `WAITING_FOR_REVIEW`,
+  `IN_REVIEW`, `WAITING_FOR_EXPORT_COMPLIANCE`, `PENDING_DEVELOPER_RELEASE`,
+  `DEVELOPER_REJECTED`, `REJECTED` or `METADATA_REJECTED`.
+  `INACTIVE → ACTIVE`, null, reset, restart and contradictory states stay closed.
+  An inactive phase with a start date or nonzero counters fails before a
+  no-op or deletion. An already reached state is observe-only.
+- `api run observe` checks the same app, version, platform and build,
+  the original phase ID for changes and the requested rollout state.
+  Cancellation needs explicit null data or Apple `404 NOT_FOUND` on the
+  verified version's phase. A match records observed state without
+  attributing it to the request.
 - Required: registry `releaseEnabled`, app/bundle/version/build identity
   (version reads include app linkage; links-only defaults do not conflict), a
   same-platform prior public witness and a fresh baseline.
@@ -3213,6 +3408,12 @@ nil start date is Apple's baseline; a dated entry is effective only once its
 date is no later than the current UTC date. Nullable `marketSettings` /
 `multiSeatStatus` pass through raw (unknown enum values kept); seats and market
 access are not inferred.
+
+A subscription with no availability rows remains visible with an empty
+`plans` array. The subscription's `unmatchedPrices` array retains territory
+prices without a matching non-null plan type in the availability response.
+These entries contain `id`, `planType`, `startDate`, `preserved`, `pricePointId`
+and `customerPrice`. They establish no sale status or effective date.
 
 ### 18.4 Apps, builds and App Store versions
 
@@ -4180,9 +4381,8 @@ Unverified; do not implement against them without observing first:
   no placements and read `visible: true` with a `url` while its version was
   still PREPARE_FOR_SUBMISSION;
 - what `{started: true}` does on an experiment still needing review, and
-  whether `{started: false}` stops a running one;
-  `stop_product_page_experiment` completes only on observed STOPPED/COMPLETED
-  or an endDate, otherwise `unknown`;
+  whether `{started: false}` stops a running one. A stop requires independent
+  completion evidence (14.4).
 - the accepted `trafficProportion` range (spec: integer; the plan enforces
   1…100) and whether an experiment must be submitted before start;
 - what `DELETE /v1/appAssetLibraryPlacements/{id}` does: whether a later GET
@@ -4264,7 +4464,7 @@ The API shows only `REJECTED`.
 - Exactly one envelope per invocation; no streaming progress (3.3).
 - Preview (video) upload is not implemented (12.3).
 - The screenshot checksum algorithm (MD5) is asserted, not verified (12.3).
-- `stop_product_page_experiment` is disabled (14.2).
+- The irreversible stop's live effect remains unverified (20.4).
 - The release-plan `configure_phased_release` action has no executor; there is no
   scheduled release and no rollback of a customer release (11.3, 17.2).
 - `cancel-blocking-review-submission`'s cancel write is unexercised against App
@@ -4327,7 +4527,7 @@ the journal or authorizes a replay from an incomplete record.
 | Product pages plan / authorization; journal start | `pellar/1.0.0`; `pellar/product-pages/1.0.0` |
 | Beta groups plan / grant; journal start | `pellar/1.0.0`; `pellar/beta-groups/1.0.0` |
 | Beta descriptions plan / grant; journal start | `pellar/1.0.0`; `pellar/beta-descriptions/1.0.0` |
-| API mutation plan (no context / with `policyContext`); grant; journal start | `pellar/1.0.0` / `pellar/1.1.0`; `pellar/1.0.0`; `pellar/api-mutations/1.0.0` |
+| API mutation plan (no context / with `policyContext`); grant; journal start | `pellar/1.0.0` / `pellar/1.1.0`; `pellar/1.0.0`; `pellar/api-mutations/1.0.0`, `pellar/api-mutations/1.1.0` or `pellar/api-mutations/1.2.0` per §16.3 |
 | ASC credential profile (`ASC_CONFIG_PATH`), `commands` catalog, API coverage ledger | `1.0.0` |
 
 ### 22.2 Capabilities

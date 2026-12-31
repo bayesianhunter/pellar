@@ -20,7 +20,8 @@ public struct OfficialAPIMutationExecution: Sendable {
     public struct Result: Sendable {
         public let journal: APIMutationJournal
         public let response: ASCResponse
-        public let schemaValidation: String
+        public let validation: OpenAPIRequestBuilder.ResponseValidation
+        public var schemaValidation: String { validation.status }
         public let businessObservation: [String: JSONValue]?
     }
     public func apply(plan: APIMutationPlan, authorization: APIMutationAuthorization,
@@ -48,6 +49,10 @@ public struct OfficialAPIMutationExecution: Sendable {
             case nil: break
             }
         }
+        if let target = plan.draft.readback, target.parentID != nil {
+            let reader = try ProtectedAPIReader(transport: transport, catalog: catalog, requirePageEvidence: true)
+            try await ResourceMutationObservation(target: target, input: plan.draft.input, reader: reader).verifyParent()
+        }
         let prepared = try plan.resolvingRuntimeValues(builder: builder) { try runtimeValues.value(for: $0) }
         let request = try ASCRequest(prepared: prepared)
         // Recheck the original time window after runtime value resolution.
@@ -63,8 +68,15 @@ public struct OfficialAPIMutationExecution: Sendable {
                 throw error
             }
             let digest = SHA256.hash(data: response.body).map { String(format: "%02x", $0) }.joined()
+            // Labels and terms can coincide across multiple resources. Keep Apple's typed receipt for recovery.
+            var createdID: String?
+            if response.statusCode == 201, let type = plan.creationReceipt?.type,
+               let document = try? JSONDecoder().decode(JSONValue.self, from: response.body), document["errors"] == nil,
+               let id = document["data"]?.resourceID(ofType: type), APIMutationJournal.validCreatedID(id) {
+                createdID = id
+            }
             let complete = try store.succeed(plan: plan, expectedHead: claimed.head, at: now(),
-                httpStatus: response.statusCode, responseSHA256: digest, responseBytes: response.body.count)
+                httpStatus: response.statusCode, responseSHA256: digest, responseBytes: response.body.count, createdResourceID: createdID)
             let validation = builder.responseValidation(body: response.body, operationID: prepared.operationID, statusCode: response.statusCode,
                 contentType: response.headers.first { $0.key.lowercased() == "content-type" }?.value)
             var observation: [String: JSONValue]?
@@ -76,7 +88,7 @@ public struct OfficialAPIMutationExecution: Sendable {
                     observation = ["state": "unknown", "automaticReplayAllowed": false, "customerVisibility": "not_verified"]
                 }
             }
-            return .init(journal: complete, response: response, schemaValidation: validation, businessObservation: observation)
+            return .init(journal: complete, response: response, validation: validation, businessObservation: observation)
         } catch {
             let recordedRejection: Bool
             if let rejection {
@@ -90,6 +102,14 @@ public struct OfficialAPIMutationExecution: Sendable {
                 details["automaticReplayAllowed"] = false
                 details["status"] = .string(recordedRejection ? "http_rejected" : "unknown")
                 if case .int(let seconds)? = ops.details?["retryAfterSeconds"], seconds >= 0 { details["retryAfterSeconds"] = .int(seconds) }
+                if recordedRejection, prepared.operationID == "subscriptionPrices_createInstance",
+                   case .conflict(let codes)? = rejection, codes.contains("ENTITY_ERROR.RELATIONSHIP.UNSUPPORTED_TERRITORY") {
+                    throw OpsError(code: ops.code, message: """
+                        App Store Connect refused this subscription price for the requested territory (HTTP 409). \
+                        Check plan availability for that territory. Obtain separate consent before changing availability. \
+                        Verify availability and obtain fresh consent for a new price plan before another attempt. Never replay this run.
+                        """, details: details)
+                }
                 throw OpsError(code: ops.code, message: recordedRejection
                     ? "App Store Connect refused the API mutation. Inspect its diagnostics before preparing another run."
                     : "API mutation stopped after durable intent. Read its journal and observe App Store Connect before any further write.",

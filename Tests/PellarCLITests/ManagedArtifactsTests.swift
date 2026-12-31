@@ -256,9 +256,9 @@ struct ManagedArtifactsTests {
         #expect(!FileManager.default.fileExists(atPath: parent.appendingPathComponent("responses").path))
         #expect(!EnvelopeEncoding.encode(applied).contains("private-synthetic-response"))
         #expect(!(try await invoke(apply)).ok)
-        #expect(wire.calls == 1)
+        #expect(wire.calls == 2)
         let journal = try APIMutationJournalStore(url: URL(fileURLWithPath: journalPath), builder: builder).load(plan: plan)
-        #expect(journal.runID == runID)
+        #expect(journal.runID == runID && journal.businessReadbackVerified)
     }
 
     @Test("concurrent identical publication never replaces a sealed plan")
@@ -397,6 +397,10 @@ private final class ManagedAPIWire: ASCTransporting, @unchecked Sendable {
     var calls: Int { lock.withLock { count } }
     func send(_ request: ASCRequest) async throws -> ASCResponse {
         lock.withLock { count += 1 }
+        if request.method == "GET" {
+            #expect(request.path == "/v1/webhooks/hook-1")
+            return .init(statusCode: 200, body: Data(#"{"data":{"id":"hook-1","type":"webhooks","attributes":{"name":"Synthetic rename"}}}"#.utf8))
+        }
         #expect(request.method == "PATCH")
         return .init(statusCode: 200, body: Data(#"{"data":{"id":"hook-1"},"secret":"private-synthetic-response"}"#.utf8))
     }

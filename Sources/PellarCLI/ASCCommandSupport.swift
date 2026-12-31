@@ -223,7 +223,6 @@ enum ASCCommandSupport {
         )
         let audience = BetaGroupEligibility.observedAudience(isInternalGroup: isInternal)
         let distribution = status.distribution
-            ?? (status.planEligibility == "unsupported" ? "manual" : nil)
         let planEligibility = status.planEligibility
         let planBlocker = status.planBlocker
         return .object([

@@ -35,11 +35,13 @@ struct PPOIconPlanTests {
         try ProductPageFiles.write(value, to: path)
         #expect(try ProductPageFiles.readPlan(path) == value)
     }
-    @Test("generic schema-supported icon authoring stays available and stop stays disabled")
+    @Test("generic icon authoring stays available while irreversible stop requires the native plan")
     func boundaries() throws {
         let input = APIOperationInput(operationID: "appStoreVersionExperimentTreatments_updateInstance", path: ["id": "treatment-1"],
             body: ["data": ["type": "appStoreVersionExperimentTreatments", "id": "treatment-1", "attributes": ["appIconName": "Blue"]]])
         try OfficialAPIMutationPolicy.requireGenericExecution(input: input, catalog: .bundled())
-        #expect(ProductPagePlan.disabledActions == [.stopExperiment])
+        let stop = APIOperationInput(operationID: PPOStopSelection.operationID, path: ["id": "experiment-1"],
+            body: ["data": ["type": "appStoreVersionExperiments", "id": "experiment-1", "attributes": ["started": false]]])
+        #expect(throws: OpsError.self) { try OfficialAPIMutationPolicy.requireGenericExecution(input: stop, catalog: .bundled()) }
     }
 }

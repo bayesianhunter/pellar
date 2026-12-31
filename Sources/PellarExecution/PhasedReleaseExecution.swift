@@ -104,7 +104,7 @@ public struct PhasedReleaseExecution: Sendable {
             priorReleasedVersionID: prior.0, priorReleasedVersionState: prior.1, action: action,
             observedAt: ISO8601DateFormatter().string(from: now()), baseline: baseline)
         let configuration = action == .configureInactive || action == .cancelUnstarted
-        let eligibleState = state == (configuration ? "PREPARE_FOR_SUBMISSION" : "READY_FOR_DISTRIBUTION")
+        let eligibleState = configuration ? PhasedReleasePolicyContext.configurableStates.contains(state) : state == "READY_FOR_DISTRIBUTION"
         if eligibleState && ((action == .cancelUnstarted && baseline.phaseID == nil)
             || (baseline.phaseID != nil && baseline.state == action.desiredState)) {
             throw OpsError(code: .interactionRequired, message: "The observed phased action is already satisfied; no mutation was prepared.",
@@ -113,6 +113,33 @@ public struct PhasedReleaseExecution: Sendable {
         try context.validate()
         try await verifyPolicy(policy)
         return context
+    }
+
+    package static func matches(_ context: PhasedReleasePolicyContext, transport: any ASCTransporting) async throws -> Bool {
+        try context.validate()
+        let client = ASCClient(transport: transport)
+        let version = try await client.getAppStoreVersion(id: context.versionID, includeApp: true)
+        guard version.id == context.versionID, version.attributes?.platform == context.platform,
+              version.attributes?.versionString == context.marketingVersion,
+              version.relationships?.app?.data == ASCResourceLinkage(type: "apps", id: context.appID),
+              version.relationships?.build?.data == ASCResourceLinkage(type: "builds", id: context.buildID) else { return false }
+        let phase: ASCAppStoreVersionPhasedReleaseResource?
+        do {
+            phase = try await client.getAppStoreVersionPhasedRelease(versionID: context.versionID)
+        } catch let error as OpsError where error.details?["httpStatus"] == .int(404) {
+            guard context.action == .cancelUnstarted,
+                  case .array(let rows)? = error.details?["ascDiagnostics"], !rows.isEmpty else { return false }
+            return rows.allSatisfy { $0["status"] == "404" && $0["code"] == "NOT_FOUND" }
+        }
+        guard let phase else { return context.action == .cancelUnstarted }
+        guard let desired = context.action.desiredState, let attributes = phase.attributes,
+              attributes.phasedReleaseState == desired,
+              context.baseline.phaseID.map({ $0 == phase.id }) ?? true,
+              (attributes.currentDayNumber ?? 0) >= 0, (attributes.totalPauseDuration ?? 0) >= 0 else { return false }
+        if desired == "INACTIVE" {
+            return attributes.startDate == nil && (attributes.currentDayNumber ?? 0) == 0 && (attributes.totalPauseDuration ?? 0) == 0
+        }
+        return try versionState(version) == "READY_FOR_DISTRIBUTION"
     }
 
     public func validate(plan: APIMutationPlan) async throws {

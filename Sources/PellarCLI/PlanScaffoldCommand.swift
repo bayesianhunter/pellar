@@ -106,9 +106,8 @@ public struct PlanScaffoldCommand: AsyncParsableCommand {
         name: .customLong("group"),
         help: """
             Repeatable exact beta group ID, resolved with beta-groups list. \
-            External targets require explicit IDs; omitting --group never \
-            selects all external groups. Without --group, every eligible \
-            automatic internal group is selected.
+            Release plans support automatic internal groups and explicit manual external groups. \
+            Without --group, only eligible automatic internal groups are selected.
             """
     )
     public var group: [String] = []

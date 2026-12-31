@@ -5,7 +5,11 @@ public enum APIMutationFiles {
         let bytes = try read(url, maximumBytes: APIMutationPlan.maximumArtifactBytes), object = try object(bytes)
         try keys(object, ["draft", "planHash"])
         guard let draft = object["draft"] as? [String: Any], let account = draft["account"] as? [String: Any] else { throw invalid() }
-        try keys(draft, ["schemaVersion", "createdAt", "account", "routingProject", "input", "runtimeBindings", "templateRequestSHA256", "specificationSHA256", "compatibilityProfile", "policyContext"])
+        try keys(draft, ["schemaVersion", "createdAt", "account", "routingProject", "input", "runtimeBindings", "templateRequestSHA256", "specificationSHA256", "compatibilityProfile", "policyContext", "readback"])
+        if let raw = draft["readback"] {
+            guard let readback = raw as? [String: Any] else { throw invalid() }
+            try keys(readback, ["kind", "path", "parentID", "leaderboardID", "resourceType", "method", "guidance"])
+        }
         try keys(account, ["kind", "issuerID", "keyID"])
         if let bindings = draft["runtimeBindings"] as? [[String: Any]] { try bindingKeys(bindings) }
         if let rawContext = draft["policyContext"] {

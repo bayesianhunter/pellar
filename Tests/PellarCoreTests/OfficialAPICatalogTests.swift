@@ -10,26 +10,123 @@ struct OfficialAPICatalogTests {
         let directory = root.appendingPathComponent("Sources/PellarCore/Resources/OfficialAPI")
         return (try Data(contentsOf: URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["PELLAR_OPENAPI_SPEC_PATH"]))), try Data(contentsOf: directory.appendingPathComponent("coverage.json")))
     }
-    @Test("all official methods/paths and schemas are present, including entirely unsupported scenarios", .enabled(if: ProcessInfo.processInfo.environment["PELLAR_OPENAPI_SPEC_PATH"] != nil, "Requires the pinned external Apple schema"))
+    @Test("every active write has an executable workflow and its verification scope is explicit", .enabled(if: ProcessInfo.processInfo.environment["PELLAR_OPENAPI_SPEC_PATH"] != nil, "Requires the pinned external Apple schema"))
     func completeInventory() throws {
         let catalog = try OfficialAPICatalog.bundled()
         #expect(catalog.operations.count == 1342)
         #expect(try catalog.schemaNames(search: nil).count == 1517)
         #expect(catalog.scenarios.count == 19)
-        #expect(try catalog.filtered(scenario: "game_center").allSatisfy { $0.integration == "not_integrated" })
+        let active = catalog.operations.filter { !$0.deprecated && $0.method != "GET" }
+        #expect(active.count == 422 && active.allSatisfy { $0.integration == "workflow_available" })
+        let resource = active.filter { $0.workflowIDs.contains("exact_resource_change") }
+        let response = active.filter { $0.workflowIDs.contains("exact_response_check") }
+        #expect(resource.count == 252 && response.count == 10)
+        for op in resource + response {
+            let readback = try APIMutationReadback.resolve(.init(operationID: op.operationID), catalog: catalog)
+            if APIMutationPlan.observedCreationOperations.contains(op.operationID) { continue }
+            let target = try #require(readback)
+            if target.kind == .responseOnly {
+                #expect(op.workflowIDs.contains("exact_response_check"))
+            } else {
+                #expect(op.workflowIDs.contains("exact_resource_change"))
+                #expect(catalog.operations.contains { $0.method == "GET" && !$0.deprecated && $0.path == target.path })
+            }
+        }
         #expect(try !catalog.filtered(scenario: "xcode_cloud").isEmpty)
         #expect(try catalog.filtered(scenario: "testflight").contains { $0.path == "/v1/apps/{id}/betaGroups" })
         #expect(try catalog.filtered(scenario: "performance").contains { $0.path == "/v1/apps/{id}/performanceOverviews" && $0.integration == "workflow_available" })
         let create = try #require(try catalog.filtered(resource: "betaGroups", method: "POST").first)
         #expect(create.integration == "workflow_available" && create.verification == "synthetic")
-        let unsupportedDelete = try #require(try catalog.filtered(resource: "betaGroups", method: "DELETE").first)
-        #expect(unsupportedDelete.integration == "not_integrated" && unsupportedDelete.verification == "not_recorded")
+        let groupDeletion = try #require(try catalog.filtered(resource: "betaGroups", method: "DELETE").first)
+        #expect(groupDeletion.integration == "workflow_available" && groupDeletion.verification == "not_recorded")
         #expect(try catalog.filtered(verification: "production_verified").isEmpty)
     }
     @Test("workflow references only verify explicitly exercised operations")
     func scopedSyntheticEvidence() throws {
         let catalog = try OfficialAPICatalog.bundled()
         let expected: [String: Set<String>] = [
+            "Tests/PellarExecutionTests/SigningAssetObservationTests.swift": [
+                "alternativeDistributionKeys_createInstance",
+                "alternativeDistributionKeys_deleteInstance",
+                "bundleIdCapabilities_createInstance",
+                "bundleIdCapabilities_deleteInstance",
+                "bundleIdCapabilities_updateInstance",
+                "bundleIds_createInstance",
+                "bundleIds_deleteInstance",
+                "bundleIds_updateInstance",
+                "certificates_createInstance",
+                "certificates_deleteInstance",
+                "certificates_updateInstance",
+                "devices_createInstance",
+                "devices_updateInstance",
+                "merchantIds_createInstance",
+                "merchantIds_deleteInstance",
+                "merchantIds_updateInstance",
+                "passTypeIds_createInstance",
+                "passTypeIds_deleteInstance",
+                "passTypeIds_updateInstance",
+                "profiles_createInstance",
+                "profiles_deleteInstance",
+            ],
+            "Tests/PellarExecutionTests/TeamAndSubmissionObservationTests.swift": [
+                "userInvitations_createInstance",
+                "userInvitations_deleteInstance",
+                "users_deleteInstance",
+                "users_updateInstance",
+                "users_visibleApps_deleteToManyRelationship",
+                "users_visibleApps_replaceToManyRelationship",
+                "users_visibleApps_createToManyRelationship",
+                "inAppPurchaseSubmissions_createInstance",
+                "subscriptionGroupSubmissions_createInstance",
+                "subscriptionSubmissions_createInstance",
+            ],
+            "Tests/PellarExecutionTests/CommerceChangeObservationTests.swift": [
+                "endAppAvailabilityPreOrders_createInstance",
+                "subscriptionIntroductoryOffers_deleteInstance",
+                "subscriptionIntroductoryOffers_updateInstance",
+                "subscriptionPrices_deleteInstance",
+                "subscriptionPromotionalOffers_createInstance",
+                "subscriptionPromotionalOffers_deleteInstance",
+                "subscriptionPromotionalOffers_updateInstance",
+                "subscriptions_introductoryOffers_deleteToManyRelationship",
+                "subscriptions_prices_deleteToManyRelationship",
+                "territoryAvailabilities_updateInstance",
+                "winBackOffers_createInstance",
+                "winBackOffers_deleteInstance",
+                "winBackOffers_updateInstance",
+                "appAvailabilitiesV2_createInstance",
+            ],
+            "Tests/PellarExecutionTests/OfferCodeCampaignObservationTests.swift": [
+                "subscriptionOfferCodes_createInstance",
+                "inAppPurchaseOfferCodes_createInstance",
+            ],
+            "Tests/PellarExecutionTests/OfferCodeObservationTests.swift": [
+                "subscriptionOfferCodes_updateInstance",
+                "subscriptionOfferCodeCustomCodes_createInstance",
+                "subscriptionOfferCodeCustomCodes_updateInstance",
+                "subscriptionOfferCodeOneTimeUseCodes_createInstance",
+                "subscriptionOfferCodeOneTimeUseCodes_updateInstance",
+                "inAppPurchaseOfferCodes_updateInstance",
+                "inAppPurchaseOfferCodeCustomCodes_createInstance",
+                "inAppPurchaseOfferCodeCustomCodes_updateInstance",
+                "inAppPurchaseOfferCodeOneTimeUseCodes_createInstance",
+                "inAppPurchaseOfferCodeOneTimeUseCodes_updateInstance",
+            ],
+            "Tests/PellarExecutionTests/IAPConfigurationObservationTests.swift": [
+                "appPriceSchedules_createInstance", "inAppPurchasePriceSchedules_createInstance",
+                "inAppPurchaseAvailabilities_createInstance",
+            ],
+            "Tests/PellarExecutionTests/SubscriptionTermsObservationTests.swift": [
+                "subscriptionPrices_createInstance",
+                "subscriptionIntroductoryOffers_createInstance",
+                "subscriptions_updateInstance",
+            ],
+            "Tests/PellarExecutionTests/SubscriptionAvailabilityObservationTests.swift": [
+                "subscriptionAvailabilities_createInstance",
+                "subscriptionPlanAvailabilities_createInstance",
+                "subscriptionPlanAvailabilities_updateInstance",
+                "subscriptionPlanAvailabilities_availableTerritories_replaceToManyRelationship",
+            ],
             "Tests/PellarExecutionTests/ProtectedAPIExecutionTests.swift": Set(ProtectedAPIAction.allCases.map(\.operationID)),
             "Tests/PellarCLITests/CPPDistributionTests.swift": [
                 "apps_searchKeywords_getToManyRelated", "appStoreVersionLocalizations_searchKeywords_getToManyRelated",
@@ -153,7 +250,7 @@ struct OfficialAPICatalogTests {
     @Test("tampering, missing operations and unscoped production claims fail closed", .enabled(if: ProcessInfo.processInfo.environment["PELLAR_OPENAPI_SPEC_PATH"] != nil, "Requires the pinned external Apple schema"))
     func integrity() throws {
         let (spec, coverage) = try resources()
-        let manifest = try Data(contentsOf: root.appendingPathComponent("Sources/PellarCore/Resources/OfficialAPI/universal-verification-policy.json"))
+        let manifest = try Data(contentsOf: root.appendingPathComponent("Vendor/pellar-api-universal-verification-policy.json"))
         #expect(try OfficialAPICatalog(specData: spec, coverageData: coverage, universalPolicyData: manifest).operations.count == 1342)
         #expect(throws: OpsError.self) { _ = try OfficialAPICatalog(specData: spec + Data(" ".utf8), coverageData: coverage, universalPolicyData: manifest) }
         var object = try #require(try JSONSerialization.jsonObject(with: coverage) as? [String: Any])

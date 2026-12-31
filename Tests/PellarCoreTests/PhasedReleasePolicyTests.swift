@@ -27,7 +27,7 @@ struct PhasedReleasePolicyTests {
     @Test("reset, restart and initial public release cannot be smuggled through phased context")
     func invalidTransitions() throws {
         for context in [context(.pause, state: "COMPLETE"), context(.resume, state: "INACTIVE"),
-            context(.complete, state: "INACTIVE"), context(.complete, versionState: "PENDING_DEVELOPER_RELEASE"),
+            context(.complete, state: "INACTIVE", versionState: "PENDING_DEVELOPER_RELEASE"), context(.complete, versionState: "PENDING_DEVELOPER_RELEASE"),
             context(.cancelUnstarted, state: "ACTIVE"), context(.configureInactive, versionState: "READY_FOR_DISTRIBUTION")] {
             #expect(throws: OpsError.self) { try context.validate() }
         }

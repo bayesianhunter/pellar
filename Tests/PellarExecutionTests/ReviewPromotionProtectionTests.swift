@@ -12,12 +12,9 @@ private actor ReviewPromotionWire: ASCTransporting {
     }
 }
 
-@Suite("Review submissions and promotion effects retain native protection", .enabled(if: ProcessInfo.processInfo.environment["PELLAR_OPENAPI_SPEC_PATH"] != nil, "Requires the pinned external Apple schema"))
+@Suite("App review, experiment promotion and Game Center retain native protection", .enabled(if: ProcessInfo.processInfo.environment["PELLAR_OPENAPI_SPEC_PATH"] != nil, "Requires the pinned external Apple schema"))
 struct ReviewPromotionProtectionTests {
     private static let relationships: [String: [String: String]] = [
-        "inAppPurchaseSubmissions": ["inAppPurchaseV2": "inAppPurchases"],
-        "subscriptionSubmissions": ["subscription": "subscriptions"],
-        "subscriptionGroupSubmissions": ["subscriptionGroup": "subscriptionGroups"],
         "appStoreVersionPromotions": ["appStoreVersion": "appStoreVersions", "appStoreVersionExperimentTreatment": "appStoreVersionExperimentTreatments"],
         "gameCenterAchievementReleases": ["gameCenterDetail": "gameCenterDetails", "gameCenterAchievement": "gameCenterAchievements"],
         "gameCenterLeaderboardReleases": ["gameCenterDetail": "gameCenterDetails", "gameCenterLeaderboard": "gameCenterLeaderboards"],
@@ -25,7 +22,7 @@ struct ReviewPromotionProtectionTests {
         "gameCenterActivityVersionReleases": ["gameCenterDetail": "gameCenterDetails", "version": "gameCenterActivityVersions"],
         "gameCenterChallengeVersionReleases": ["gameCenterDetail": "gameCenterDetails", "version": "gameCenterChallengeVersions"],
     ]
-    @Test("exact grants for all fourteen submit, promote and release operations dispatch nothing")
+    @Test("exact grants for all eleven promotion and Game Center release operations dispatch nothing")
     func rawGrantsCannotSubmitPromoteOrRelease() async throws {
         let catalog = try OfficialAPICatalog.bundled(), builder = try catalog.requestBuilder()
         let account = APICredentialIdentity.team(issuerID: "synthetic-issuer", keyID: "SYNTHKEY01")
@@ -57,7 +54,7 @@ struct ReviewPromotionProtectionTests {
                 #expect(operation.integration == (resource == "appStoreVersionPromotions" ? "workflow_available" : "not_integrated"))
             }
         }
-        #expect(exercised.count == 14)
+        #expect(exercised.count == 11)
     }
     @Test("request schemas expose no unprotected inline or alias release/submission payload")
     func requestSchemaAliasesCannotBypassProtection() throws {
@@ -66,7 +63,7 @@ struct ReviewPromotionProtectionTests {
         let document = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let paths = try #require(document["paths"] as? [String: [String: Any]])
         let schemas = try #require((document["components"] as? [String: Any])?["schemas"] as? [String: Any])
-        let protectedTypes = Set(Self.relationships.keys)
+        let protectedTypes = Set(Self.relationships.keys).union(["inAppPurchaseSubmissions", "subscriptionSubmissions", "subscriptionGroupSubmissions"])
         func hasEffectType(_ value: Any, visited: Set<String> = []) -> Bool {
             if let object = value as? [String: Any] {
                 if let values = object["enum"] as? [String], !protectedTypes.isDisjoint(with: values) { return true }
@@ -84,7 +81,9 @@ struct ReviewPromotionProtectionTests {
                       let id = operation["operationId"] as? String else { continue }
                 checked.insert(id)
                 let route = try OfficialAPIMutationPolicy.route(operationID: id, catalog: catalog)
-                #expect(route.kind == "native_workflow_required", "Unprotected effect payload: \(method) \(path)")
+                let standalone = ["inAppPurchaseSubmissions_createInstance", "subscriptionSubmissions_createInstance",
+                    "subscriptionGroupSubmissions_createInstance"].contains(id)
+                #expect(route.kind == (standalone ? "exact_plan" : "native_workflow_required"), "Unexpected effect route: \(method) \(path)")
             }
         }
         #expect(checked.count == 9)

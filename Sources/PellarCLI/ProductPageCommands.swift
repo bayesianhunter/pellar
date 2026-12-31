@@ -67,12 +67,12 @@ public struct CustomProductPagesLocalizationCommand: AsyncParsableCommand {
     }
 }
 
-// MARK: Read-only product page optimization (v2 experiments)
+// MARK: Product page optimization (v2 experiments)
 
 public struct ExperimentsCommand: ParsableCommand {
     public static let configuration = CommandConfiguration(commandName: "experiments",
-        abstract: "Read product page optimization experiments (v2), treatments, state, traffic and attached material.",
-        subcommands: [ExperimentsListCommand.self, ExperimentsShowCommand.self, ExperimentsLocalizationCommand.self, PPOIconPrepareCommand.self])
+        abstract: "Read product page optimization tests and prepare treatment icons or an irreversible stop.",
+        subcommands: [ExperimentsListCommand.self, ExperimentsShowCommand.self, ExperimentsLocalizationCommand.self, PPOIconPrepareCommand.self, PPOStopPrepareCommand.self])
     @OptionGroup public var global: GlobalOptions
     public init() {}
 }
@@ -196,7 +196,8 @@ public struct ProductPagesPlanShowCommand: ParsableCommand {
             "nextAction": try ManagedArtifacts.inspect(location)["nextAction"] ?? .null,
             "effects": try JSONValue.fromEncodable(plan.effects), "preview": .array(ProductPagePreview.lines(plan).map(JSONValue.string)),
             "actions": .array(ProductPagePreview.actions(plan).map(JSONValue.string)),
-            "requiresDirectConfirmation": .bool(true)], human: [plan.planHash] + ProductPagePreview.lines(plan))
+            "requiresDirectConfirmation": .bool(true)].merging(ProductPagePreview.visibility(plan.draft.operations)) { _, field in field },
+            human: [plan.planHash] + ProductPagePreview.lines(plan))
     }
 }
 public struct ProductPagesAuthorizationTemplateCommand: ParsableCommand {
@@ -215,9 +216,6 @@ public struct ProductPagesAuthorizationTemplateCommand: ParsableCommand {
             context: ManagedArtifacts.contextArguments(credentials: credentials, project: project, registryDirectory: registryDirectory))
         let plan = try ProductPageFiles.readPlan(URL(fileURLWithPath: location.planPath))
         let journal = try ProductPageJournalStore(url: URL(fileURLWithPath: location.journalPath)).load(plan: plan)
-        if actionName == ProductPageAction.stopExperiment.rawValue {
-            throw OpsError(code: .interactionRequired, message: ProductPageExecution.stopDisabledMessage)
-        }
         guard let action = ProductPageAction(rawValue: actionName), !journal.cancelled, !journal.finished,
               let pending = journal.pending(plan: plan), pending.action == action, journal.intent(pending.id) == nil else {
             throw OpsError(code: .interactionRequired, message: "Only the exact next store-page action awaiting authorization can receive a new grant.")
@@ -238,10 +236,9 @@ public struct ProductPagesAuthorizationTemplateCommand: ParsableCommand {
             "nextAction": .object(["kind": "blocked", "reason": "Record direct scoped confirmation before supplying a grant; this template authorizes nothing."]),
             "requiresDirectConfirmation": .bool(true), "plannedEffects": try JSONValue.fromEncodable(plan.effects.filter { $0.action == action }),
             "preview": .array(operations.map { .string(ProductPagePreview.line($0)) }),
-            "customerVisible": .bool(ProductPagePreview.customerVisible(action)),
-            // started:false has not been observed on real ASC; a passing fake is not proof.
-            "remoteSemantics": .string("documented"),
-            "appID": .string(plan.draft.appID), "maximumGrantDurationSeconds": .int(7 * 24 * 60 * 60)],
+            "remoteSemantics": "documented",
+            "appID": .string(plan.draft.appID), "maximumGrantDurationSeconds": .int(7 * 24 * 60 * 60)]
+            .merging(ProductPagePreview.visibility(operations)) { _, field in field },
             human: ["Review \(action.rawValue) and record the user's exact confirmation and bounded original times."]
                 + operations.map(ProductPagePreview.line))
     }
@@ -341,8 +338,25 @@ enum ProductPagePreview {
     /// The template is offline and cannot see the page version's state, so a
     /// promotional text update counts as visible: on an approved page ASC
     /// applies it to the live page without another review.
-    static func customerVisible(_ action: ProductPageAction) -> Bool {
-        [.addPageKeywords, .removePageKeywords, .pageVisibility, .submitRetentionMessage, .updatePageLocalization, .submitPageVersion, .submitExperiment, .startExperiment, .stopExperiment].contains(action)
+    static func customerVisible(_ operation: ProductPagePlan.Operation) -> Bool {
+        switch operation.action {
+        case .submitProductVersions: return operation.productReview?.snapshot.appVersion != nil
+        case .addPageKeywords, .removePageKeywords, .pageVisibility, .submitRetentionMessage,
+             .updatePageLocalization, .submitPageVersion, .submitExperiment, .startExperiment, .stopExperiment:
+            return true
+        case .createPage, .createPageVersion, .createPageLocalization, .createExperiment, .createTreatment,
+             .createTreatmentLocalization, .setTreatmentIcon, .uploadProductReviewScreenshot, .submitLibraryAssets:
+            return false
+        }
+    }
+    static func visibility(_ operations: [ProductPagePlan.Operation]) -> [String: JSONValue] {
+        var fields: [String: JSONValue] = ["customerVisible": .bool(operations.contains(where: customerVisible))]
+        if operations.contains(where: { $0.action == .stopExperiment }) {
+            fields["irreversible"] = true
+            fields["liveVerified"] = false
+            fields["remoteSemantics"] = "requires_terminal_readback"
+        }
+        return fields
     }
     static func actions(_ plan: ProductPagePlan) -> [String] {
         var seen: [String] = []
@@ -373,7 +387,7 @@ enum ProductPagePreview {
         case .submitProductVersions:
             let review = op.productReview!, snapshot = review.snapshot
             let targets = snapshot.targets.map { "\($0.kind.rawValue) parent=\($0.parentID) version=\($0.versionID) type=\($0.productType) group=\($0.groupID ?? "(none)")" }.joined(separator: "; ")
-            return "\(head) phase=\(review.phase.rawValue) app=\(snapshot.appID) platform=\(snapshot.platform) identity=\(signer(snapshot.identity)); full target set: \(targets); sealed metadata/pricing/review images: \(snapshot.facts); recovery submission=\(snapshot.recoverySubmissionID ?? "(none)") items=\(snapshot.recoveryItems) originalRun=\(snapshot.originalRunID ?? "(none)"). One confirmation covers all phases for this exact action; no app binary submission, price change or sale authorization."
+            return "\(head) phase=\(review.phase.rawValue) app=\(snapshot.appID) platform=\(snapshot.platform) identity=\(signer(snapshot.identity)). \(snapshot.reviewScope) Targets \(targets). Sealed metadata, pricing and review images \(snapshot.facts). Recovery submission=\(snapshot.recoverySubmissionID ?? "(none)") items=\(snapshot.recoveryItems) originalRun=\(snapshot.originalRunID ?? "(none)"). One confirmation covers all phases for this exact action."
         case .uploadProductReviewScreenshot:
             let image = op.reviewScreenshot!
             return "\(head) app=\(image.appID) parent=\(image.parentID) kind=\(image.kind.rawValue) identity=\(signer(image.identity)) upload \(image.fileName) size=\(image.fileSize) SHA256=\(image.sha256). One upload grant covers reservation, transfer and commit; no review submission or replacement of an existing image."
@@ -413,7 +427,9 @@ enum ProductPagePreview {
             let assets = (op.reviewAssets ?? []).map { "\($0.mediaType) \($0.id) \($0.fileName) (\($0.fileSize) bytes, \($0.category), spec \($0.specID))" }.joined(separator: "; ")
             return "\(head) SUBMIT ONLY these unplaced assets from library \(op.libraryID ?? "-") against live version \(op.reviewVersionID ?? "-") on \(op.platform ?? "-"): \(assets). \(op.submissionID == nil ? "New isolated review submission" : "Adopts empty never-submitted draft \(op.submissionID!)"); no app version submission, placements or customer publication."
         case .startExperiment: return "\(head) START experiment \(ref(op.experiment)) (only once APPROVED; customers begin seeing treatments)"
-        case .stopExperiment: return "\(head) STOP experiment \(ref(op.experiment)) (DISABLED until verified on real ASC; would end the test for customers and cannot be restarted)"
+        case .stopExperiment:
+            let stop = op.stop!
+            return "\(head) STOP experiment \(ref(op.experiment)) started \(stop.startDate) with started=false, signer=\(signer(stop.identity)). Pellar has not verified this stop on live App Store Connect. If accepted, the test ends for customers and cannot be restarted. Confirm this stop separately."
         }
     }
 }

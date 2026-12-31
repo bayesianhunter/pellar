@@ -40,7 +40,8 @@ public struct OfficialAPICatalog: Sendable {
         public let limitations: [String]
         public let clientReferences: [SourceReference]
         public let evidence: [Evidence]
-        public let universalEvidence: [Evidence]?
+        /// Expanded from the registered manifest, never read from the coverage snapshot.
+        public fileprivate(set) var universalEvidence: [Evidence]?
         public var universalAccess: String {
             if method == "GET" { return "read_cli" }
             switch OfficialAPIMutationPolicy.route(for: self).kind {
@@ -72,7 +73,7 @@ public struct OfficialAPICatalog: Sendable {
         let scenarios: [Scenario]
         let workflows: [Workflow]
         let historicalEvidence: [Evidence]
-        let operations: [Operation]
+        var operations: [Operation]
         let unlistedClientOperations: [JSONValue]
         let sourceFilesSHA256: [String: String]
     }
@@ -141,6 +142,11 @@ public struct OfficialAPICatalog: Sendable {
         var value = try CanonicalJSON.object(from: operation)
         value["universalAccess"] = .string(operation.universalAccess)
         value["executionRoute"] = try Self.json(OfficialAPIMutationPolicy.route(for: operation))
+        if let readback = try APIMutationReadback.resolve(.init(operationID: operationID), catalog: self) {
+            var details = try CanonicalJSON.object(from: readback)
+            details["guidance"] = .string(readback.guidance)
+            value["readback"] = .object(details)
+        }
         return .object(value)
     }
     public func requestBuilder() throws -> OpenAPIRequestBuilder {
@@ -330,8 +336,7 @@ public struct OfficialAPICatalog: Sendable {
 
     init(specData: Data?, coverageData: Data, universalPolicyData: Data?, lockData: Data?) throws {
         do {
-            let snapshot = try JSONDecoder().decode(Snapshot.self, from: coverageData)
-            self.snapshot = snapshot
+            var snapshot = try JSONDecoder().decode(Snapshot.self, from: coverageData)
             lock = try lockData.map(OfficialAPISpecificationLock.decode)
             if let lock, let lockData {
                 guard snapshot.sourceFilesSHA256["Vendor/apple-openapi-lock.json"] == OfficialAPISpecificationSource.sha256(lockData),
@@ -354,18 +359,29 @@ public struct OfficialAPICatalog: Sendable {
                     pinnedSHA256: OfficialAPISpecificationSource.sha256(data), pinned: true, origin: .explicitPath,
                     unavailableOperations: [], unavailableSchemas: [], complete: true)
             }
-            var registered: [String: Set<Evidence>] = [:]
+            var registered: [String: [Evidence]]?
             if let universalPolicyData {
                 let hash = SHA256.hash(data: universalPolicyData).map { String(format: "%02x", $0) }.joined()
                 guard hash == snapshot.sourceFilesSHA256["Vendor/pellar-api-universal-verification-policy.json"] else { throw Self.invalid("Universal policy bytes do not match the registered manifest.") }
                 let policy = try JSONDecoder().decode(UniversalPolicy.self, from: universalPolicyData)
                 guard policy.schemaVersion == "1.0.0" else { throw Self.invalid("Unsupported universal verification policy.") }
                 let ids = Set(snapshot.operations.map(\.operationID))
+                var expanded: [String: [Evidence]] = [:]
                 for record in policy.records {
+                    let evidence = record.evidence
                     guard !record.operationIDs.isEmpty, Set(record.operationIDs).count == record.operationIDs.count,
                           Set(record.operationIDs).isSubset(of: ids) else { throw Self.invalid("Universal policy must list exact unique operationIDs.") }
-                    for id in record.operationIDs { registered[id, default: []].insert(record.evidence.scoped(to: id)) }
+                    guard evidence.kind == "synthetic",
+                          evidence.stage == VerificationStage.requestConstruction.rawValue || evidence.stage == VerificationStage.transportExecution.rawValue,
+                          let sourceHash = evidence.sourceSHA256, sourceHash.count == 64,
+                          sourceHash == snapshot.sourceFilesSHA256[evidence.reference],
+                          evidence.specificationSHA256.map(JSONValue.string) == snapshot.metadata["specSHA256"],
+                          !evidence.scope.isEmpty, evidence.observedAt?.isEmpty == false, evidence.toolRevision?.isEmpty == false else {
+                        throw Self.invalid("Universal evidence must bind the exact operation, stage, test source and specification.")
+                    }
+                    for id in record.operationIDs { expanded[id, default: []].append(evidence.scoped(to: id)) }
                 }
+                registered = expanded
             }
             for operation in snapshot.operations {
                 guard Self.integrationStates.contains(operation.integration), Self.verificationStates.contains(operation.verification),
@@ -378,18 +394,11 @@ public struct OfficialAPICatalog: Sendable {
                       operation.verification != "production_verified" || operation.evidence.contains(where: {
                           $0.kind == "production" && $0.operationID == operation.operationID && !($0.scope.isEmpty) && $0.observedAt != nil && $0.toolRevision != nil
                       }) else { throw Self.invalid("Coverage has an unsupported status or unscoped verification claim.") }
-                for evidence in operation.universalEvidence ?? [] {
-                    guard evidence.kind == "synthetic", evidence.operationID == operation.operationID,
-                          registered[operation.operationID]?.contains(evidence) == true,
-                          evidence.stage == VerificationStage.requestConstruction.rawValue || evidence.stage == VerificationStage.transportExecution.rawValue,
-                          let sourceHash = evidence.sourceSHA256, sourceHash.count == 64,
-                          sourceHash == snapshot.sourceFilesSHA256[evidence.reference],
-                          evidence.specificationSHA256.map(JSONValue.string) == snapshot.metadata["specSHA256"],
-                          !evidence.scope.isEmpty, evidence.observedAt?.isEmpty == false, evidence.toolRevision?.isEmpty == false else {
-                        throw Self.invalid("Universal evidence must bind the exact operation, stage, test source and specification.")
-                    }
-                }
             }
+            for index in snapshot.operations.indices {
+                snapshot.operations[index].universalEvidence = registered.map { $0[snapshot.operations[index].operationID] ?? [] }
+            }
+            self.snapshot = snapshot
         } catch let error as OpsError { throw error }
         catch { throw Self.invalid("Official API catalog could not be decoded.") }
     }

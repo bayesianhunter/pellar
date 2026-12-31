@@ -5,7 +5,7 @@ import Foundation
 import Testing
 
 private actor SetupWire: ASCTransporting {
-    enum Shape: Sendable { case empty, existing, unsupported, foreignGroup, duplicate, wrongBundle, incomplete }
+    enum Shape: Sendable { case empty, existing, manual, foreignGroup, duplicate, wrongBundle, incomplete }
     let shape: Shape
     var methods: [String] = []
     init(_ shape: Shape) { self.shape = shape }
@@ -22,7 +22,7 @@ private actor SetupWire: ASCTransporting {
             switch shape {
             case .empty: value = ["data": []]
             case .duplicate: value = ["data": [group("external"), group("external")]]
-            case .unsupported: value = ["data": [group("manual-internal", internalGroup: true)]]
+            case .manual: value = ["data": [group("manual-internal", internalGroup: true)]]
             case .incomplete:
                 let offset = Int(request.query["cursor"] ?? "0") ?? 0
                 value = ["data": .array((offset..<offset+200).map { group("group-\($0)") }),
@@ -52,6 +52,7 @@ struct BetaGroupSetupTests {
                 #expect(internalQuestion["whenGroupChoice"] == ["create_internal", "create_both"])
                 #expect(externalQuestion["whenGroupChoice"] == ["create_external", "create_both"])
                 #expect(internalQuestion["automaticAllBuildsConfirmed"] == .null && externalQuestion["access"] == .null)
+                #expect(internalQuestion["accessOptions"] == nil)
             } else { Issue.record("Missing conditional settings") }
             for question in questions.dropFirst() {
                 guard case .object(let fields) = question else { Issue.record("Malformed question"); continue }
@@ -74,10 +75,14 @@ struct BetaGroupSetupTests {
         #expect(setup.state == "selection_needed" && setup.requiresUserDecision)
         #expect(setup.payload["selectedGroupIDs"] == [])
     }
-    @Test("unsupported or missing selected groups require an explicit replacement decision")
+    @Test("manual internal groups and missing groups require a new release selection")
     func unavailableSelection() async throws {
-        let unsupported = try await BetaGroupSetup.observe(client: ASCClient(transport: SetupWire(.unsupported)), appID: "app-1", bundleID: "com.example.app", requestedIDs: [])
-        #expect(unsupported.state == "no_eligible_groups")
+        let manual = try await BetaGroupSetup.observe(client: ASCClient(transport: SetupWire(.manual)), appID: "app-1", bundleID: "com.example.app", requestedIDs: ["manual-internal"])
+        #expect(manual.state == "selected_groups_unavailable" && manual.payload["selectedGroupIDs"] == [])
+        #expect(manual.payload["unavailableRequestedIDs"] == ["manual-internal"])
+        let unselected = try await BetaGroupSetup.observe(client: ASCClient(transport: SetupWire(.manual)),
+            appID: "app-1", bundleID: "com.example.app", requestedIDs: [])
+        #expect(unselected.state == "no_eligible_groups" && unselected.requiresUserDecision)
         let missing = try await BetaGroupSetup.observe(client: ASCClient(transport: SetupWire(.existing)), appID: "app-1", bundleID: "com.example.app", requestedIDs: ["deleted-id"])
         #expect(missing.state == "selected_groups_unavailable" && missing.payload["selectedGroupIDs"] == [])
     }

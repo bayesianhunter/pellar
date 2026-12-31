@@ -57,9 +57,11 @@ public struct ASCClient: Sendable {
         path: String,
         baseQuery: [String: String],
         limit: Int,
-        cursor: String?
+        cursor: String?,
+        pageError: OpsError? = nil
     ) async throws -> (items: [Resource], pagination: ASCPagination) {
         var items: [Resource] = []
+        var total: Int?
         var cursor = cursor
         var nextCursor: String? = nil
         var requestCount = 0
@@ -96,6 +98,10 @@ public struct ASCClient: Sendable {
             requestCount += 1
             let document: ASCPagedDocument<Resource> = try decode(response, path: path)
             items.append(contentsOf: document.data)
+            if let pageError {
+                try Self.validateCollectionPage(response, document: document, path: path, cursor: cursor,
+                                                fetched: items.count, bound: limit, total: &total, failure: pageError)
+            }
 
             // A missing next link is the only exhaustion signal. A next link
             // without a usable, advancing cursor could never be resumed with
@@ -147,13 +153,59 @@ public struct ASCClient: Sendable {
         path: String,
         query: [String: String] = [:],
         bound: Int = pageSizeCap,
+        requirePageEvidence: Bool = false,
         incomplete: @autoclosure () -> OpsError
     ) async throws -> [Resource] {
         let page: (items: [Resource], pagination: ASCPagination) = try await fetchPages(
-            path: path, baseQuery: query, limit: bound, cursor: nil
+            path: path, baseQuery: query, limit: bound, cursor: nil, pageError: requirePageEvidence ? incomplete() : nil
         )
         guard !page.pagination.hasMore else { throw incomplete() }
         return page.items
+    }
+
+    // A joint submission seals the entire unfiltered listing. A total and a self link
+    // can each identify a page, but neither overrides conflicting evidence.
+    private static func validateCollectionPage<Resource: Decodable & Sendable>(
+        _ response: ASCResponse, document: ASCPagedDocument<Resource>, path: String, cursor: String?,
+        fetched: Int, bound: Int, total: inout Int?, failure: OpsError
+    ) throws {
+        guard response.statusCode == 200, fetched <= bound, document.data.count <= pageSizeCap,
+              let envelope = try? JSONSerialization.jsonObject(with: response.body) as? [String: Any],
+              envelope["errors"] == nil else { throw failure }
+        let links = envelope["links"] as? [String: Any]
+        let paging = (envelope["meta"] as? [String: Any])?["paging"] as? [String: Any]
+        if let count = document.meta?.paging?.total {
+            guard count >= 0, count <= bound, total == nil || total == count else { throw failure }
+            total = count
+        } else if links?["self"] == nil || paging?["total"] != nil { throw failure }
+        if let limit = document.meta?.paging?.limit {
+            guard limit > 0, document.data.count <= limit else { throw failure }
+        }
+        if let link = links?["self"] {
+            guard let text = link as? String,
+                  try collectionCursor(text, path: path, failure: failure) == cursor else { throw failure }
+        }
+        let next = document.links?.next
+        if let total {
+            guard next == nil ? fetched == total : fetched < total else { throw failure }
+        }
+        let declared = paging?["nextCursor"]
+        if let next {
+            guard let token = try collectionCursor(next, path: path, failure: failure),
+                  declared == nil || declared as? String == token else { throw failure }
+        } else if let declared, !(declared is NSNull) { throw failure }
+    }
+
+    private static func collectionCursor(_ link: String, path: String, failure: OpsError) throws -> String? {
+        guard let url = URLComponents(string: link), url.scheme == "https", url.host == "api.appstoreconnect.apple.com",
+              url.port == nil, url.user == nil, url.password == nil, url.fragment == nil, url.path == path else { throw failure }
+        let query = url.queryItems ?? []
+        guard !query.contains(where: { $0.name.hasPrefix("filter[") || $0.name.hasPrefix("exists[") || $0.name == "sort" }) else { throw failure }
+        let cursors = query.filter { $0.name == "cursor" }
+        if cursors.isEmpty { return nil }
+        guard cursors.count == 1, let token = cursors[0].value, !token.isEmpty,
+              token.utf8.count <= OpenAPIRequestBuilder.maximumCursorBytes else { throw failure }
+        return token
     }
 
     /// Normalizes an RFC 9110 §10.2.3 `Retry-After` value to non-negative

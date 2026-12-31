@@ -33,68 +33,19 @@ public struct OfficialAPIReadCommand: AsyncParsableCommand {
             throw OpsError(code: .configurationError, message: "API response output was occupied concurrently; refusing to overwrite it.")
         }
         let digest = SHA256.hash(data: result.response.body).map { String(format: "%02x", $0) }.joined()
-        let omitted = Self.compatibleNullFields(in: result, builder: builder)
-        let validation = omitted.isEmpty ? result.schemaValidation : "passed_with_compatibility"
         var data: [String: JSONValue] = [
             "operationID": .string(request.operationID), "requestSHA256": .string(try request.requestSHA256),
             "httpStatus": .int(result.response.statusCode), "responseBytes": .int(result.response.body.count),
-            "responseSHA256": .string(digest), "schemaValidation": .string(validation),
+            "responseSHA256": .string(digest),
             "output": .string(output), "networkRequests": true, "remoteWrites": false,
             "automaticPagination": false,
         ]
-        var human = ["Saved one official read privately to \(output). Response schema validation is \(validation)."]
-        if !omitted.isEmpty {
-            data["schemaCompatibility"] = ["omittedNullFields": .array(omitted.map(JSONValue.string))]
-            human.append("The response schema was checked with these null fields omitted: \(omitted.joined(separator: ", ")).")
+        data.merge(result.validation.json) { $1 }
+        var human = ["Saved one official read privately to \(output). Response schema validation is \(result.schemaValidation)."]
+        if result.validation.nullFields == ["/data"] { human.append("Apple reports no related resource.") }
+        else if !result.validation.nullFields.isEmpty {
+            human.append("Apple returned no value for: \(result.validation.nullFields.joined(separator: ", ")).")
         }
         ASCCommandSupport.emit(subcommand: "api read", data: data, human: human)
-    }
-
-    private static func compatibleNullFields(in result: OfficialAPIReadClient.Result, builder: OpenAPIRequestBuilder) -> [String] {
-        let operation = result.request.operationID
-        guard result.schemaValidation == "failed", result.response.statusCode == 200,
-              let contentType = result.response.headers.first(where: { $0.key.lowercased() == "content-type" })?.value,
-              case .object(var document)? = try? CanonicalJSON.value(from: result.response.body) else { return [] }
-
-        // Revalidate a copy only for observed resource/operation pairs. Never
-        // coerce a wrong value, relax input schemas or alter the saved bytes.
-        let appFields = ["accessibilityUrl", "subscriptionStatusUrl", "subscriptionStatusUrlForSandbox",
-                         "subscriptionStatusUrlVersion", "subscriptionStatusUrlVersionForSandbox"]
-        let versionFields = ["earliestReleaseDate", "usesIdfa"]
-        var omitted: [String] = []
-        func checked(_ row: JSONValue, type: String, path: String, fields: [String]) -> JSONValue {
-            guard case .object(var item) = row, item["type"] == .string(type),
-                  case .object(var attributes)? = item["attributes"] else { return row }
-            for field in fields where attributes[field] == .null {
-                attributes.removeValue(forKey: field)
-                omitted.append(path + "/attributes/" + field)
-            }
-            item["attributes"] = .object(attributes)
-            return .object(item)
-        }
-        func collection(_ key: String, type: String, fields: [String]) {
-            guard case .array(let rows)? = document[key] else { return }
-            document[key] = .array(rows.enumerated().map { index, row in
-                checked(row, type: type, path: "/\(key)/\(index)", fields: fields)
-            })
-        }
-        switch operation {
-        case "apps_getInstance":
-            guard let app = document["data"] else { return [] }
-            document["data"] = checked(app, type: "apps", path: "/data", fields: appFields)
-        case "apps_appStoreVersions_getToManyRelated":
-            collection("data", type: "appStoreVersions", fields: versionFields)
-            collection("included", type: "apps", fields: appFields)
-        case "appStoreVersions_appStoreVersionLocalizations_getToManyRelated":
-            collection("data", type: "appStoreVersionLocalizations", fields: ["promotionalText"])
-            collection("included", type: "appStoreVersions", fields: versionFields)
-        default: return []
-        }
-        guard !omitted.isEmpty else { return [] }
-        do {
-            try builder.validateJSONResponse(.object(document), operationID: result.request.operationID,
-                statusCode: result.response.statusCode, contentType: contentType)
-        } catch { return [] }
-        return omitted
     }
 }

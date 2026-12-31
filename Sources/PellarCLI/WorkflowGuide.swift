@@ -155,13 +155,13 @@ enum WorkflowGuide {
                     "Choose reads for the question. The CLI computes observed counts and event ratios. The agent owns product interpretation and proposals. Search can include ads. Downloads can bypass the product page. Before/after evidence cannot isolate a keyword or creative effect.",
                     "Everything up to and including the proposal is read-only. Report-request creation needs its own authority; Finance access is not required.",
                     "Public result order does not establish device rank. Apple Ads popularity is relative demand, never absolute volume, competitor sales or keyword-attributed downloads. Missing or suppressed data stays unknown.",
-                    "PPO reads expose structure and state, not result metrics, and no public API or report provides PPO outcome statistics: record the gap, recheck on an official API or report update, and use no browser or manual-user fallback. ppo-promotions prepare/status promotes media of a non-running treatment; experiments icon-prepare selects a draft treatment icon; experiment stop and running promotion stay blocked.",
+                    "PPO reads expose structure and state, not result metrics, and no public API or report provides PPO outcome statistics: record the gap, recheck on an official API or report update, and use no browser or manual-user fallback. ppo-promotions prepare/status promotes media of a non-running treatment; experiments icon-prepare selects a draft treatment icon; experiments stop-prepare seals a separate irreversible stop. Disclose that Pellar has not verified the stop on live App Store Connect. Promotion requires a non-running experiment.",
                     "On a missing permission, metric or execution route, report the exact gap. Ask before preparing or importing a key. Only the owner can approve a single local clipboard read after copying the identifier block. Diagnosis-only authority never creates a key, buys a data source, submits a release or starts an experiment.",
                 ]
             )
         case .productReview:
             return .init(
-                purpose: "Prepare and submit exact subsequent In-App Purchase, subscription and group versions through independent, recoverable review effects.",
+                purpose: "Prepare and submit exact In-App Purchase, subscription and group versions with an optional bound binary through independent, recoverable review effects.",
                 reads: [
                     .init(path: "product-review inspect", reason: "Discover owned parents and exact version candidates without selecting the latest."),
                     .init(path: "product-review metadata-prepare", reason: "Prepare a separate exact API plan for a draft version or localization."),
@@ -174,12 +174,12 @@ enum WorkflowGuide {
                     "Resolve the exact app and configured identity, then inspect its products and versions. Present readable product/type/version choices only when ambiguous; construct IDs, target arguments and paths for the owner. Reuse an appropriate draft instead of creating another.",
                     "Prepare missing version metadata through metadata-prepare or an exact generic API update. Preview content and obtain its independent authorization. Price and availability changes are separate effects; preparing or submitting a review never authorizes them.",
                     "If a required review screenshot is missing, use screenshot-prepare with the exact owned parent and verified file. The screenshot grant covers that file's reservation, transfer and commit, with durable phase evidence; server upload ranges are technical work for the agent. Observe processing before preparing review. Optional promotional images are not an additional universal prerequisite.",
-                    "Prepare the explicit product-version target set and required group version. Verify app/parent/version ownership, prior approval prerequisites, complete content, identity and project policy. The first product type's joint binary API workflow remains unconfirmed; report this precise blocker instead of assuming schema availability establishes support.",
+                    "Prepare the explicit product-version target set and required group version. Verify app/parent/version ownership, prior approval prerequisites, complete content, identity and project policy. For a first product inspect with --platform, then select --app-store-version-id and --build-id for a joint submission. Confirm release timing, phased release, ordered storefront media and all review items.",
                     "Show the complete review effect set and collect direct confirmation. Use the returned managed plan/run argv and the existing product-pages grant protocol. Each submission creation, item addition and submit has its own durable intent, while the owner's approval covers the exact complete action scope. Never include an unrelated item or binary submission.",
                     "Observe the original run. Report local execution, submission state, item state, version approval and sale visibility separately. An unknown write is observed, never replayed. A recoverable fully known draft requires a newly sealed exact recovery plan and grant; do not discover ownership by name or creation time.",
                 ],
                 boundaries: [
-                    "The three legacy product submission endpoints remain closed; current version/review-submission workflows do not imply first-type joint binary support.",
+                    "For a standalone submission by product or group ID see guide --topic api. Joint submission needs the exact bound build and app version together with the product targets.",
                     "Review screenshot upload, metadata/pricing edits, product submission, app binary submission and customer-visible release keep distinct authority. A group review is not approval of every subscription in that group.",
                     "Plans and journals use the existing typed product-pages engine and managed artifacts. Preparation, stored files and successful reads grant no Apple write authority.",
                     "ACK, accepted review items and completed local effects are not proof of approved products or current sale visibility. Tests are synthetic unless exact live evidence is recorded separately.",
@@ -254,6 +254,7 @@ enum WorkflowGuide {
                     .init(path: "experiments list", reason: "v2 experiments with state, platform and trafficProportion."),
                     .init(path: "experiments show", reason: "One experiment's treatments and their localizations."),
                     .init(path: "experiments localization", reason: "Placements and legacy screenshot sets of one treatment localization."),
+                    .init(path: "experiments stop-prepare", reason: "Read the running experiment and prepare one irreversible stop for separate consent. Live stop behavior is unverified."),
                     .init(path: "experiments icon-prepare", reason: "Prepare one exact draft treatment icon change with credential identity and baseline."),
                     .init(path: "ppo-promotions prepare", reason: "Seal complete before/after media for one non-running experiment treatment."),
                     .init(path: "ppo-promotions status", reason: "Observe the original promotion run without dispatching another write."),
@@ -262,12 +263,12 @@ enum WorkflowGuide {
                     .init(path: "product-pages run reconcile", reason: "Observe exact recorded IDs without replaying an uncertain write."),
                 ],
                 steps: [
-                    "Without approved copy and images, start with Skills/pellar/references/page-design.md: learn the app, recommend a page and show it. For an intent-specific page read Skills/pellar/references/custom-pages.md. Choose app, market, localization, first screenshot and promotional text. After submission follow the exact version through custom-product-pages show to APPROVED. Use the ASC page URL for sharing.",
-                    "Use custom-product-pages distribution --app --locale to check the iOS keyword source. If several versions qualify, verify the intended release and pass --source-version-id. Check research terms with repeated --term: an absent term needs an exact keyword entry through a release plan and approval first. Add --page to compare current links and singleAdditionConflicts. Prepare --action add or remove with repeated --keyword, or show or hide for ALL locales. Review every locale's promotional text and links in proposed.publication before showing. Use a separate product-pages grant per change. Reread configuration. Search exposure is unknown. Read the page's views and downloads with reports pages on weekly or monthly Detailed instances. Apple Ads can independently use the visible page via guide --topic ads.",
-                    "Read current pages/experiments first. Write a draft of operations (create page with localizations and promotional text, versions, localizations, promotional text updates, experiments, treatments, treatment localizations, submit, start; stop is disabled and refused by plan create); later operations may reference earlier ones.",
+                    "Without approved copy and images, start with Skills/pellar/references/page-design.md: learn the app, recommend a page and show it. For an intent-specific page read Skills/pellar/references/custom-pages.md. Without App Store Connect access, recommend from the public store page and aso observe, and say that keyword linking is unchecked. Choose app, market, localization, first screenshot and promotional text. After submission follow the exact version through custom-product-pages show to APPROVED. Use the ASC page URL for sharing.",
+                    "Use custom-product-pages distribution --app --locale to check the iOS keyword source. If several versions qualify, verify the intended release and pass --source-version-id. Check research terms with repeated --term: an absent term needs an exact keyword entry through a release plan and approval first. Add --page to compare current links and singleAdditionConflicts. Prepare --action add or remove with repeated --keyword, or show or hide for ALL locales. Review every locale's promotional text and links in proposed.publication before showing. Use a separate product-pages grant per change. Reread configuration. When the app appears in a search for a linked keyword, an approved and visible page shows instead of the default one. Do not promise a higher rank. Search exposure is unknown. Read the page's views and downloads with reports pages on weekly or monthly Detailed instances. Apple Ads can independently use the visible page via guide --topic ads.",
+                    "Read current pages/experiments first. Write a draft of operations (create page with localizations and promotional text, versions, localizations, promotional text updates, experiments, treatments, treatment localizations, submit, start); later operations may reference earlier ones.",
                     "plan create seals it; run start creates the journal without contacting ASC. Preview each action in natural language and obtain a separate direct confirmation per action.",
                     "After the structural run, read the created localization IDs from the completed evidence or custom-product-pages/experiments show, then author screenshots with asset-library prepare/plan/run --feature CUSTOM_PRODUCT_PAGES or PRODUCT_PAGE_OPTIMIZATIONS.",
-                    "Submit for review and start are separate actions with exact grants. Start needs an APPROVED experiment; stop is disabled until verified on real ASC. Experiments are IOS only, one per plan, never while another is a draft, at most 3 treatments. Promotional text updates seal page, version and locale. Submission never joins an unknown open review submission; an error's draftRecovery names a never-submitted draft, recorded by an unresolved local run of the same submit (originRunID), that a new plan may adopt as the submit operation's submissionID (empty, or holding only that target) under fresh consent; adoption is refused while another unfinished local run references the draft.",
+                    "Submit for review and start are separate actions with exact grants. Start needs an APPROVED experiment; use experiments stop-prepare for an irreversible stop. Explain that the stop has not been verified on live App Store Connect before requesting separate consent. Use product-pages run reconcile on the original experiment if the result is uncertain. Experiments are IOS only, one per plan, never while another is a draft, at most 3 treatments. Promotional text updates seal page, version and locale. Submission never joins an unknown open review submission; an error's draftRecovery names a never-submitted draft, recorded by an unresolved local run of the same submit (originRunID), that a new plan may adopt as the submit operation's submissionID (empty, or holding only that target) under fresh consent; adoption is refused while another unfinished local run references the draft.",
                     "For a draft treatment icon, use experiments icon-prepare and preview the exact old/new names. A complete readable published-build icon list that disproves the name blocks; missing or partial evidence is notValidated, not a requirement to provide an archive. For non-running treatment media promotion, use ppo-promotions prepare, obtain its separate API grant and follow the returned status command. Running promotion remains blocked because its implicit stop effect is outside that scope.",
                     "On unknown, cancellation or drift, stop and reconcile; a lost create response is never re-POSTed and a new resource is never guessed from a list. Cancel is refused while any write is open (in flight, unknown or crashed): reconcile first. A failure before the first write, or a definitive 4xx refusal of it, closes the attempt. Follow its recorded next action. If a 429 has no usable retry deadline, inspect the rate limit. Other closed attempts need a new grant ID.",
                 ],
@@ -372,13 +373,13 @@ enum WorkflowGuide {
                     .init(path: "api run status", reason: "Local journal state; inspect the version and phase afterwards."),
                 ],
                 steps: [
-                    "Actions: configure_inactive (PREPARE_FOR_SUBMISSION, phase absent), cancel_unstarted (INACTIVE, never started), pause (ACTIVE), resume (PAUSED), complete (ACTIVE or PAUSED); the last three need READY_FOR_DISTRIBUTION.",
+                    "Actions: configure_inactive (eligible update, phase absent), cancel_unstarted (INACTIVE, never started), pause (ACTIVE), resume (PAUSED), complete (INACTIVE, ACTIVE or PAUSED); the last three need READY_FOR_DISTRIBUTION.",
                     "phased-releases prepare --project --version-id --action --output, then api plan show and api run start.",
                     "Apply with api run apply --confirm in an interactive terminal, or with --authorization carrying recorded direct owner consent. Pass the same --registry-directory at apply when a non-default registry was used.",
-                    "A 2xx is http_succeeded, not a verified rollout state; read the version and phase again.",
+                    "A 2xx is http_succeeded, not a verified rollout state; use api run observe to verify the version and phase.",
                 ],
                 boundaries: [
-                    "Not for an app's first public version; that uses the native release flow. INACTIVE→ACTIVE/COMPLETE, reset/restart, unknown or contradictory states stay closed.",
+                    "Not for an app's first public version; that uses the native release flow. INACTIVE→ACTIVE, reset/restart, unknown or contradictory states stay closed.",
                     "Creating a phase does not expand an earlier submission grant planned without one; that grant then fails before writing.",
                     "Apple caps cumulative pause at 30 days; Pellar records totalPauseDuration without computing a remaining budget.",
                 ]
@@ -388,8 +389,19 @@ enum WorkflowGuide {
                 purpose: "Discover App Store Connect operations locally, validate against the pinned schema or its fingerprint-verified parts, and execute an exact authorized operation.",
                 reads: [
                     .inspectPost("/v1/customerReviewResponses", reason: "Look up the exact operation to reply to a customer review."),
+                    .inspectPost("/v1/appPriceSchedules", reason: "Check the paid app's own base territory, price points and manual schedule."),
+                    .inspectPost("/v1/inAppPurchaseOfferCodes", reason: "Set terms for an In-App Purchase offer code campaign."),
+                    .inspectPost("/v1/subscriptionOfferCodes", reason: "Set terms and eligibility for a subscription offer code campaign."),
+                    .inspectPost("/v1/inAppPurchasePriceSchedules", reason: "Check the base territory, manual prices and schedule for an In-App Purchase."),
+                    .inspectPost("/v1/subscriptionPrices", reason: "Assign a subscription price point for a territory and plan."),
+                    .inspectPost("/v1/subscriptionPlanAvailabilities", reason: "Choose the full territory set for a subscription plan."),
+                    .inspectPost("/v1/subscriptionIntroductoryOffers", reason: "Configure an introductory offer such as a two-week free trial."),
                     .inspectPost("/v1/betaTesters", reason: "Check first enrollment by team email into one internal TestFlight group."),
-                    .inspectPost("/v1/subscriptionSubmissions", reason: "Check the protected route before submitting a subscription to App Review."),
+                    .inspectPost("/v1/userInvitations", reason: "Check the team, invitation address, roles and exact scope of app access."),
+                    .inspectPost("/v1/certificates", reason: "Check certificate type and CSR before requesting a signing certificate."),
+                    .inspectPost("/v2/appAvailabilities", reason: "Plan the app's territories, dates, preorder and future-market policy."),
+                    .inspectPost("/v1/subscriptionPromotionalOffers", reason: "Review promotional terms, price points, dates and eligibility."),
+                    .inspectPost("/v1/subscriptionSubmissions", reason: "Check the target and eligibility of a standalone subscription submission."),
                     .init(path: "api scenarios", reason: "Official scenarios mapped to Pellar workflows and gaps."),
                     .init(path: "api list", reason: "Search every operation with its access, executionRoute and verification filters."),
                     .init(path: "api show", reason: "Exact schemas, limitations and the native route an operation requires."),
@@ -402,6 +414,12 @@ enum WorkflowGuide {
                 ],
                 steps: [
                     "Write a private request {operationID, path, query, body, accept} from api show/api schema and run api validate.",
+                    "For team, signing, availability, offer, removal or standalone submission requests follow Skills/pellar/references/official-api.md. Read the complete baseline and record parent IDs before writing. Preview each grant, removal, revocation or submission separately. Apple evaluates the selected key. Never switch keys to recover from a refusal.",
+                    "Check api show readback before planning. For parent-scoped verification provide --parent-id to api plan create. Confirm all removals, recipients and irreversible side effects. Save a private --output for a response-only operation.",
+                    "After apply check businessObservation. A missing direct GET requires reading the original parent collection and comparing the exact IDs. Observe with the same key or follow the manual check in nextAction. Never resubmit an uncertain request.",
+                    "For product configuration, follow Skills/pellar/references/official-api.md. Read the app, product, current schedule, plan, offers and complete territory sets. Resolve the owner's price to an Apple price point. Preview the effective dates, old and new terms, removals and future territory policy before sealing one exact change.",
+                    "Use api plan create for app and IAP schedules, IAP availability, subscription prices, plan territories, introductory offers and offer codes. App Store Connect checks the selected key. Check businessObservation after apply and recheck with api run observe if needed. A match verifies configuration only.",
+                    "Authorize the campaign, custom code or one-time batch and any deactivation separately. Verify eligibility, price points, plan, environment, quantity and expiry. Save a matched batch's businessObservation.valuesReadInput as a private request for api read and keep the CSV private. Never retry issuance after an uncertain result.",
                     "Secrets never go in the request: put \"$pellar.runtime\" in the field and pass --runtime-bindings with Keychain locators to plan create.",
                     "For a protected operation, read its integration and executionRoute. Follow an available native workflow; if it is not integrated, stop before creating a grant. Fixed protected operations (standalone version draft creation, tester membership/access, empty draft deletion, App Clip binding) use api plan prepare --project, plus --parent-id for review item removal.",
                     "For an internal invitation, resolve the team account and exact group. Query betaTesters with filter[apps] and filter[email] together. Never pick from email-only results. Stop on multiple matches or incomplete results. If already enrolled, do nothing. For one existing tester prepare betaGroups_betaTesters_createToManyRelationship with that ID.",
@@ -416,8 +434,8 @@ enum WorkflowGuide {
                 boundaries: [
                     "List and summary need no schema fetch. Definitions and validation fetch the public schema on a cold cache and use only parts whose fingerprints match the pinned release. A 2xx is http_succeeded, not job, review or release completion.",
                     "To reply to a review, read the exact review with feedback reviews, preview the intended reply and use its own authorized API plan. Read the response relationship afterward to confirm the result.",
-                    "Submit a subsequent in-app purchase or subscription version to App Review through guide --topic product-review; the legacy product submission endpoints stay protected. A binary release grant cannot submit a product.",
-                    "Protected routes run only through their native workflow: product-review for product versions, ppo-promotions for non-running treatment media. Legacy product submission endpoints, running PPO promotion and Game Center release paths are not integrated, and no generic grant can execute them.",
+                    "Use guide --topic product-review for product versions, including a first submission with a bound build. The standalone inAppPurchaseSubmissions, subscriptionSubmissions and subscriptionGroupSubmissions operations take an exact product or group ID and independent consent. An observed review state cannot prove approval, joint submission with a binary or which request caused it.",
+                    "Version review submissions, release and ppo-promotions keep their dedicated workflows. Running PPO promotion and deprecated Game Center release paths remain unsupported.",
                     "Coverage labels are scoped: synthetic request construction or mock transport is not live verification.",
                 ]
             )
@@ -587,7 +605,7 @@ enum WorkflowGuide {
                     "Archive, export, upload, Beta metadata, Beta submission and external assignment are separate effects.",
                     "One confirmation covers only this exact TestFlight plan/run, not future builds or App Store authoring/submission/customer release. A plan containing App Store actions cannot use the delivery shortcut.",
                     "Confirm all localized What to Test verbatim immediately after the complete delivery preview; changed copy needs another review. Retained consent can survive a routine Apple review wait, but cannot authorize an expired or changed scope.",
-                    "Internal automatic availability is observed; internal manual distribution is unsupported. APPROVED does not prove external assignment.",
+                    "Release plans observe automatic internal availability and assign eligible external groups. Manual internal groups are excluded from release plans. A separate builds_betaGroups_createToManyRelationship request needs its own confirmation and membership check. APPROVED does not prove external assignment.",
                 ]
             )
         case .appStore:

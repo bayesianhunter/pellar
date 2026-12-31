@@ -18,12 +18,18 @@ struct ASCProductReviewTests {
     }
     @Test("complete item reads include every competing review target and do not filter unknown items")
     func completeItems() async throws {
-        let wire = ScriptedTransport(ASCResponse(statusCode: 200, body: Data(#"{"data":[{"type":"reviewSubmissionItems","id":"foreign","relationships":{"appStoreVersion":{"data":{"type":"appStoreVersions","id":"binary"}}}}]}"#.utf8)))
+        let wire = ScriptedTransport(ASCResponse(statusCode: 200, body: Data(#"{"data":[{"type":"reviewSubmissionItems","id":"foreign","relationships":{"appStoreVersion":{"data":{"type":"appStoreVersions","id":"binary"}}}}],"meta":{"paging":{"total":1}}}"#.utf8)))
         let items = try await ASCClient(transport: wire).productReviewItems(submissionID: "submission")
         #expect(items.count == 1 && items[0].relationshipID("appStoreVersion") == "binary")
         let request = try #require(wire.recordedRequests.first)
         #expect(request.query["include"]?.contains("subscriptionGroupVersion") == true)
         #expect(request.query["include"]?.contains("appStoreVersion") == true)
+    }
+    @Test("review items need a complete page, so an unreturned item can never be submitted unseen", arguments: [
+        "", #","meta":{"paging":{"total":2}}"#])
+    func incompleteItems(_ evidence: String) async throws {
+        let wire = ScriptedTransport(ASCResponse(statusCode: 200, body: Data((#"{"data":[{"type":"reviewSubmissionItems","id":"item"}]"# + evidence + "}").utf8)))
+        await #expect(throws: OpsError.self) { _ = try await ASCClient(transport: wire).productReviewItems(submissionID: "submission") }
     }
     @Test("an absent review screenshot is HTTP 404 or explicit null data; a body without data proves nothing", arguments: [
         (404, #"{"errors":[{"status":"404"}]}"#, "none"), (200, #"{"data":null}"#, "none"), (200, #"{"links":{}}"#, "error"),

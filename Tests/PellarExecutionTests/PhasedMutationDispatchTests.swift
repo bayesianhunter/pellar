@@ -60,7 +60,7 @@ private actor PhasedDispatchWire: ASCTransporting {
         if failure == "lost" { throw URLError(.networkConnectionLost) }
         if failure == "http" { return .init(statusCode: 500) }
         if action == .cancelUnstarted {
-            await reader.change("phase404")
+            await reader.change("resource_null")
             return .init(statusCode: 204)
         }
         await reader.change("already")
@@ -144,6 +144,8 @@ struct PhasedMutationDispatchTests {
             }
             #expect(request.body == (try CanonicalJSON.data(for: expected)))
         }
+        let observed = try await OfficialMutationObservation.read(plan: f.plan, identity: f.plan.draft.account, transport: f.wire, catalog: f.catalog)
+        #expect(observed["state"] == "matched" && observed["writes"] == 0)
         await #expect(throws: OpsError.self) { _ = try await f.engine().apply(plan: f.plan, authorization: f.grant, store: f.store) }
         #expect(await f.wire.mutations.count == 1)
     }

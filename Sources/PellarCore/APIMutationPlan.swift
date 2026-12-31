@@ -25,16 +25,17 @@ public struct APIMutationPlan: Codable, Equatable, Sendable {
         public let specificationSHA256: String
         public let compatibilityProfile: String
         public let policyContext: APIMutationPolicyContext?
+        public let readback: APIMutationReadback?
     }
     public let draft: Draft
     public let planHash: String
     public static func create(input: APIOperationInput, account: APICredentialIdentity, routingProject: String? = nil,
                               runtimeBindings: [APIRuntimeValueBinding] = [], policyContext: APIMutationPolicyContext? = nil, at: Date,
-                              builder: OpenAPIRequestBuilder) throws -> Self {
+                              builder: OpenAPIRequestBuilder, readback: APIMutationReadback? = nil) throws -> Self {
         let request = try builder.prepare(input)
-        let draft = Draft(schemaVersion: policyContext == nil ? PellarSchemaVersion.v1 : PellarSchemaVersion.v1_1, createdAt: ISO8601DateFormatter().string(from: at), account: account, routingProject: routingProject,
+        let draft = Draft(schemaVersion: readback == nil ? (policyContext == nil ? PellarSchemaVersion.v1 : PellarSchemaVersion.v1_1) : "pellar/api-plan/1.2.0", createdAt: ISO8601DateFormatter().string(from: at), account: account, routingProject: routingProject,
             input: input, runtimeBindings: runtimeBindings, templateRequestSHA256: try request.requestSHA256,
-            specificationSHA256: request.specificationSHA256, compatibilityProfile: request.compatibilityProfile, policyContext: policyContext)
+            specificationSHA256: request.specificationSHA256, compatibilityProfile: request.compatibilityProfile, policyContext: policyContext, readback: readback?.binding)
         let result = Self(draft: draft, planHash: try CanonicalJSON.sha256(of: draft))
         try result.validate(builder: builder); return result
     }
@@ -42,7 +43,11 @@ public struct APIMutationPlan: Codable, Equatable, Sendable {
     /// specification cannot verify this operation: the seal, identity and pinned specification hash are still checked,
     /// but the request is not re-prepared. Anything that dispatches or reads back must use the full validation.
     public func validate(builder: OpenAPIRequestBuilder, localRecordOnly: Bool = false) throws {
-        guard (draft.schemaVersion == PellarSchemaVersion.v1 && draft.policyContext == nil) || (draft.schemaVersion == PellarSchemaVersion.v1_1 && draft.policyContext != nil) else { throw Self.invalid() }
+        let expected = draft.policyContext == nil ? PellarSchemaVersion.v1 : PellarSchemaVersion.v1_1
+        if let readback = draft.readback {
+            guard draft.schemaVersion == "pellar/api-plan/1.2.0", draft.policyContext == nil,
+                  readback.binding == (try APIMutationReadback.resolve(draft.input, catalog: .bundled(), parentID: readback.parentID, leaderboardID: readback.leaderboardID)) else { throw Self.invalid() }
+        } else if draft.schemaVersion != expected { throw Self.invalid() }
         if localRecordOnly && builder.isUnavailable(draft.input.operationID) {
             guard draft.specificationSHA256 == builder.specificationSHA256,
                   draft.compatibilityProfile == OpenAPIRequestBuilder.compatibilityProfile else { throw Self.invalid() }
@@ -141,8 +146,11 @@ extension APIMutationPlan {
     public static let observedCreationOperations = ["analyticsReportRequests_createInstance", "customerReviewResponses_createInstance", "appStoreVersions_createInstance"]
 
     public var supportsAPIObservation: Bool {
-        if case .protectedOperation(let context)? = draft.policyContext, context.isInternalEnrollment { return true }
-        return Self.observedCreationOperations.contains(draft.input.operationID)
+        if case .protectedOperation(let context)? = draft.policyContext, context.isInternalEnrollment || context.action == .addBuildGroups { return true }
+        if case .phasedRelease? = draft.policyContext { return true }
+        if let readback = draft.readback { return readback.kind != .responseOnly && (!readback.needsParent || readback.parentID != nil) }
+        return Self.observedCreationOperations.contains(draft.input.operationID) ||
+            ProductConfiguration(input: draft.input) != nil || draft.input.keyAuthorizedChange != nil
     }
 
     public var verifiedReadbackState: String? {

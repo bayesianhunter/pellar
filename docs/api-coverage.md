@@ -39,9 +39,9 @@ verification of Apple backend side effects.
 - Workflow mapping, evidence and per-operation protected limitations:
   `Vendor/pellar-api-coverage-policy.json`.
 - Universal (request-construction/transport-execution) evidence:
-  `Vendor/pellar-api-universal-verification-policy.json`, byte-preserved beside
-  the coverage resource. The generator checks its pinned source/test hashes; the
-  loader binds each operation/stage record to it.
+  `Vendor/pellar-api-universal-verification-policy.json`, embedded with its exact
+  bytes. The generator checks its pinned source/test hashes; the loader verifies
+  its hash and expands its records per operation. `coverage.json` holds no copy.
 - Generated route references, source/test hashes and counts:
   `Resources/OfficialAPI/coverage.json` in the Core target.
 - Fingerprints of the pinned bytes (per operation, per schema, the `openapi`
