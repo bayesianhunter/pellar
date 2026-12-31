@@ -4,7 +4,7 @@ Pellar has one version number, reported as `version` and as `contractVersion`
 in every JSON envelope. See [docs/contract.md](docs/contract.md) §22 for the
 versioning rules.
 
-## 0.71.1 (unreleased)
+## 0.71.1 (2027-01-01)
 
 - Set app prices and configure In-App Purchase and subscription prices, sales
   territories, introductory, promotional and win-back offers and offer codes
